@@ -41,11 +41,12 @@ export default function UploadPage() {
       let fullText = "";
 
       if (file.type === 'application/pdf') {
-        const { getDocument, GlobalWorkerOptions } = await import('pdfjs-dist');
-        GlobalWorkerOptions.workerSrc = `https://cdnjs.cloudflare.com/ajax/libs/pdf.js/4.9.155/pdf.worker.min.mjs`;
+        const pdfjs = await import('pdfjs-dist/legacy/build/pdf.mjs');
+        const { getDocument, GlobalWorkerOptions, version } = pdfjs;
+        GlobalWorkerOptions.workerSrc = `https://cdnjs.cloudflare.com/ajax/libs/pdf.js/${version}/pdf.worker.min.mjs`;
         
         const arrayBuffer = await file.arrayBuffer();
-        const pdf = await getDocument(arrayBuffer).promise;
+        const pdf = await getDocument({ data: arrayBuffer }).promise;
         
         let extractedText = "";
         for (let i = 1; i <= pdf.numPages; i++) {
