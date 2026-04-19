@@ -25,7 +25,8 @@ import {
 } from "@/components/ui/select";
 import { toast } from "sonner";
 import { SalarySlip } from "@/types";
-import { getSlips, saveSlip, deleteSlip, formatCurrency, formatMonth, generateId } from "@/lib/storage";
+import { getSlipsAction, saveSlipAction } from "@/app/actions";
+import { formatCurrency, formatMonth, generateId } from "@/lib/utils";
 
 export default function ManualEntryPage() {
   const router = useRouter();
@@ -33,19 +34,24 @@ export default function ManualEntryPage() {
   const [selectedMonth, setSelectedMonth] = useState<string>("");
   const [variablePay, setVariablePay] = useState<number>(0);
   const [note, setNote] = useState<string>("");
-  const [isEditing, setIsEditing] = useState(false);
+  const [loading, setLoading] = useState(true);
 
   // For purely manual entry if no slip exists
   const [isMinimalMode, setIsMinimalMode] = useState(false);
   const [manualGross, setManualGross] = useState(0);
 
   useEffect(() => {
-    const loadedSlips = getSlips();
-    setSlips(loadedSlips);
-    
-    // Default to current month
-    const now = new Date();
-    setSelectedMonth(`${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`);
+    async function load() {
+      const loadedSlips = await getSlipsAction();
+      setSlips(loadedSlips);
+      
+      // Default to current month
+      const now = new Date();
+      const currentMonth = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+      setSelectedMonth(currentMonth);
+      setLoading(false);
+    }
+    load();
   }, []);
 
   const existingSlip = slips.find(s => s.month === selectedMonth);
@@ -62,50 +68,54 @@ export default function ManualEntryPage() {
     }
   }, [selectedMonth, existingSlip]);
 
-  const handleSave = () => {
+  const handleSave = async () => {
     if (!selectedMonth) {
       toast.error("Please select a month");
       return;
     }
 
-    if (existingSlip) {
-      const updated = {
-        ...existingSlip,
-        variablePay,
-        variablePayNote: note
-      };
-      saveSlip(updated);
-      toast.success(`Updated variable pay for ${formatMonth(selectedMonth)}`);
-    } else {
-      // Create a minimal slip
-      const newSlip: SalarySlip = {
-        id: generateId(),
-        month: selectedMonth,
-        source: 'manual',
-        basicPay: manualGross * 0.4, // Assumption
-        hra: manualGross * 0.2, // Assumption
-        conveyanceAllowance: 0,
-        telephoneAllowance: 0,
-        medicalAllowance: 0,
-        specialAllowance: manualGross * 0.4,
-        otherEarnings: 0,
-        totalEarnings: manualGross,
-        tds: 0,
-        providentFund: 0,
-        professionalTax: 0,
-        otherDeductions: 0,
-        totalDeductions: 0,
-        netPayable: manualGross,
-        variablePay,
-        variablePayNote: note,
-        createdAt: Date.now()
-      };
-      saveSlip(newSlip);
-      toast.success(`Created manual entry for ${formatMonth(selectedMonth)}`);
-    }
+    try {
+      if (existingSlip) {
+        const updated = {
+          ...existingSlip,
+          variablePay,
+          variablePayNote: note
+        };
+        await saveSlipAction(updated);
+        toast.success(`Updated variable pay for ${formatMonth(selectedMonth)}`);
+      } else {
+        // Create a minimal slip
+        const newSlip: SalarySlip = {
+          id: generateId(),
+          month: selectedMonth,
+          source: 'manual',
+          basicPay: manualGross * 0.4,
+          hra: manualGross * 0.2,
+          conveyanceAllowance: 0,
+          telephoneAllowance: 0,
+          medicalAllowance: 0,
+          specialAllowance: manualGross * 0.4,
+          otherEarnings: 0,
+          totalEarnings: manualGross,
+          tds: 0,
+          providentFund: 0,
+          professionalTax: 0,
+          otherDeductions: 0,
+          totalDeductions: 0,
+          netPayable: manualGross,
+          variablePay,
+          variablePayNote: note,
+          createdAt: Date.now()
+        };
+        await saveSlipAction(newSlip);
+        toast.success(`Created manual entry for ${formatMonth(selectedMonth)}`);
+      }
 
-    setSlips(getSlips());
-    setIsEditing(false);
+      const refreshed = await getSlipsAction();
+      setSlips(refreshed);
+    } catch (err) {
+      toast.error("Failed to save record");
+    }
   };
 
   const months = Array.from({ length: 12 }, (_, i) => {
@@ -113,6 +123,12 @@ export default function ManualEntryPage() {
     d.setMonth(d.getMonth() - i);
     return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
   });
+
+  if (loading) return (
+    <div className="h-[80vh] flex items-center justify-center">
+       <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary"></div>
+    </div>
+  );
 
   return (
     <div className="max-w-4xl mx-auto space-y-8 animate-in fade-in slide-in-from-bottom-4 duration-500">

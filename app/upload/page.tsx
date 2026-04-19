@@ -5,7 +5,6 @@ import { useRouter } from "next/navigation";
 import { 
   Upload, 
   FileText, 
-  Loader2, 
   CheckCircle2, 
   AlertCircle,
   Save,
@@ -13,6 +12,7 @@ import {
   TrendingUp,
   ReceiptIndianRupee
 } from "lucide-react";
+import { Spinner } from "@/components/ui/spinner";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle, CardFooter } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -21,7 +21,11 @@ import { Progress } from "@/components/ui/progress";
 import { Separator } from "@/components/ui/separator";
 import { toast } from "sonner";
 import { SalarySlip } from "@/types";
-import { parseOCRText, saveSlip, generateId, formatCurrency } from "@/lib/storage";
+import { parseOCRText, generateId } from "@/lib/storage";
+import { saveSlipAction } from "@/app/actions";
+import { formatCurrency } from "@/lib/utils";
+import { DatePicker } from "@/components/DatePicker";
+import Dropzone from "@/components/ui/dropzone";
 
 type Step = 'idle' | 'reading' | 'ocr' | 'parsed' | 'error';
 
@@ -41,12 +45,21 @@ export default function UploadPage() {
       let fullText = "";
 
       if (file.type === 'application/pdf') {
-        const pdfjs = await import('pdfjs-dist/legacy/build/pdf.mjs');
+        const pdfjs = await import('pdfjs-dist/build/pdf.min.mjs');
         const { getDocument, GlobalWorkerOptions, version } = pdfjs;
-        GlobalWorkerOptions.workerSrc = `https://cdnjs.cloudflare.com/ajax/libs/pdf.js/${version}/pdf.worker.min.mjs`;
+        
+        // Fetch worker from CDN and create a local blob URL to bypass CORS/MIME issues with ESM workers
+        const workerResponse = await fetch(`https://unpkg.com/pdfjs-dist@${version}/build/pdf.worker.min.mjs`);
+        const workerBlob = await workerResponse.blob();
+        GlobalWorkerOptions.workerSrc = URL.createObjectURL(workerBlob);
         
         const arrayBuffer = await file.arrayBuffer();
-        const pdf = await getDocument({ data: arrayBuffer }).promise;
+        const loadingTask = getDocument({
+          data: arrayBuffer,
+          useWorkerFetch: false,
+          isEvalSupported: false,
+        });
+        const pdf = await loadingTask.promise;
         
         let extractedText = "";
         for (let i = 1; i <= pdf.numPages; i++) {
@@ -113,11 +126,10 @@ export default function UploadPage() {
     }
   };
 
-  const handleManualSave = () => {
+  const handleManualSave = async () => {
     if (slip && slip.month) {
       const fullSlip = {
         ...slip,
-        // Recompute totals in case user edited fields
         totalEarnings: (slip.basicPay || 0) + (slip.hra || 0) + (slip.conveyanceAllowance || 0) + 
                        (slip.telephoneAllowance || 0) + (slip.medicalAllowance || 0) + 
                        (slip.specialAllowance || 0) + (slip.otherEarnings || 0),
@@ -126,9 +138,19 @@ export default function UploadPage() {
 
       fullSlip.netPayable = fullSlip.totalEarnings - fullSlip.totalDeductions;
       
-      saveSlip(fullSlip);
-      toast.success("Slip saved successfully!");
-      router.push("/");
+      toast.promise(
+        saveSlipAction(fullSlip),
+        {
+          loading: 'Saving your salary slip...',
+          success: () => {
+            router.push("/");
+            return "Slip saved successfully!";
+          },
+          error: (err) => {
+            return err.message || "Failed to save slip.";
+          },
+        }
+      );
     } else {
       toast.error("Please ensure the month is selected.");
     }
@@ -148,28 +170,25 @@ export default function UploadPage() {
       </div>
 
       {step === 'idle' && (
-        <label 
-          onDragOver={e => e.preventDefault()} 
-          onDrop={onDrop}
-          className="group relative border-2 border-dashed border-muted-foreground/20 rounded-3xl p-12 flex flex-col items-center justify-center gap-6 cursor-pointer hover:border-primary/50 hover:bg-primary/5 transition-all duration-300"
-        >
-          <input type="file" className="hidden" onChange={e => e.target.files?.[0] && processFile(e.target.files[0])} accept=".pdf,image/*" />
-          <div className="bg-primary/10 p-6 rounded-full group-hover:scale-110 transition-transform duration-300">
-            <Upload className="w-10 h-10 text-primary" />
-          </div>
-          <div className="text-center space-y-2">
-            <h3 className="text-xl font-semibold">Drop your payslip here</h3>
-            <p className="text-muted-foreground">PDF, PNG, or JPG accepted. We'll use AI to read the numbers.</p>
-          </div>
-          <Button variant="outline" className="rounded-full px-8">Select File</Button>
-        </label>
+        <div className="flex flex-col items-center gap-6">
+          <Dropzone 
+            onFilesChange={(files) => {
+              if (files.length > 0) {
+                processFile(files[0].file);
+              }
+            }}
+            accept=".pdf,image/*"
+            maxFiles={1}
+          />
+        </div>
       )}
+
 
       {(step === 'reading' || step === 'ocr') && (
         <Card className="border-primary/20 bg-primary/5 overflow-hidden">
           <CardContent className="pt-12 pb-12 flex flex-col items-center gap-6">
             <div className="relative">
-              <Loader2 className="w-12 h-12 text-primary animate-spin" />
+              <Spinner size="xl" className="text-primary" />
               <div className="absolute inset-0 flex items-center justify-center">
                 <FileText className="w-5 h-5 text-primary" />
               </div>
@@ -218,25 +237,45 @@ export default function UploadPage() {
                 <div className="grid grid-cols-2 gap-4">
                    <div className="space-y-2">
                      <Label>Basic Pay</Label>
-                     <Input type="number" value={slip.basicPay} onChange={e => setSlip({...slip, basicPay: Number(e.target.value)})} />
+                     <Input type="number" value={slip.basicPay ?? ""} onChange={e => setSlip({...slip, basicPay: Number(e.target.value)})} />
                    </div>
                    <div className="space-y-2">
                      <Label>HRA</Label>
-                     <Input type="number" value={slip.hra} onChange={e => setSlip({...slip, hra: Number(e.target.value)})} />
+                     <Input type="number" value={slip.hra ?? ""} onChange={e => setSlip({...slip, hra: Number(e.target.value)})} />
+                   </div>
+                   <div className="space-y-2">
+                     <Label>Conveyance</Label>
+                     <Input type="number" value={slip.conveyanceAllowance ?? ""} onChange={e => setSlip({...slip, conveyanceAllowance: Number(e.target.value)})} />
+                   </div>
+                   <div className="space-y-2">
+                     <Label>Telephone</Label>
+                     <Input type="number" value={slip.telephoneAllowance ?? ""} onChange={e => setSlip({...slip, telephoneAllowance: Number(e.target.value)})} />
+                   </div>
+                   <div className="space-y-2">
+                     <Label>Medical</Label>
+                     <Input type="number" value={slip.medicalAllowance ?? ""} onChange={e => setSlip({...slip, medicalAllowance: Number(e.target.value)})} />
                    </div>
                    <div className="space-y-2">
                      <Label>Special Allowance</Label>
-                     <Input type="number" value={slip.specialAllowance} onChange={e => setSlip({...slip, specialAllowance: Number(e.target.value)})} />
+                     <Input type="number" value={slip.specialAllowance ?? ""} onChange={e => setSlip({...slip, specialAllowance: Number(e.target.value)})} />
                    </div>
                    <div className="space-y-2">
                      <Label>Other Earnings</Label>
-                     <Input type="number" value={slip.otherEarnings} onChange={e => setSlip({...slip, otherEarnings: Number(e.target.value)})} />
+                     <Input type="number" value={slip.otherEarnings ?? ""} onChange={e => setSlip({...slip, otherEarnings: Number(e.target.value)})} />
                    </div>
                 </div>
                 <div className="pt-4 border-t flex justify-between items-center">
                   <span className="font-semibold">Total Earnings</span>
                   <span className="text-xl font-bold text-primary">
-                    {formatCurrency((slip.basicPay || 0) + (slip.hra || 0) + (slip.specialAllowance || 0) + (slip.otherEarnings || 0) + (slip.conveyanceAllowance || 0) + (slip.telephoneAllowance || 0) + (slip.medicalAllowance || 0))}
+                    {formatCurrency(
+                      (slip.basicPay || 0) + 
+                      (slip.hra || 0) + 
+                      (slip.conveyanceAllowance || 0) + 
+                      (slip.telephoneAllowance || 0) + 
+                      (slip.medicalAllowance || 0) + 
+                      (slip.specialAllowance || 0) + 
+                      (slip.otherEarnings || 0)
+                    )}
                   </span>
                 </div>
               </CardContent>
@@ -255,19 +294,19 @@ export default function UploadPage() {
                  <div className="grid grid-cols-2 gap-4">
                    <div className="space-y-2">
                      <Label>TDS / Income Tax</Label>
-                     <Input type="number" value={slip.tds} onChange={e => setSlip({...slip, tds: Number(e.target.value)})} />
+                     <Input type="number" value={slip.tds ?? ""} onChange={e => setSlip({...slip, tds: Number(e.target.value)})} />
                    </div>
                    <div className="space-y-2">
                      <Label>Provident Fund (PF)</Label>
-                     <Input type="number" value={slip.providentFund} onChange={e => setSlip({...slip, providentFund: Number(e.target.value)})} />
+                     <Input type="number" value={slip.providentFund ?? ""} onChange={e => setSlip({...slip, providentFund: Number(e.target.value)})} />
                    </div>
                    <div className="space-y-2">
                      <Label>Professional Tax</Label>
-                     <Input type="number" value={slip.professionalTax} onChange={e => setSlip({...slip, professionalTax: Number(e.target.value)})} />
+                     <Input type="number" value={slip.professionalTax ?? ""} onChange={e => setSlip({...slip, professionalTax: Number(e.target.value)})} />
                    </div>
                    <div className="space-y-2">
                      <Label>Other Deductions</Label>
-                     <Input type="number" value={slip.otherDeductions} onChange={e => setSlip({...slip, otherDeductions: Number(e.target.value)})} />
+                     <Input type="number" value={slip.otherDeductions ?? ""} onChange={e => setSlip({...slip, otherDeductions: Number(e.target.value)})} />
                    </div>
                 </div>
                 <div className="pt-4 border-t flex justify-between items-center">
@@ -285,13 +324,13 @@ export default function UploadPage() {
               <div className="space-y-4">
                  <div className="space-y-2">
                     <Label className="text-lg font-bold">Month for this slip</Label>
-                    <Input type="month" value={slip.month} onChange={e => setSlip({...slip, month: e.target.value})} />
+                    <DatePicker value={slip.month} onChange={val => setSlip({...slip, month: val})} />
                  </div>
                  <div className="bg-white/40 dark:bg-black/20 p-4 rounded-xl space-y-1">
                     <p className="text-xs text-muted-foreground uppercase font-bold tracking-widest text-center">Net Take Home</p>
                     <p className="text-4xl font-black text-center text-primary">
                       {formatCurrency(
-                        ((slip.basicPay || 0) + (slip.hra || 0) + (slip.specialAllowance || 0) + (slip.otherEarnings || 0) + (slip.conveyanceAllowance || 0) + (slip.telephoneAllowance || 0) + (slip.medicalAllowance || 0)) - 
+                        ((slip.basicPay || 0) + (slip.hra || 0) + (slip.conveyanceAllowance || 0) + (slip.telephoneAllowance || 0) + (slip.medicalAllowance || 0) + (slip.specialAllowance || 0) + (slip.otherEarnings || 0)) - 
                         ((slip.tds || 0) + (slip.providentFund || 0) + (slip.professionalTax || 0) + (slip.otherDeductions || 0))
                       )}
                     </p>

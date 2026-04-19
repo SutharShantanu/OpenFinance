@@ -1,62 +1,69 @@
+"use client";
+
 import Link from "next/link";
-import { Heart } from "lucide-react";
+import { Separator } from "@/components/ui/separator";
+import {
+    HoverCard,
+    HoverCardContent,
+    HoverCardTrigger,
+} from "@/components/ui/hover-card";
+import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
+import { CalendarDays, Heart } from "lucide-react";
+import { RiLinkedinBoxFill, RiGithubFill } from "@remixicon/react";
 
 export default function Footer() {
-  const currentYear = new Date().getFullYear();
-
-  return (
-    <footer className="w-full border-t bg-background/50 backdrop-blur-sm py-12 px-4 sm:px-8">
-      <div className="container mx-auto grid grid-cols-1 md:grid-cols-3 gap-12">
-        <div className="space-y-4">
-          <div className="flex items-center gap-3">
-            <div className="w-8 h-8 rounded-lg overflow-hidden flex items-center justify-center bg-primary/10">
-              <img 
-                src="/salary_tracker_logo.png" 
-                alt="Logo" 
-                className="w-full h-full object-cover"
-              />
+    return (
+        <footer className="w-[95%] max-w-7xl mx-auto border border-b-0 rounded-t-xl px-4 flex items-center justify-between min-h-15 mt-20 backdrop-blur-sm">
+            <div className="text-muted-foreground text-xs flex gap-2 items-center">
+                <HoverCard>
+                    <HoverCardTrigger asChild>
+                        <div className="flex items-center gap-1.5 cursor-help hover:text-foreground transition-colors py-1">
+                            Built by <span className="font-bold text-primary">Shantanu</span> with <Heart className="h-3 w-3 text-red-500 fill-red-500" />
+                        </div>
+                    </HoverCardTrigger>
+                    <HoverCardContent className="w-80">
+                        <div className="flex justify-between space-x-4">
+                            <Avatar>
+                                <AvatarImage src="https://github.com/SutharShantanu.png" />
+                                <AvatarFallback>SS</AvatarFallback>
+                            </Avatar>
+                            <div className="space-y-1">
+                                <h4 className="text-sm font-semibold">@SutharShantanu</h4>
+                                <p className="text-sm">
+                                    Crafting beautiful & functional digital experiences. Open source enthusiast.
+                                </p>
+                                <div className="flex items-center pt-2">
+                                    <CalendarDays className="mr-2 h-4 w-4 opacity-70" />{" "}
+                                    <span className="text-xs text-muted-foreground">
+                                        Joined GitHub 2021
+                                    </span>
+                                </div>
+                            </div>
+                        </div>
+                    </HoverCardContent>
+                </HoverCard>
             </div>
-            <h2 className="font-bold text-lg tracking-tight">Salary Tracker</h2>
-          </div>
-          <p className="text-sm text-muted-foreground leading-relaxed max-w-xs">
-            A privacy-first intelligence platform to track income, taxation, and financial growth for the Indian FY 2025-26.
-          </p>
-        </div>
-
-        <div className="space-y-4">
-          <h3 className="font-semibold text-sm uppercase tracking-wider text-primary">Platform</h3>
-          <ul className="space-y-2 text-sm text-muted-foreground font-medium">
-            <li><Link href="/" className="hover:text-primary transition-colors">Dashboard</Link></li>
-            <li><Link href="/upload" className="hover:text-primary transition-colors">Tax Engine (OCR)</Link></li>
-            <li><Link href="/manual-entry" className="hover:text-primary transition-colors">Income Entry</Link></li>
-            <li><Link href="/settings" className="hover:text-primary transition-colors">Global Config</Link></li>
-          </ul>
-        </div>
-
-        <div className="space-y-6">
-          <div className="p-4 rounded-2xl bg-primary/5 border border-primary/10 space-y-2">
-            <h3 className="text-xs font-black uppercase text-primary/60 tracking-widest">Privacy Guarantee</h3>
-            <p className="text-xs text-muted-foreground leading-relaxed italic">
-              "Your financial data stays within your browser's local storage. We do not transmit or store any personal data on our servers."
-            </p>
-          </div>
-          <div className="flex items-center gap-4">
-             <div className="h-px flex-1 bg-border" />
-             <div className="flex items-center gap-1.5 text-xs text-muted-foreground whitespace-nowrap">
-                Made with <Heart className="w-3 h-3 text-red-500 fill-red-500" /> by <span className="font-bold text-primary">Suthar Shantanu</span>
-             </div>
-          </div>
-        </div>
-      </div>
-      
-      <div className="container mx-auto mt-12 pt-8 border-t flex flex-col sm:row items-center justify-between gap-4 text-[10px] text-muted-foreground font-medium uppercase tracking-widest">
-        <p>© {currentYear} Salary Tracker Intelligence. No Rights Reserved (Local-First).</p>
-        <div className="flex items-center gap-6">
-           <a href="#" className="hover:text-primary transition-colors">Terms</a>
-           <a href="#" className="hover:text-primary transition-colors">Privacy</a>
-           <a href="#" className="hover:text-primary transition-colors">Github</a>
-        </div>
-      </div>
-    </footer>
-  );
+            <div className="flex gap-2 items-center">
+                <Link
+                    href="https://www.linkedin.com/in/shantanu-suthar"
+                    target="_blank"
+                    rel="noreferrer"
+                    className="flex items-center"
+                    aria-label="LinkedIn"
+                >
+                    <RiLinkedinBoxFill className="h-6 w-6 text-muted-foreground hover:text-[#0a66c2] transition-colors" />
+                </Link>
+                <Separator orientation="vertical" className="h-7 mx-1" />
+                <Link
+                    href="https://github.com/SutharShantanu"
+                    target="_blank"
+                    rel="noreferrer"
+                    className="flex items-center"
+                    aria-label="GitHub"
+                >
+                    <RiGithubFill className="h-6 w-6 text-muted-foreground hover:text-foreground transition-colors" />
+                </Link>
+            </div>
+        </footer>
+    );
 }

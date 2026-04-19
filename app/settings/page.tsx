@@ -10,28 +10,95 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { toast } from "sonner";
 import { UserConfig, TaxResult } from "@/types";
-import { getConfig, saveConfig, formatCurrency } from "@/lib/storage";
+import { getConfigAction, saveConfigAction } from "@/app/actions";
 import { calcBothRegimes } from "@/lib/tax";
 import { Info, Calculator, User as UserIcon, ShieldCheck, Zap } from "lucide-react";
-import { cn } from "@/lib/utils";
+import { cn, formatCurrency } from "@/lib/utils";
+
+import { Skeleton } from "@/components/ui/skeleton";
 
 export default function SettingsPage() {
   const [config, setConfig] = useState<UserConfig | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
 
   useEffect(() => {
-    setConfig(getConfig());
+    async function load() {
+      try {
+        const dbConfig = await getConfigAction();
+        if (dbConfig) {
+          setConfig(dbConfig);
+        } else {
+          setConfig({
+            name: '',
+            annualCTC: 0,
+            taxRegime: 'new',
+            section80C: 0,
+            section80D: 0,
+            section80CCD2: 0,
+            homeLoanInterest: 0,
+            hraReceived: 0,
+            rentPaid: 0,
+            metroCity: false,
+            pfContributionPercent: 12,
+            currency: 'INR'
+          });
+        }
+      } finally {
+        setLoading(false);
+      }
+    }
+    load();
   }, []);
 
-  const handleSave = () => {
+  const handleSave = async () => {
     if (config) {
-      saveConfig(config);
-      toast.success("Settings saved successfully!");
+      setSaving(true);
+      toast.promise(
+        saveConfigAction(config),
+        {
+          loading: 'Saving your preferences...',
+          success: () => {
+            setSaving(false);
+            return 'Settings saved successfully!';
+          },
+          error: (err) => {
+            setSaving(false);
+            return err.message || 'Failed to save settings.';
+          },
+        }
+      );
     }
   };
 
-  if (!config) return null;
+  if (loading) return (
+    <div className="max-w-4xl mx-auto space-y-8 animate-pulse">
+      <div className="space-y-2">
+        <Skeleton className="h-10 w-64" />
+        <Skeleton className="h-4 w-96" />
+      </div>
+      <Skeleton className="h-12 w-full rounded-lg" />
+      <Card>
+        <CardHeader>
+          <Skeleton className="h-6 w-32" />
+          <Skeleton className="h-4 w-48" />
+        </CardHeader>
+        <CardContent className="space-y-4">
+          <div className="grid grid-cols-2 gap-4">
+            {[1, 2, 3, 4].map(i => <Skeleton key={i} className="h-10 w-full" />)}
+          </div>
+        </CardContent>
+      </Card>
+    </div>
+  );
 
-  const taxAnalysis = calcBothRegimes(config.annualCTC, config, config.annualCTC * 0.40); // Baseline assumption for basic if not in slips
+  if (!config) return (
+     <div className="h-[80vh] flex items-center justify-center">
+        <div className="text-muted-foreground font-black text-2xl tracking-tighter">ERROR LOADING CONFIG</div>
+     </div>
+  );
+
+  const taxAnalysis = calcBothRegimes(config.annualCTC, config, config.annualCTC * 0.40);
 
   return (
     <div className="max-w-4xl mx-auto space-y-8 animate-in fade-in slide-in-from-bottom-4 duration-500">

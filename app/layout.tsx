@@ -1,11 +1,10 @@
 import type { Metadata } from "next";
 import { Geist, Geist_Mono, JetBrains_Mono } from "next/font/google";
 import "./globals.css";
-import Navbar from "@/components/Navbar";
-import Footer from "@/components/Footer";
-import { TooltipProvider } from "@/components/ui/tooltip";
+import LayoutWrapper from "@/components/LayoutWrapper";
 import { Toaster } from "@/components/ui/sonner";
 import { cn } from "@/lib/utils";
+import { Providers } from "@/components/providers";
 
 const geistMonoHeading = Geist_Mono({subsets:['latin'],variable:'--font-heading'});
 
@@ -32,20 +31,17 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="en" className={cn("dark", "font-mono", jetbrainsMono.variable, geistMonoHeading.variable)}>
-      <body className={`${geistSans.variable} ${geistMono.variable} antialiased bg-background text-foreground selection:bg-primary selection:text-primary-foreground`}>
-        <TooltipProvider>
-          <div className="relative flex min-h-screen flex-col">
-            <Navbar />
-            <main className="flex-1">
-              <div className="container mx-auto py-8 px-4 sm:px-8">
-                {children}
-              </div>
-            </main>
-            <Footer />
-          </div>
-          <Toaster position="top-right" richColors />
-        </TooltipProvider>
+    <html lang="en" className={cn("font-mono", jetbrainsMono.variable, geistMonoHeading.variable)} suppressHydrationWarning>
+      <body 
+        className={`${geistSans.variable} ${geistMono.variable} antialiased bg-background text-foreground selection:bg-primary selection:text-primary-foreground`}
+        suppressHydrationWarning
+      >
+          <Providers>
+            <LayoutWrapper>
+              {children}
+            </LayoutWrapper>
+            <Toaster position="top-right" richColors />
+          </Providers>
       </body>
     </html>
   );

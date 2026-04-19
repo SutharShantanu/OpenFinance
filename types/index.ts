@@ -61,3 +61,16 @@ export interface TaxResult {
   monthlyTax: number;
   effectiveRate: number;
 }
+
+export interface VariablePayment {
+  id: string;
+  quarter: 'Q1' | 'Q2' | 'Q3' | 'Q4'; // FY Quarters: Q1 (Apr-Jun), etc.
+  financialYear: string;           // e.g. "2025-26"
+  amount: number;
+  expectedDate: string;            // YYYY-MM-DD
+  actualDate?: string;             // YYYY-MM-DD
+  status: 'pending' | 'received' | 'delayed';
+  note?: string;
+  createdAt: number;
+}
+

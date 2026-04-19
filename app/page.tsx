@@ -18,20 +18,16 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle, CardFooter }
 import { Button } from "@/components/ui/button";
 import { Progress } from "@/components/ui/progress";
 import { Badge } from "@/components/ui/badge";
-import { 
-  Table, 
-  TableBody, 
-  TableCell, 
-  TableHead, 
-  TableHeader, 
-  TableRow 
-} from "@/components/ui/table";
+import { DataTable } from "@/components/ui/data-table";
+import { columns } from "./columns";
 import { Separator } from "@/components/ui/separator";
 import { SalarySlip, UserConfig, TaxResult } from "@/types";
-import { getSlips, getConfig, formatCurrency, formatMonth } from "@/lib/storage";
+import { getSlipsAction, getConfigAction } from "./actions";
 import { calcTax } from "@/lib/tax";
-import { cn } from "@/lib/utils";
+import { cn, formatCurrency, formatMonth } from "@/lib/utils";
 import dynamic from "next/dynamic";
+import { Input } from "@/components/ui/input";
+import { Skeleton } from "@/components/ui/skeleton";
 
 const TakeHomeChart = dynamic(() => import("@/components/charts/TakeHomeChart"), { ssr: false });
 const BreakdownChart = dynamic(() => import("@/components/charts/BreakdownChart"), { ssr: false });
@@ -39,13 +35,55 @@ const BreakdownChart = dynamic(() => import("@/components/charts/BreakdownChart"
 export default function Dashboard() {
   const [slips, setSlips] = useState<SalarySlip[]>([]);
   const [config, setConfig] = useState<UserConfig | null>(null);
+  const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    setSlips(getSlips());
-    setConfig(getConfig());
+    async function load() {
+      try {
+        const [dbSlips, dbConfig] = await Promise.all([
+          getSlipsAction(),
+          getConfigAction()
+        ]);
+        setSlips(dbSlips);
+        setConfig(dbConfig);
+      } finally {
+        setLoading(false);
+      }
+    }
+    load();
   }, []);
 
-  if (!config) return null;
+  if (loading) return (
+    <div className="space-y-8 animate-pulse">
+      <div className="flex justify-between items-end">
+        <div className="space-y-2">
+          <Skeleton className="h-10 w-64" />
+          <Skeleton className="h-4 w-48" />
+        </div>
+        <Skeleton className="h-12 w-32 rounded-full" />
+      </div>
+
+      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
+        {[1, 2, 3, 4].map((i) => (
+          <Skeleton key={i} className="h-32 w-full rounded-xl" />
+        ))}
+      </div>
+
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
+        <Skeleton className="lg:col-span-2 h-[400px] w-full rounded-xl" />
+        <Skeleton className="h-[400px] w-full rounded-xl" />
+      </div>
+    </div>
+  );
+
+  if (!config) return (
+     <div className="h-[80vh] flex flex-col items-center justify-center gap-4">
+        <div className="text-muted-foreground font-black text-2xl tracking-tighter">CONFIG NOT FOUND</div>
+        <Link href="/settings">
+          <Button>Go to Settings</Button>
+        </Link>
+     </div>
+  );
 
   const latestSlip = slips.length > 0 
     ? [...slips].sort((a,b) => b.month.localeCompare(a.month))[0] 
@@ -69,7 +107,7 @@ export default function Dashboard() {
           <h1 className="text-4xl font-extrabold tracking-tight">
             Hi {config.name ? config.name : 'there'} 👋
           </h1>
-          <p className="text-muted-foreground">Here's your salary overview for India FY 2025-26.</p>
+          <p className="text-muted-foreground">Here&apos;s your salary overview for India FY 2025-26.</p>
         </div>
         <div className="flex gap-3">
           <Link href="/upload">
@@ -81,7 +119,7 @@ export default function Dashboard() {
       </div>
 
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
-        <Card className="bg-gradient-to-br from-primary to-primary/80 text-primary-foreground border-none shadow-xl shadow-primary/10">
+        <Card className="bg-linear-to-br from-primary to-primary/80 text-primary-foreground border-none shadow-xl shadow-primary/10">
           <CardHeader className="pb-2">
             <CardTitle className="text-sm font-medium opacity-80 uppercase tracking-wider">Latest Take-Home</CardTitle>
           </CardHeader>
@@ -167,7 +205,7 @@ export default function Dashboard() {
           </Card>
 
           <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-            <Card className="bg-gradient-to-br from-indigo-500/10 to-purple-500/10 border-indigo-500/20">
+            <Card className="bg-linear-to-br from-indigo-500/10 to-purple-500/10 border-indigo-500/20">
               <CardHeader className="pb-2">
                 <CardTitle className="text-sm font-bold text-indigo-600 dark:text-indigo-400 uppercase">Hourly Take-Home</CardTitle>
               </CardHeader>
@@ -179,9 +217,9 @@ export default function Dashboard() {
               </CardContent>
             </Card>
 
-            <Card className="md:col-span-2 bg-gradient-to-r from-primary/5 to-transparent">
+            <Card className="md:col-span-2 bg-linear-to-r from-primary/5 to-transparent">
               <CardHeader className="pb-2">
-                <CardTitle className="text-sm font-bold uppercase">The "Price in Effort" Reality</CardTitle>
+                <CardTitle className="text-sm font-bold uppercase">The &quot;Price in Effort&quot; Reality</CardTitle>
               </CardHeader>
               <CardContent className="flex flex-col md:flex-row gap-4 items-center">
                 <div className="relative w-full md:w-48">
@@ -259,43 +297,11 @@ export default function Dashboard() {
             </div>
           </CardHeader>
           <CardContent>
-            <div className="rounded-xl border overflow-hidden">
-               <Table>
-                 <TableHeader>
-                   <TableRow className="bg-muted/50">
-                     <TableHead>Month</TableHead>
-                     <TableHead>Source</TableHead>
-                     <TableHead className="text-right">Gross</TableHead>
-                     <TableHead className="text-right">Net Take-Home</TableHead>
-                   </TableRow>
-                 </TableHeader>
-                 <TableBody>
-                   {slips.length === 0 ? (
-                     <TableRow>
-                       <TableCell colSpan={4} className="text-center py-8 text-muted-foreground">No records found.</TableCell>
-                     </TableRow>
-                   ) : (
-                     [...slips].sort((a,b) => b.month.localeCompare(a.month)).map((s) => (
-                       <TableRow key={s.id} className="group">
-                         <TableCell className="font-semibold">{formatMonth(s.month)}</TableCell>
-                         <TableCell>
-                           <Badge variant="secondary" className="capitalize text-[10px]">
-                             {s.source}
-                           </Badge>
-                           {s.variablePay > 0 && (
-                             <Badge variant="outline" className="ml-2 text-[10px] border-primary text-primary">
-                               +Bonus
-                             </Badge>
-                           )}
-                         </TableCell>
-                         <TableCell className="text-right opacity-60 font-mono text-xs">{formatCurrency(s.totalEarnings)}</TableCell>
-                         <TableCell className="text-right font-bold text-primary">{formatCurrency(s.netPayable + s.variablePay)}</TableCell>
-                       </TableRow>
-                     ))
-                   )}
-                 </TableBody>
-               </Table>
-            </div>
+            <DataTable 
+              columns={columns} 
+              data={[...slips].sort((a,b) => b.month.localeCompare(a.month))} 
+              searchKey="month"
+            />
           </CardContent>
         </Card>
 
