@@ -4,6 +4,7 @@ import { twMerge } from "tailwind-merge"
 export function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs))
 }
+export const generateId = () => Math.random().toString(36).substring(2, 9);
 
 export const formatCurrency = (amt: number) => {
   return new Intl.NumberFormat('en-IN', {

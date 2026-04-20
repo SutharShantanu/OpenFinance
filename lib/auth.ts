@@ -1,12 +1,13 @@
 import { betterAuth } from "better-auth";
 import { mongodbAdapter } from "better-auth/adapters/mongodb";
+import { dash } from "@better-auth/infra";
 import { twoFactor, emailOTP } from "better-auth/plugins";
 import { MongoClient } from "mongodb";
 
 // Ensure a consistent MongoClient instance across HMR reloads
 let client: MongoClient;
 if (process.env.NODE_ENV === "development") {
-    let globalWithMongo = global as typeof globalThis & {
+    const globalWithMongo = global as typeof globalThis & {
         _mongoClient?: MongoClient;
     };
     if (!globalWithMongo._mongoClient) {
@@ -50,6 +51,7 @@ export const auth = betterAuth({
         enabled: true,
     },
     plugins: [
+        dash(),
         twoFactor({
             otpLength: 6,
             issuer: "Salary Tracker"
@@ -68,7 +70,11 @@ Code:   ${otp}
             }
         })
     ],
+    experimental: {
+        joins: true,
+    },
     advanced: {
+        useSecureCookies: false, // Must be false for local HTTP
         ipAddress: {
             ipAddressHeaders: ["x-vercel-forwarded-for", "x-forwarded-for", "x-real-ip"],
         },

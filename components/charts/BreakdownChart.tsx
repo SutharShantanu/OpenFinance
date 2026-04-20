@@ -40,7 +40,7 @@ export default function BreakdownChart({ slip }: BreakdownChartProps) {
               border: '1px solid hsl(var(--border))',
               borderRadius: '12px'
             }}
-            formatter={(value: number) => formatCurrency(value)}
+            formatter={(value: any) => formatCurrency(Number(value))}
           />
           <Legend align="center" verticalAlign="bottom" />
         </PieChart>

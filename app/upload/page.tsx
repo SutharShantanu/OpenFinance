@@ -24,7 +24,7 @@ import { SalarySlip } from "@/types";
 import { parseOCRText, generateId } from "@/lib/storage";
 import { saveSlipAction } from "@/app/actions";
 import { formatCurrency } from "@/lib/utils";
-import { DatePicker } from "@/components/DatePicker";
+import { MonthPicker } from "@/components/MonthPicker";
 import Dropzone from "@/components/ui/dropzone";
 
 type Step = 'idle' | 'reading' | 'ocr' | 'parsed' | 'error';
@@ -84,7 +84,7 @@ export default function UploadPage() {
             canvas.height = viewport.height;
             canvas.width = viewport.width;
             
-            await page.render({ canvasContext: context!, viewport }).promise;
+            await page.render({ canvasContext: context!, viewport, canvas }).promise;
             
             const { data: { text } } = await worker.recognize(canvas);
             fullText += text + "\n";
@@ -324,7 +324,7 @@ export default function UploadPage() {
               <div className="space-y-4">
                  <div className="space-y-2">
                     <Label className="text-lg font-bold">Month for this slip</Label>
-                    <DatePicker value={slip.month} onChange={val => setSlip({...slip, month: val})} />
+                    <MonthPicker value={slip.month} onChange={val => setSlip({...slip, month: val})} />
                  </div>
                  <div className="bg-white/40 dark:bg-black/20 p-4 rounded-xl space-y-1">
                     <p className="text-xs text-muted-foreground uppercase font-bold tracking-widest text-center">Net Take Home</p>

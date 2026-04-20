@@ -85,7 +85,7 @@ export default function ForgotPasswordPage() {
       authClient.emailOtp.resetPassword({
         email: values.email,
         otp: values.otp,
-        newPassword: values.password,
+        password: values.password as string,
       }),
       {
         loading: 'Updating password...',

@@ -1,6 +1,7 @@
 import { SalarySlip } from "@/types";
+import { formatCurrency, formatMonth, generateId } from "./utils";
 
-export const generateId = () => Math.random().toString(36).substring(2, 9);
+export { formatCurrency, formatMonth, generateId };
 
 const monthMap: Record<string, string> = {
   jan: '01', feb: '02', mar: '03', apr: '04', may: '05', jun: '06',

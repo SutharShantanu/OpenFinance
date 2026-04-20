@@ -65,7 +65,7 @@ export default function TakeHomeChart({ data }: TakeHomeChartProps) {
               borderRadius: '12px',
               boxShadow: '0 10px 15px -3px rgb(0 0 0 / 0.1)'
             }}
-            formatter={(value: number) => [formatCurrency(value), '']}
+            formatter={(value: any) => [formatCurrency(Number(value)), '']}
           />
           <Legend verticalAlign="top" height={36}/>
           <Area 
