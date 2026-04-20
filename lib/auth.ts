@@ -38,10 +38,14 @@ export const auth = betterAuth({
         user: {
             create: {
                 before: async (user) => {
-                    const allowedEmail = process.env.ALLOWED_EMAIL;
-                    if (allowedEmail && user.email !== allowedEmail) {
+                    const allowedEmail = process.env.ALLOWED_EMAIL?.trim();
+                    console.log(`[AUTH] User Creation Attempt: ${user.email} (Allowed: ${allowedEmail})`);
+                    
+                    if (allowedEmail && user.email.toLowerCase() !== allowedEmail.toLowerCase()) {
+                        console.error(`[AUTH] Blocked unauthorized register attempt for: ${user.email}`);
                         throw new Error("Unauthorized: Access restricted to a specific email.");
                     }
+                    console.log(`[AUTH] User creation authorized for: ${user.email}`);
                     return { data: user };
                 }
             }
@@ -71,7 +75,7 @@ Code:   ${otp}
         })
     ],
     experimental: {
-        joins: true,
+        joins: false,
     },
     advanced: {
         useSecureCookies: false, // Must be false for local HTTP
