@@ -5,6 +5,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle, CardFooter }
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
+import { NumberField } from "@/components/ui/number-field"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { DatePicker } from "@/components/DatePicker"
 import { formatCurrency, cn } from "@/lib/utils"
@@ -29,6 +30,7 @@ import {
 } from "lucide-react"
 import { Badge } from "@/components/ui/badge"
 import { Separator } from "@/components/ui/separator"
+import { Skeleton } from "@/components/ui/skeleton"
 
 const QUARTERS = [
   { id: 'Q1', label: 'Q1 (Apr - Jun)', months: 'Apr, May, Jun', payout: 'July' },
@@ -41,23 +43,32 @@ export default function VariablePage() {
   const [payments, setPayments] = useState<VariablePayment[]>([])
   const [config, setConfig] = useState<UserConfig | null>(null)
   const [loading, setLoading] = useState(true)
+  const [isSaving, setIsSaving] = useState(false)
+  const [deletingId, setDeletingId] = useState<string | null>(null)
   
   // Form State
   const [quarter, setQuarter] = useState<string>('Q1')
   const handleQuarterChange = (q: string) => {
     setQuarter(q)
-    const year = 2025 // Financial year start
+    const startYear = config?.financialYear ? parseInt(config.financialYear.split('-')[0]) : 2025;
     const dates: Record<string, Date> = {
-      'Q1': new Date(year, 6, 25), // July 25
-      'Q2': new Date(year, 9, 25), // Oct 25
-      'Q3': new Date(year + 1, 0, 25), // Jan 25
-      'Q4': new Date(year + 1, 3, 25), // Apr 25
+      'Q1': new Date(startYear, 6, 25), // July 25
+      'Q2': new Date(startYear, 9, 25), // Oct 25
+      'Q3': new Date(startYear + 1, 0, 25), // Jan 25
+      'Q4': new Date(startYear + 1, 3, 25), // Apr 25
     };
     setExpectedDate(dates[q]);
   }
-  const [amount, setAmount] = useState<string>('')
+  const [amount, setAmount] = useState<number>(0)
   const [actualDate, setActualDate] = useState<Date | undefined>(undefined)
-  const [expectedDate, setExpectedDate] = useState<Date | undefined>(new Date(2025, 6, 25))
+  const [expectedDate, setExpectedDate] = useState<Date | undefined>(undefined)
+
+  useEffect(() => {
+    if (config?.financialYear && !expectedDate) {
+       const startYear = parseInt(config.financialYear.split('-')[0]);
+       setExpectedDate(new Date(startYear, 6, 25));
+    }
+  }, [config, expectedDate]);
   const [note, setNote] = useState('')
 
   useEffect(() => {
@@ -71,7 +82,7 @@ export default function VariablePage() {
       
       // Default amount from config if 10% logic
       if (dbConfig?.annualCTC) {
-        setAmount((dbConfig.annualCTC * 0.1 / 4).toString())
+        setAmount(dbConfig.annualCTC * 0.1 / 4)
       }
       
       setLoading(false)
@@ -87,8 +98,8 @@ export default function VariablePage() {
 
     const payload: Omit<VariablePayment, "id"> = {
       quarter: quarter as any,
-      financialYear: "2025-26",
-      amount: Number(amount),
+      financialYear: config?.financialYear || "2025-26",
+      amount: amount,
       expectedDate: expectedDate.toISOString().split('T')[0],
       actualDate: actualDate?.toISOString().split('T')[0],
       status: actualDate 
@@ -98,6 +109,7 @@ export default function VariablePage() {
       createdAt: Date.now()
     }
 
+    setIsSaving(true);
     try {
       await saveVariablePaymentAction(payload)
       toast.success("Variable payment recorded!")
@@ -110,23 +122,42 @@ export default function VariablePage() {
       setActualDate(undefined)
     } catch (err) {
       toast.error("Failed to save payment.")
+    } finally {
+      setIsSaving(false);
     }
   }
 
   const handleDelete = async (id: string) => {
+    setDeletingId(id);
     try {
       await deleteVariablePaymentAction(id)
       setPayments(payments.filter(p => p.id !== id))
       toast.info("Record deleted")
     } catch (err) {
       toast.error("Failed to delete.")
+    } finally {
+      setDeletingId(null);
     }
   }
 
   if (loading) return (
-     <div className="h-[80vh] flex items-center justify-center">
-        <div className="animate-pulse text-muted-foreground font-black text-2xl tracking-tighter">PREPARING VARIABLE TRACKER...</div>
-     </div>
+    <div className="w-full space-y-8 animate-pulse">
+      <div className="space-y-2">
+        <Skeleton className="h-10 w-64" />
+        <Skeleton className="h-4 w-96" />
+      </div>
+      
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+        {[1, 2, 3].map(i => (
+          <Skeleton key={i} className="h-32 w-full rounded-2xl" />
+        ))}
+      </div>
+
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
+        <Skeleton className="lg:col-span-1 h-[600px] rounded-3xl" />
+        <Skeleton className="lg:col-span-2 h-[600px] rounded-3xl" />
+      </div>
+    </div>
   );
 
   const totalReceived = payments
@@ -138,7 +169,7 @@ export default function VariablePage() {
     .reduce((acc, p) => acc + p.amount, 0)
 
   return (
-    <div className="space-y-8 max-w-5xl mx-auto animate-in fade-in duration-700">
+    <div className="w-full space-y-8 animate-in fade-in duration-700">
       <div className="flex flex-col gap-2">
         <h1 className="text-4xl font-extrabold tracking-tight">Variable Pay Intelligence</h1>
         <p className="text-muted-foreground italic">Track quarterly bonuses, performance pay, and receipt latency.</p>
@@ -151,7 +182,7 @@ export default function VariablePage() {
           </CardHeader>
           <CardContent>
             <div className="text-3xl font-black">{formatCurrency(totalReceived)}</div>
-            <p className="text-xs mt-1 opacity-70">FY 2025-26 Accumulation</p>
+            <p className="text-xs mt-1 opacity-70">FY {config?.financialYear || "2025-26"} Accumulation</p>
           </CardContent>
         </Card>
 
@@ -221,16 +252,12 @@ export default function VariablePage() {
 
             <div className="space-y-2">
               <Label>Amount (Gross)</Label>
-              <div className="relative">
-                <Input 
-                  type="number" 
-                  value={amount} 
-                  onChange={e => setAmount(e.target.value)} 
-                  className="h-12 rounded-xl pl-8 text-lg font-bold"
-                  placeholder="0.00"
-                />
-                <span className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground font-serif">₹</span>
-              </div>
+              <NumberField 
+                value={amount} 
+                onChange={(val: number) => setAmount(val)} 
+                placeholder="0.00"
+                className="h-12 rounded-xl text-lg font-bold"
+              />
               <p className="text-[10px] text-muted-foreground flex gap-1 items-center">
                  <Info className="w-3 h-3" /> Default: 2.5% of Annual CTC
               </p>
@@ -240,8 +267,8 @@ export default function VariablePage() {
               <div className="space-y-2">
                 <Label>Expected Payout Date</Label>
                 <DatePicker 
-                  selected={expectedDate} 
-                  onSelect={setExpectedDate} 
+                  date={expectedDate} 
+                  setDate={setExpectedDate} 
                   className="w-full"
                 />
               </div>
@@ -251,8 +278,8 @@ export default function VariablePage() {
                    <Badge variant="info-light" size="sm" className="uppercase font-black py-0">Track Delay</Badge>
                 </Label>
                 <DatePicker 
-                  selected={actualDate} 
-                  onSelect={setActualDate} 
+                  date={actualDate} 
+                  setDate={setActualDate} 
                   className="w-full"
                 />
               </div>
@@ -269,7 +296,7 @@ export default function VariablePage() {
             </div>
           </CardContent>
           <CardFooter>
-            <Button onClick={handleSave} className="w-full h-12 rounded-xl text-lg font-bold">
+            <Button onClick={handleSave} className="w-full h-12 rounded-xl text-lg font-bold" loading={isSaving}>
               Secure Record
             </Button>
           </CardFooter>
@@ -310,7 +337,9 @@ export default function VariablePage() {
                             p.status === 'delayed' ? "bg-destructive/10 text-destructive" : "bg-warning/10 text-warning"
                           )}>
                              {p.status === 'received' ? <CheckCircle2 className="w-6 h-6" /> : 
-                              p.status === 'delayed' ? <AlertCircle className="w-6 h-6" /> : <Clock className="w-6 h-6" />}
+                             (p.status === 'delayed' || (!p.actualDate && new Date(p.expectedDate) < new Date())) 
+                               ? <AlertCircle className="w-6 h-6" /> 
+                               : <Clock className="w-6 h-6" />}
                           </div>
                           <div>
                              <div className="flex items-center gap-2">
@@ -333,9 +362,21 @@ export default function VariablePage() {
                                  Received: {p.actualDate}
                                </p>
                              ) : (
-                                <Badge variant="warning-light" radius="full" size="sm" className="animate-pulse">
-                                  PENDING CREDIT
-                                </Badge>
+                                (() => {
+                                  const isOverdue = !p.actualDate && new Date(p.expectedDate) < new Date();
+                                  if (isOverdue) {
+                                    return (
+                                      <Badge variant="destructive" radius="full" size="sm" className="animate-pulse shadow-sm shadow-destructive/20 uppercase font-black">
+                                        OVERDUE
+                                      </Badge>
+                                    );
+                                  }
+                                  return (
+                                    <Badge variant="warning-light" radius="full" size="sm" className="opacity-80">
+                                      PENDING CREDIT
+                                    </Badge>
+                                  );
+                                })()
                              )}
                           </div>
                        </div>
@@ -345,6 +386,7 @@ export default function VariablePage() {
                          size="icon" 
                          className="absolute -top-2 -right-2 md:top-auto md:right-4 h-8 w-8 rounded-full bg-background border opacity-0 group-hover:opacity-100 transition-opacity text-rose-500"
                          onClick={() => handleDelete(p.id)}
+                         loading={deletingId === p.id}
                        >
                          <Trash2 className="w-4 h-4" />
                        </Button>

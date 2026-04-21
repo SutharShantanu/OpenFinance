@@ -247,7 +247,7 @@ export default function Dropzone({
   ).length
 
   return (
-    <div className={cn("w-full max-w-2xl", className)}>
+    <div className={cn("w-full", className)}>
       {/* Upload Area */}
       <div
         className={cn(

@@ -24,6 +24,7 @@ export interface SalarySlip {
   netPayable: number;
   variablePay: number;
   variablePayNote?: string;
+  financialYear: string; // e.g., "2024-25"
   createdAt: number;
 }
 
@@ -45,6 +46,8 @@ export interface UserConfig {
   
   pfContributionPercent: number; // e.g., 12
   currency: string;        // Default 'INR'
+  financialYear: string;   // e.g., "2024-25" or "2025-26"
+  joiningDate?: string;     // YYYY-MM-DD
 }
 
 export interface TaxResult {

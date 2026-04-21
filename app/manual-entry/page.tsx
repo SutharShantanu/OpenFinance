@@ -12,6 +12,7 @@ import {
   Trash2
 } from "lucide-react";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle, CardFooter } from "@/components/ui/card";
+import { NumberField } from "@/components/ui/number-field";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Button } from "@/components/ui/button";
@@ -25,7 +26,7 @@ import {
 } from "@/components/ui/select";
 import { toast } from "sonner";
 import { SalarySlip } from "@/types";
-import { getSlipsAction, saveSlipAction } from "@/app/actions";
+import { getSlipsAction, saveSlipAction, getConfigAction } from "@/app/actions";
 import { formatCurrency, formatMonth, generateId } from "@/lib/utils";
 
 export default function ManualEntryPage() {
@@ -36,19 +37,31 @@ export default function ManualEntryPage() {
   const [note, setNote] = useState<string>("");
   const [loading, setLoading] = useState(true);
 
-  // For purely manual entry if no slip exists
   const [isMinimalMode, setIsMinimalMode] = useState(false);
   const [manualGross, setManualGross] = useState(0);
+  const [isSaving, setIsSaving] = useState(false);
+  const [targetFY, setTargetFY] = useState("2025-26");
+
+  // Helper to derive FY from month (Apr-Mar)
+  const deriveFY = (monthStr: string) => {
+    if (!monthStr) return "2025-26";
+    const [year, month] = monthStr.split("-").map(Number);
+    if (month >= 4) return `${year}-${String(year + 1).slice(-2)}`;
+    return `${year - 1}-${String(year).slice(-2)}`;
+  };
 
   useEffect(() => {
     async function load() {
       const loadedSlips = await getSlipsAction();
       setSlips(loadedSlips);
       
+      const config = await getConfigAction();
+      
       // Default to current month
       const now = new Date();
       const currentMonth = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
       setSelectedMonth(currentMonth);
+      setTargetFY(config?.financialYear || deriveFY(currentMonth));
       setLoading(false);
     }
     load();
@@ -61,10 +74,12 @@ export default function ManualEntryPage() {
       setVariablePay(existingSlip.variablePay || 0);
       setNote(existingSlip.variablePayNote || "");
       setIsMinimalMode(false);
+      setTargetFY(existingSlip.financialYear || deriveFY(selectedMonth));
     } else {
       setVariablePay(0);
       setNote("");
       setIsMinimalMode(true);
+      setTargetFY(deriveFY(selectedMonth));
     }
   }, [selectedMonth, existingSlip]);
 
@@ -74,6 +89,7 @@ export default function ManualEntryPage() {
       return;
     }
 
+    setIsSaving(true);
     try {
       if (existingSlip) {
         const updated = {
@@ -105,6 +121,7 @@ export default function ManualEntryPage() {
           netPayable: manualGross,
           variablePay,
           variablePayNote: note,
+          financialYear: targetFY,
           createdAt: Date.now()
         };
         await saveSlipAction(newSlip);
@@ -115,6 +132,8 @@ export default function ManualEntryPage() {
       setSlips(refreshed);
     } catch (err) {
       toast.error("Failed to save record");
+    } finally {
+      setIsSaving(false);
     }
   };
 
@@ -131,7 +150,7 @@ export default function ManualEntryPage() {
   );
 
   return (
-    <div className="max-w-4xl mx-auto space-y-8 animate-in fade-in slide-in-from-bottom-4 duration-500">
+    <div className="w-full space-y-8 animate-in fade-in slide-in-from-bottom-4 duration-500">
       <div className="flex flex-col gap-2">
         <h1 className="text-3xl font-bold tracking-tight">Variable Pay & Manual Entry</h1>
         <p className="text-muted-foreground">Adjust your monthly income or add slips manually for months without files.</p>
@@ -169,14 +188,26 @@ export default function ManualEntryPage() {
               </Select>
             </div>
 
+            <div className="space-y-2">
+              <Label>Financial Year</Label>
+              <Select value={targetFY} onValueChange={setTargetFY}>
+                <SelectTrigger className="w-full">
+                  <SelectValue placeholder="Select FY" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="2024-25">2024-25</SelectItem>
+                  <SelectItem value="2025-26">2025-26</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+
             {isMinimalMode && (
               <div className="space-y-2 p-4 bg-muted/50 rounded-xl border border-dashed animate-in zoom-in-95 duration-300">
                  <Label>Total Monthly Gross (Excl. Variable)</Label>
-                 <Input 
-                   type="number" 
-                   placeholder="e.g. 150000" 
+                 <NumberField 
                    value={manualGross} 
-                   onChange={e => setManualGross(Number(e.target.value))} 
+                   onChange={setManualGross} 
+                   placeholder="e.g. 150000" 
                  />
                  <p className="text-xs text-muted-foreground">This is used for annual tax projections.</p>
               </div>
@@ -219,7 +250,7 @@ export default function ManualEntryPage() {
                     {formatCurrency(variablePay + (existingSlip ? existingSlip.netPayable : manualGross))}
                   </p>
                 </div>
-                <Button className="rounded-full px-8 py-6 h-auto text-lg shadow-lg" onClick={handleSave}>
+                <Button className="rounded-full px-8 py-6 h-auto text-lg shadow-lg" onClick={handleSave} loading={isSaving}>
                   <Save className="w-5 h-5 mr-2" /> Save Changes
                 </Button>
             </div>

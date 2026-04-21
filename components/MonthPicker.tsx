@@ -51,7 +51,7 @@ export function MonthPicker({ value, onChange, className }: MonthPickerProps) {
   const [isYearView, setIsYearView] = useState(false)
   const [selectedYear, setSelectedYear] = useState<number | null>(null)
 
-  const startYear = today.getFullYear() - 10
+  const startYear = today.getFullYear() - 20
   const endYear = today.getFullYear() + 10
   const startDate = startOfYear(new Date(startYear, 0))
   const endDate = endOfYear(new Date(endYear, 11))

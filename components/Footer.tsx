@@ -13,7 +13,7 @@ import { RiLinkedinBoxFill, RiGithubFill } from "@remixicon/react";
 
 export default function Footer() {
     return (
-        <footer className="w-[95%] max-w-7xl mx-auto border border-b-0 rounded-t-xl px-4 flex items-center justify-between min-h-15 mt-20 backdrop-blur-sm">
+        <footer className="w-full border-t bg-background/95 backdrop-blur-sm px-4 md:px-6 py-4 flex items-center justify-between shrink-0">
             <div className="text-muted-foreground text-xs flex gap-2 items-center">
                 <HoverCard>
                     <HoverCardTrigger asChild>

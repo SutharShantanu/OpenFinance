@@ -22,7 +22,7 @@ import { Separator } from "@/components/ui/separator";
 import { toast } from "sonner";
 import { SalarySlip } from "@/types";
 import { parseOCRText, generateId } from "@/lib/storage";
-import { saveSlipAction } from "@/app/actions";
+import { saveSlipAction, getConfigAction } from "@/app/actions";
 import { formatCurrency } from "@/lib/utils";
 import { MonthPicker } from "@/components/MonthPicker";
 import Dropzone from "@/components/ui/dropzone";
@@ -35,6 +35,17 @@ export default function UploadPage() {
   const [progress, setProgress] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const [slip, setSlip] = useState<Partial<SalarySlip> | null>(null);
+  const [targetFY, setTargetFY] = useState("2025-26");
+
+  useEffect(() => {
+    async function loadConfig() {
+      const config = await getConfigAction();
+      if (config?.financialYear) {
+        setTargetFY(config.financialYear);
+      }
+    }
+    loadConfig();
+  }, []);
 
   const processFile = async (file: File) => {
     setStep('reading');
@@ -114,7 +125,8 @@ export default function UploadPage() {
         otherDeductions: parsed.otherDeductions || 0,
         totalEarnings: parsed.totalEarnings || 0,
         totalDeductions: parsed.totalDeductions || 0,
-        netPayable: parsed.netPayable || 0
+        netPayable: parsed.netPayable || 0,
+        financialYear: targetFY
       });
       setStep('parsed');
       setProgress(100);
@@ -126,8 +138,11 @@ export default function UploadPage() {
     }
   };
 
+  const [isSaving, setIsSaving] = useState(false);
+
   const handleManualSave = async () => {
     if (slip && slip.month) {
+      setIsSaving(true);
       const fullSlip = {
         ...slip,
         totalEarnings: (slip.basicPay || 0) + (slip.hra || 0) + (slip.conveyanceAllowance || 0) + 
@@ -137,20 +152,17 @@ export default function UploadPage() {
       } as SalarySlip;
 
       fullSlip.netPayable = fullSlip.totalEarnings - fullSlip.totalDeductions;
+      fullSlip.financialYear = targetFY;
       
-      toast.promise(
-        saveSlipAction(fullSlip),
-        {
-          loading: 'Saving your salary slip...',
-          success: () => {
-            router.push("/");
-            return "Slip saved successfully!";
-          },
-          error: (err) => {
-            return err.message || "Failed to save slip.";
-          },
-        }
-      );
+      try {
+        const result = await saveSlipAction(fullSlip);
+        toast.success("Slip saved successfully!");
+        router.push("/");
+      } catch (err: any) {
+        toast.error(err.message || "Failed to save slip.");
+      } finally {
+        setIsSaving(false);
+      }
     } else {
       toast.error("Please ensure the month is selected.");
     }
@@ -163,14 +175,36 @@ export default function UploadPage() {
   };
 
   return (
-    <div className="max-w-4xl mx-auto space-y-8 animate-in fade-in slide-in-from-bottom-4 duration-500">
+    <div className="space-y-8 animate-in fade-in slide-in-from-bottom-4 duration-500">
       <div className="flex flex-col gap-2">
         <h1 className="text-3xl font-bold tracking-tight">Upload Salary Slip</h1>
         <p className="text-muted-foreground">Extract data automatically from your PDF or scanned slip images.</p>
       </div>
 
       {step === 'idle' && (
-        <div className="flex flex-col items-center gap-6">
+        <div className="flex flex-col gap-6 max-w-2xl mx-auto w-full">
+          <Card className="border-primary/20 bg-primary/5">
+             <CardContent className="pt-6">
+                <div className="flex flex-col md:flex-row items-center justify-between gap-4">
+                   <div className="space-y-1">
+                      <Label className="text-sm font-bold flex items-center gap-2">
+                         <ReceiptIndianRupee className="w-4 h-4 text-primary" />
+                         Target Financial Year
+                      </Label>
+                      <p className="text-xs text-muted-foreground">The year for which you are uploading the salary slip.</p>
+                   </div>
+                   <select 
+                      className="w-full md:w-48 h-11 px-4 rounded-xl border-2 border-primary/20 bg-background text-sm font-bold focus:outline-hidden focus:ring-2 focus:ring-primary/20 transition-all hover:border-primary/40 cursor-pointer"
+                      value={targetFY}
+                      onChange={e => setTargetFY(e.target.value)}
+                   >
+                      <option value="2024-25">FY 2024-25</option>
+                      <option value="2025-26">FY 2025-26</option>
+                   </select>
+                </div>
+             </CardContent>
+          </Card>
+
           <Dropzone 
             onFilesChange={(files) => {
               if (files.length > 0) {
@@ -193,7 +227,7 @@ export default function UploadPage() {
                 <FileText className="w-5 h-5 text-primary" />
               </div>
             </div>
-            <div className="text-center space-y-4 w-full max-w-sm">
+            <div className="text-center space-y-4 w-full max-w-2xl">
               <h3 className="text-lg font-medium">{step === 'reading' ? 'Reading document structure...' : 'Extracting data using OCR...'}</h3>
               <Progress value={progress} className="h-2" />
               <p className="text-sm text-muted-foreground">Hold tight, this usually takes a few seconds.</p>
@@ -321,11 +355,20 @@ export default function UploadPage() {
 
           <Card className="bg-muted/30">
             <CardContent className="p-6 grid grid-cols-1 md:grid-cols-2 gap-8 items-center">
-              <div className="space-y-4">
-                 <div className="space-y-2">
-                    <Label className="text-lg font-bold">Month for this slip</Label>
-                    <MonthPicker value={slip.month} onChange={val => setSlip({...slip, month: val})} />
-                 </div>
+                  <div className="space-y-4">
+                     <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                        <div className="space-y-2">
+                           <Label className="text-sm font-bold">Month for this slip</Label>
+                           <MonthPicker value={slip.month} onChange={val => setSlip({...slip, month: val})} />
+                        </div>
+                        <div className="space-y-2">
+                           <Label className="text-sm font-bold">Financial Year</Label>
+                           <div className="px-3 py-2 rounded-md border bg-muted/50 text-sm font-semibold opacity-70 cursor-not-allowed">
+                              FY {targetFY}
+                           </div>
+                           <p className="text-[10px] text-muted-foreground italic">Reset upload to change FY</p>
+                        </div>
+                     </div>
                  <div className="bg-white/40 dark:bg-black/20 p-4 rounded-xl space-y-1">
                     <p className="text-xs text-muted-foreground uppercase font-bold tracking-widest text-center">Net Take Home</p>
                     <p className="text-4xl font-black text-center text-primary">
@@ -342,7 +385,7 @@ export default function UploadPage() {
                     <h3 className="font-bold">Ready to save?</h3>
                     <p className="text-sm opacity-80">Saving this slip will update your dashboard and tax projections.</p>
                  </div>
-                 <Button className="w-full bg-white text-primary hover:bg-white/90 font-bold" onClick={handleManualSave}>
+                 <Button className="w-full bg-white text-primary hover:bg-white/90 font-bold" onClick={handleManualSave} loading={isSaving}>
                     <Save className="w-4 h-4 mr-2" /> Save this Slip
                  </Button>
                  <Button variant="ghost" className="w-full text-white hover:bg-white/10" onClick={() => setStep('idle')}>

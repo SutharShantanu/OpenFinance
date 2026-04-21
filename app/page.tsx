@@ -23,7 +23,7 @@ import { columns } from "./columns";
 import { Separator } from "@/components/ui/separator";
 import { SalarySlip, UserConfig, TaxResult } from "@/types";
 import { getSlipsAction, getConfigAction } from "./actions";
-import { calcTax } from "@/lib/tax";
+import { calcTax, calculateTenureEarnings } from "@/lib/tax";
 import { cn, formatCurrency, formatMonth } from "@/lib/utils";
 import dynamic from "next/dynamic";
 import { Input } from "@/components/ui/input";
@@ -62,16 +62,16 @@ export default function Dashboard() {
         </div>
         <Skeleton className="h-12 w-32 rounded-full" />
       </div>
-
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
-        {[1, 2, 3, 4].map((i) => (
-          <Skeleton key={i} className="h-32 w-full rounded-xl" />
+      
+      <div className="grid grid-cols-1 md:grid-cols-4 gap-6">
+        {[1, 2, 3, 4].map(i => (
+          <Skeleton key={i} className="h-32 w-full rounded-3xl" />
         ))}
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
-        <Skeleton className="lg:col-span-2 h-[400px] w-full rounded-xl" />
-        <Skeleton className="h-[400px] w-full rounded-xl" />
+        <Skeleton className="lg:col-span-2 h-[400px] rounded-3xl" />
+        <Skeleton className="h-[400px] rounded-3xl" />
       </div>
     </div>
   );
@@ -85,15 +85,22 @@ export default function Dashboard() {
      </div>
   );
 
-  const latestSlip = slips.length > 0 
-    ? [...slips].sort((a,b) => b.month.localeCompare(a.month))[0] 
+  const tenureEarnings = calculateTenureEarnings(slips, config.joiningDate);
+
+  // Filter slips for the current financial year for accurate tax calculation and analysis
+  const currentFYSlips = slips.filter(s => s.financialYear === config.financialYear);
+
+  const displayedSlips = currentFYSlips.length > 0 ? currentFYSlips : [];
+  
+  const latestSlip = displayedSlips.length > 0 
+    ? [...displayedSlips].sort((a,b) => b.month.localeCompare(a.month))[0] 
     : null;
 
-  const avgNet = slips.length > 0 
-    ? slips.reduce((acc, s) => acc + s.netPayable + s.variablePay, 0) / slips.length 
+  const avgNet = displayedSlips.length > 0 
+    ? displayedSlips.reduce((acc, s) => acc + s.netPayable + s.variablePay, 0) / displayedSlips.length 
     : 0;
 
-  const totalPF = slips.reduce((acc, s) => acc + (s.providentFund || 0), 0) * 2; // Assuming employer match
+  const totalPF = displayedSlips.reduce((acc, s) => acc + (s.providentFund || 0), 0) * 2; // Assuming employer match
 
   // Tax calculation for the year
   // If we have slips, use average gross for projection, else use CTC
@@ -107,7 +114,7 @@ export default function Dashboard() {
           <h1 className="text-4xl font-extrabold tracking-tight">
             Hi {config.name ? config.name : 'there'} 👋
           </h1>
-          <p className="text-muted-foreground">Here&apos;s your salary overview for India FY 2025-26.</p>
+          <p className="text-muted-foreground">Here&apos;s your salary overview for India FY {config.financialYear}.</p>
         </div>
         <div className="flex gap-3">
           <Link href="/upload">
@@ -155,13 +162,25 @@ export default function Dashboard() {
           </CardContent>
         </Card>
 
-        <Card>
+        <Card className="hover:border-primary/50 transition-colors">
           <CardHeader className="pb-2">
             <CardTitle className="text-sm font-medium text-muted-foreground uppercase tracking-wider">PF Accumulation</CardTitle>
           </CardHeader>
           <CardContent>
             <div className="text-3xl font-black">{formatCurrency(totalPF)}</div>
             <p className="text-xs mt-1 text-muted-foreground">Incl. Employer Match</p>
+          </CardContent>
+        </Card>
+
+        <Card className="hover:border-primary/50 transition-colors bg-linear-to-br from-green-500/5 to-emerald-500/10">
+          <CardHeader className="pb-2">
+            <CardTitle className="text-sm font-medium text-green-600 dark:text-green-400 uppercase tracking-wider">Tenure Earnings</CardTitle>
+          </CardHeader>
+          <CardContent>
+            <div className="text-3xl font-black">{formatCurrency(tenureEarnings)}</div>
+            <p className="text-xs mt-1 text-muted-foreground">
+              Since {config.joiningDate ? new Date(config.joiningDate).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }) : 'Joining'}
+            </p>
           </CardContent>
         </Card>
       </div>
@@ -258,8 +277,8 @@ export default function Dashboard() {
             <CardDescription>Monthly take-home and variable pay distribution.</CardDescription>
           </CardHeader>
           <CardContent className="pt-2">
-            {slips.length > 0 ? (
-              <TakeHomeChart data={slips} />
+            {displayedSlips.length > 0 ? (
+              <TakeHomeChart data={displayedSlips} />
             ) : (
               <div className="h-[300px] flex items-center justify-center border rounded-xl border-dashed bg-muted/20">
                 <p className="text-muted-foreground italic">Upload 2+ slips to see trend analysis.</p>
@@ -299,7 +318,7 @@ export default function Dashboard() {
           <CardContent>
             <DataTable 
               columns={columns} 
-              data={[...slips].sort((a,b) => b.month.localeCompare(a.month))} 
+              data={[...displayedSlips].sort((a,b) => b.month.localeCompare(a.month))} 
               searchKey="month"
             />
           </CardContent>

@@ -32,8 +32,12 @@ export const parseOCRText = (text: string): Partial<SalarySlip> => {
     totalEarnings: extract(/total\s*earn(?:ings?)?[\s:₹]+([0-9,]+)/i)
   };
 
-  // Month extraction
-  const monthMatch = text.match(/([A-Za-z]{3,10})['\s,]+(\d{2,4})/i);
+  // Month extraction improvements
+  // Matches "Oct 2024", "October 2024", "OCT-24", "For Oct-2024", etc.
+  const monthNames = "(?:january|february|march|april|may|june|july|august|september|october|november|december|jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)";
+  const monthRegex = new RegExp(`(${monthNames})[\\s,/-]+(\\d{2,4})`, "i");
+  const monthMatch = text.match(monthRegex);
+  
   if (monthMatch) {
     const m = monthMatch[1].toLowerCase().substring(0, 3);
     const y = monthMatch[2];
