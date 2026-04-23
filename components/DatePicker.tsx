@@ -148,7 +148,7 @@ export function DatePicker({
             ),
           }}
         />
-        {date && <Badge variant="outline" className="mt-2 block w-fit mx-auto">{format(date, "LLL dd, y")}</Badge>}
+        {date && <Badge variant="outline">{format(date, "LLL dd, y")}</Badge>}
       </PopoverContent>
     </Popover>
   );

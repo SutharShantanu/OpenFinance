@@ -2,6 +2,9 @@
 
 import { useState, useCallback, useEffect } from "react";
 import { useRouter } from "next/navigation";
+import { useForm, Controller } from "react-hook-form";
+import { zodResolver } from "@hookform/resolvers/zod";
+import { ProgressUpload } from "@/components/ui/progress-upload";
 import { 
   Upload, 
   FileText, 
@@ -15,10 +18,24 @@ import {
 import { Spinner } from "@/components/ui/spinner";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle, CardFooter } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
+import { NumberField } from "@/components/ui/number-field";
 import { Button } from "@/components/ui/button";
 import { Progress } from "@/components/ui/progress";
-import { Separator } from "@/components/ui/separator";
+import { 
+  Select, 
+  SelectContent, 
+  SelectItem, 
+  SelectTrigger, 
+  SelectValue 
+} from "@/components/ui/select";
+import { 
+  Field, 
+  FieldLabel, 
+  FieldDescription, 
+  FieldError, 
+  FieldGroup,
+  FieldTitle
+} from "@/components/ui/field";
 import { toast } from "sonner";
 import { SalarySlip } from "@/types";
 import { parseOCRText, generateId } from "@/lib/storage";
@@ -26,6 +43,7 @@ import { saveSlipAction, getConfigAction } from "@/app/actions";
 import { formatCurrency } from "@/lib/utils";
 import { MonthPicker } from "@/components/MonthPicker";
 import Dropzone from "@/components/ui/dropzone";
+import { slipSchema, SlipFormValues } from "@/lib/validations";
 
 type Step = 'idle' | 'reading' | 'ocr' | 'parsed' | 'error';
 
@@ -34,18 +52,57 @@ export default function UploadPage() {
   const [step, setStep] = useState<Step>('idle');
   const [progress, setProgress] = useState(0);
   const [error, setError] = useState<string | null>(null);
-  const [slip, setSlip] = useState<Partial<SalarySlip> | null>(null);
   const [targetFY, setTargetFY] = useState("2025-26");
+  const [isSaving, setIsSaving] = useState(false);
+
+  const form = useForm<SlipFormValues>({
+    resolver: zodResolver(slipSchema),
+    defaultValues: {
+      month: "",
+      financialYear: "2025-26",
+      basicPay: 0,
+      hra: 0,
+      conveyanceAllowance: 0,
+      telephoneAllowance: 0,
+      medicalAllowance: 0,
+      specialAllowance: 0,
+      otherEarnings: 0,
+      tds: 0,
+      providentFund: 0,
+      professionalTax: 0,
+      otherDeductions: 0,
+    }
+  });
+
+  const { control, handleSubmit, reset, watch, setValue, formState: { errors } } = form;
+
+  const watchedValues = watch();
+  
+  const totalEarnings = (watchedValues.basicPay || 0) + 
+                       (watchedValues.hra || 0) + 
+                       (watchedValues.conveyanceAllowance || 0) + 
+                       (watchedValues.telephoneAllowance || 0) + 
+                       (watchedValues.medicalAllowance || 0) + 
+                       (watchedValues.specialAllowance || 0) + 
+                       (watchedValues.otherEarnings || 0);
+
+  const totalDeductions = (watchedValues.tds || 0) + 
+                         (watchedValues.providentFund || 0) + 
+                         (watchedValues.professionalTax || 0) + 
+                         (watchedValues.otherDeductions || 0);
+
+  const netPayable = totalEarnings - totalDeductions;
 
   useEffect(() => {
     async function loadConfig() {
       const config = await getConfigAction();
       if (config?.financialYear) {
         setTargetFY(config.financialYear);
+        setValue('financialYear', config.financialYear);
       }
     }
     loadConfig();
-  }, []);
+  }, [setValue]);
 
   const processFile = async (file: File) => {
     setStep('reading');
@@ -59,7 +116,6 @@ export default function UploadPage() {
         const pdfjs = await import('pdfjs-dist/build/pdf.min.mjs');
         const { getDocument, GlobalWorkerOptions, version } = pdfjs;
         
-        // Fetch worker from CDN and create a local blob URL to bypass CORS/MIME issues with ESM workers
         const workerResponse = await fetch(`https://unpkg.com/pdfjs-dist@${version}/build/pdf.worker.min.mjs`);
         const workerBlob = await workerResponse.blob();
         GlobalWorkerOptions.workerSrc = URL.createObjectURL(workerBlob);
@@ -82,7 +138,6 @@ export default function UploadPage() {
         if (extractedText.trim().length > 100) {
           fullText = extractedText;
         } else {
-          // Fallback to OCR for scanned PDFs
           setStep('ocr');
           const { createWorker } = await import('tesseract.js');
           const worker = await createWorker('eng');
@@ -115,19 +170,23 @@ export default function UploadPage() {
       }
 
       const parsed = parseOCRText(fullText);
-      setSlip({
+      reset({
         ...parsed,
-        source: 'ocr',
-        createdAt: Date.now(),
-        id: generateId(),
-        variablePay: 0,
+        financialYear: targetFY,
+        month: parsed.month || "",
+        basicPay: parsed.basicPay || 0,
+        hra: parsed.hra || 0,
+        conveyanceAllowance: parsed.conveyanceAllowance || 0,
+        telephoneAllowance: parsed.telephoneAllowance || 0,
+        medicalAllowance: parsed.medicalAllowance || 0,
+        specialAllowance: parsed.specialAllowance || 0,
         otherEarnings: parsed.otherEarnings || 0,
+        tds: parsed.tds || 0,
+        providentFund: parsed.providentFund || 0,
+        professionalTax: parsed.professionalTax || 0,
         otherDeductions: parsed.otherDeductions || 0,
-        totalEarnings: parsed.totalEarnings || 0,
-        totalDeductions: parsed.totalDeductions || 0,
-        netPayable: parsed.netPayable || 0,
-        financialYear: targetFY
       });
+
       setStep('parsed');
       setProgress(100);
       toast.success("Analysis complete! Please review the details.");
@@ -138,40 +197,36 @@ export default function UploadPage() {
     }
   };
 
-  const [isSaving, setIsSaving] = useState(false);
+  const onSave = async (data: SlipFormValues) => {
+    setIsSaving(true);
+    
+    const fullSlip: SalarySlip = {
+      ...data,
+      id: generateId(),
+      source: 'ocr',
+      createdAt: Date.now(),
+      variablePay: 0,
+      variablePayNote: "",
+      totalEarnings,
+      totalDeductions,
+      netPayable
+    };
 
-  const handleManualSave = async () => {
-    if (slip && slip.month) {
-      setIsSaving(true);
-      const fullSlip = {
-        ...slip,
-        totalEarnings: (slip.basicPay || 0) + (slip.hra || 0) + (slip.conveyanceAllowance || 0) + 
-                       (slip.telephoneAllowance || 0) + (slip.medicalAllowance || 0) + 
-                       (slip.specialAllowance || 0) + (slip.otherEarnings || 0),
-        totalDeductions: (slip.tds || 0) + (slip.providentFund || 0) + (slip.professionalTax || 0) + (slip.otherDeductions || 0),
-      } as SalarySlip;
-
-      fullSlip.netPayable = fullSlip.totalEarnings - fullSlip.totalDeductions;
-      fullSlip.financialYear = targetFY;
-      
-      try {
-        const result = await saveSlipAction(fullSlip);
-        toast.success("Slip saved successfully!");
-        router.push("/");
-      } catch (err: any) {
-        toast.error(err.message || "Failed to save slip.");
-      } finally {
-        setIsSaving(false);
+    toast.promise(
+      saveSlipAction(fullSlip),
+      {
+        loading: 'Saving slip...',
+        success: () => {
+          setIsSaving(false);
+          router.push("/");
+          return "Slip saved successfully!";
+        },
+        error: (err) => {
+          setIsSaving(false);
+          return err.message || "Failed to save slip.";
+        }
       }
-    } else {
-      toast.error("Please ensure the month is selected.");
-    }
-  };
-
-  const onDrop = (e: React.DragEvent) => {
-    e.preventDefault();
-    const file = e.dataTransfer.files[0];
-    if (file) processFile(file);
+    );
   };
 
   return (
@@ -187,20 +242,27 @@ export default function UploadPage() {
              <CardContent className="pt-6">
                 <div className="flex flex-col md:flex-row items-center justify-between gap-4">
                    <div className="space-y-1">
-                      <Label className="text-sm font-bold flex items-center gap-2">
+                      <FieldLabel className="text-sm font-bold flex items-center gap-2">
                          <ReceiptIndianRupee className="w-4 h-4 text-primary" />
                          Target Financial Year
-                      </Label>
+                      </FieldLabel>
                       <p className="text-xs text-muted-foreground">The year for which you are uploading the salary slip.</p>
                    </div>
-                   <select 
-                      className="w-full md:w-48 h-11 px-4 rounded-xl border-2 border-primary/20 bg-background text-sm font-bold focus:outline-hidden focus:ring-2 focus:ring-primary/20 transition-all hover:border-primary/40 cursor-pointer"
-                      value={targetFY}
-                      onChange={e => setTargetFY(e.target.value)}
+                   <Select 
+                      value={targetFY} 
+                      onValueChange={value => {
+                        setTargetFY(value);
+                        setValue('financialYear', value);
+                      }}
                    >
-                      <option value="2024-25">FY 2024-25</option>
-                      <option value="2025-26">FY 2025-26</option>
-                   </select>
+                      <SelectTrigger className="w-full md:w-48 h-11 px-4 rounded-xl border-2 border-primary/20 bg-background text-sm font-bold focus:outline-none focus:ring-2 focus:ring-primary/20 transition-all hover:border-primary/40 cursor-pointer">
+                        <SelectValue placeholder="Select FY" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="2024-25">FY 2024-25</SelectItem>
+                        <SelectItem value="2025-26">FY 2025-26</SelectItem>
+                      </SelectContent>
+                   </Select>
                 </div>
              </CardContent>
           </Card>
@@ -217,21 +279,31 @@ export default function UploadPage() {
         </div>
       )}
 
-
       {(step === 'reading' || step === 'ocr') && (
         <Card className="border-primary/20 bg-primary/5 overflow-hidden">
-          <CardContent className="pt-12 pb-12 flex flex-col items-center gap-6">
+          <CardContent className="pt-12 pb-12 flex flex-col items-center gap-10">
             <div className="relative">
-              <Spinner size="xl" className="text-primary" />
-              <div className="absolute inset-0 flex items-center justify-center">
-                <FileText className="w-5 h-5 text-primary" />
+              <div className="absolute -inset-4 bg-primary/20 rounded-full animate-ping opacity-20" />
+              <div className="relative bg-background p-4 rounded-full border-2 border-primary shadow-xl">
+                 <FileText className="w-8 h-8 text-primary" />
               </div>
             </div>
-            <div className="text-center space-y-4 w-full max-w-2xl">
-              <h3 className="text-lg font-medium">{step === 'reading' ? 'Reading document structure...' : 'Extracting data using OCR...'}</h3>
-              <Progress value={progress} className="h-2" />
-              <p className="text-sm text-muted-foreground">Hold tight, this usually takes a few seconds.</p>
+            
+            <div className="w-full max-w-md mx-auto">
+              <ProgressUpload 
+                steps={[
+                  { id: 'reading', label: 'Reading' },
+                  { id: 'ocr', label: 'OCR' },
+                  { id: 'parsed', label: 'Verification' }
+                ]}
+                currentStepId={step}
+                progress={progress}
+              />
             </div>
+
+            <p className="text-sm text-muted-foreground animate-pulse font-medium">
+              {step === 'reading' ? 'Analyzing document structure...' : 'Intelligent OCR in progress...'}
+            </p>
           </CardContent>
         </Card>
       )}
@@ -248,8 +320,8 @@ export default function UploadPage() {
         </Card>
       )}
 
-      {step === 'parsed' && slip && (
-        <div className="space-y-6 animate-in slide-in-from-right-4 duration-500">
+      {step === 'parsed' && (
+        <form onSubmit={handleSubmit(onSave)} className="space-y-6 animate-in slide-in-from-right-4 duration-500">
           <div className="flex items-center gap-4 bg-green-500/10 border border-green-500/20 p-4 rounded-2xl">
             <div className="bg-green-500 p-2 rounded-full">
               <CheckCircle2 className="w-5 h-5 text-white" />
@@ -268,48 +340,89 @@ export default function UploadPage() {
                 </div>
               </CardHeader>
               <CardContent className="space-y-4">
-                <div className="grid grid-cols-2 gap-4">
-                   <div className="space-y-2">
-                     <Label>Basic Pay</Label>
-                     <Input type="number" value={slip.basicPay ?? ""} onChange={e => setSlip({...slip, basicPay: Number(e.target.value)})} />
-                   </div>
-                   <div className="space-y-2">
-                     <Label>HRA</Label>
-                     <Input type="number" value={slip.hra ?? ""} onChange={e => setSlip({...slip, hra: Number(e.target.value)})} />
-                   </div>
-                   <div className="space-y-2">
-                     <Label>Conveyance</Label>
-                     <Input type="number" value={slip.conveyanceAllowance ?? ""} onChange={e => setSlip({...slip, conveyanceAllowance: Number(e.target.value)})} />
-                   </div>
-                   <div className="space-y-2">
-                     <Label>Telephone</Label>
-                     <Input type="number" value={slip.telephoneAllowance ?? ""} onChange={e => setSlip({...slip, telephoneAllowance: Number(e.target.value)})} />
-                   </div>
-                   <div className="space-y-2">
-                     <Label>Medical</Label>
-                     <Input type="number" value={slip.medicalAllowance ?? ""} onChange={e => setSlip({...slip, medicalAllowance: Number(e.target.value)})} />
-                   </div>
-                   <div className="space-y-2">
-                     <Label>Special Allowance</Label>
-                     <Input type="number" value={slip.specialAllowance ?? ""} onChange={e => setSlip({...slip, specialAllowance: Number(e.target.value)})} />
-                   </div>
-                   <div className="space-y-2">
-                     <Label>Other Earnings</Label>
-                     <Input type="number" value={slip.otherEarnings ?? ""} onChange={e => setSlip({...slip, otherEarnings: Number(e.target.value)})} />
-                   </div>
-                </div>
+                <FieldGroup className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                   <Field>
+                     <FieldLabel htmlFor="basicPay">Basic Pay</FieldLabel>
+                     <Controller
+                       name="basicPay"
+                       control={control}
+                       render={({ field }) => (
+                         <NumberField {...field} id="basicPay" />
+                       )}
+                     />
+                     <FieldError>{errors.basicPay?.message}</FieldError>
+                   </Field>
+                   <Field>
+                     <FieldLabel htmlFor="hra">HRA</FieldLabel>
+                     <Controller
+                       name="hra"
+                       control={control}
+                       render={({ field }) => (
+                         <NumberField {...field} id="hra" />
+                       )}
+                     />
+                     <FieldError>{errors.hra?.message}</FieldError>
+                   </Field>
+                   <Field>
+                     <FieldLabel htmlFor="conveyanceAllowance">Conveyance</FieldLabel>
+                     <Controller
+                       name="conveyanceAllowance"
+                       control={control}
+                       render={({ field }) => (
+                         <NumberField {...field} id="conveyanceAllowance" />
+                       )}
+                     />
+                     <FieldError>{errors.conveyanceAllowance?.message}</FieldError>
+                   </Field>
+                   <Field>
+                     <FieldLabel htmlFor="telephoneAllowance">Telephone</FieldLabel>
+                     <Controller
+                       name="telephoneAllowance"
+                       control={control}
+                       render={({ field }) => (
+                         <NumberField {...field} id="telephoneAllowance" />
+                       )}
+                     />
+                     <FieldError>{errors.telephoneAllowance?.message}</FieldError>
+                   </Field>
+                   <Field>
+                     <FieldLabel htmlFor="medicalAllowance">Medical</FieldLabel>
+                     <Controller
+                       name="medicalAllowance"
+                       control={control}
+                       render={({ field }) => (
+                         <NumberField {...field} id="medicalAllowance" />
+                       )}
+                     />
+                     <FieldError>{errors.medicalAllowance?.message}</FieldError>
+                   </Field>
+                   <Field>
+                     <FieldLabel htmlFor="specialAllowance">Special Allowance</FieldLabel>
+                     <Controller
+                       name="specialAllowance"
+                       control={control}
+                       render={({ field }) => (
+                         <NumberField {...field} id="specialAllowance" />
+                       )}
+                     />
+                     <FieldError>{errors.specialAllowance?.message}</FieldError>
+                   </Field>
+                   <Field>
+                     <FieldLabel htmlFor="otherEarnings">Other Earnings</FieldLabel>
+                     <Controller
+                       name="otherEarnings"
+                       control={control}
+                       render={({ field }) => (
+                         <NumberField {...field} id="otherEarnings" />
+                       )}
+                     />
+                     <FieldError>{errors.otherEarnings?.message}</FieldError>
+                   </Field>
+                </FieldGroup>
                 <div className="pt-4 border-t flex justify-between items-center">
                   <span className="font-semibold">Total Earnings</span>
                   <span className="text-xl font-bold text-primary">
-                    {formatCurrency(
-                      (slip.basicPay || 0) + 
-                      (slip.hra || 0) + 
-                      (slip.conveyanceAllowance || 0) + 
-                      (slip.telephoneAllowance || 0) + 
-                      (slip.medicalAllowance || 0) + 
-                      (slip.specialAllowance || 0) + 
-                      (slip.otherEarnings || 0)
-                    )}
+                    {formatCurrency(totalEarnings)}
                   </span>
                 </div>
               </CardContent>
@@ -325,28 +438,56 @@ export default function UploadPage() {
                 </div>
               </CardHeader>
               <CardContent className="space-y-4">
-                 <div className="grid grid-cols-2 gap-4">
-                   <div className="space-y-2">
-                     <Label>TDS / Income Tax</Label>
-                     <Input type="number" value={slip.tds ?? ""} onChange={e => setSlip({...slip, tds: Number(e.target.value)})} />
-                   </div>
-                   <div className="space-y-2">
-                     <Label>Provident Fund (PF)</Label>
-                     <Input type="number" value={slip.providentFund ?? ""} onChange={e => setSlip({...slip, providentFund: Number(e.target.value)})} />
-                   </div>
-                   <div className="space-y-2">
-                     <Label>Professional Tax</Label>
-                     <Input type="number" value={slip.professionalTax ?? ""} onChange={e => setSlip({...slip, professionalTax: Number(e.target.value)})} />
-                   </div>
-                   <div className="space-y-2">
-                     <Label>Other Deductions</Label>
-                     <Input type="number" value={slip.otherDeductions ?? ""} onChange={e => setSlip({...slip, otherDeductions: Number(e.target.value)})} />
-                   </div>
-                </div>
+                 <FieldGroup className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                   <Field>
+                     <FieldLabel htmlFor="tds">TDS / Income Tax</FieldLabel>
+                     <Controller
+                       name="tds"
+                       control={control}
+                       render={({ field }) => (
+                         <NumberField {...field} id="tds" />
+                       )}
+                     />
+                     <FieldError>{errors.tds?.message}</FieldError>
+                   </Field>
+                   <Field>
+                     <FieldLabel htmlFor="providentFund">Provident Fund (PF)</FieldLabel>
+                     <Controller
+                       name="providentFund"
+                       control={control}
+                       render={({ field }) => (
+                         <NumberField {...field} id="providentFund" />
+                       )}
+                     />
+                     <FieldError>{errors.providentFund?.message}</FieldError>
+                   </Field>
+                   <Field>
+                     <FieldLabel htmlFor="professionalTax">Professional Tax</FieldLabel>
+                     <Controller
+                       name="professionalTax"
+                       control={control}
+                       render={({ field }) => (
+                         <NumberField {...field} id="professionalTax" />
+                       )}
+                     />
+                     <FieldError>{errors.professionalTax?.message}</FieldError>
+                   </Field>
+                   <Field>
+                     <FieldLabel htmlFor="otherDeductions">Other Deductions</FieldLabel>
+                     <Controller
+                       name="otherDeductions"
+                       control={control}
+                       render={({ field }) => (
+                         <NumberField {...field} id="otherDeductions" />
+                       )}
+                     />
+                     <FieldError>{errors.otherDeductions?.message}</FieldError>
+                   </Field>
+                </FieldGroup>
                 <div className="pt-4 border-t flex justify-between items-center">
                   <span className="font-semibold">Total Deductions</span>
                   <span className="text-xl font-bold text-rose-500">
-                    {formatCurrency((slip.tds || 0) + (slip.providentFund || 0) + (slip.professionalTax || 0) + (slip.otherDeductions || 0))}
+                    {formatCurrency(totalDeductions)}
                   </span>
                 </div>
               </CardContent>
@@ -357,25 +498,29 @@ export default function UploadPage() {
             <CardContent className="p-6 grid grid-cols-1 md:grid-cols-2 gap-8 items-center">
                   <div className="space-y-4">
                      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                        <div className="space-y-2">
-                           <Label className="text-sm font-bold">Month for this slip</Label>
-                           <MonthPicker value={slip.month} onChange={val => setSlip({...slip, month: val})} />
-                        </div>
-                        <div className="space-y-2">
-                           <Label className="text-sm font-bold">Financial Year</Label>
+                        <Field>
+                           <FieldLabel htmlFor="month">Month for this slip</FieldLabel>
+                           <Controller
+                             name="month"
+                             control={control}
+                             render={({ field }) => (
+                               <MonthPicker value={field.value} onChange={field.onChange} />
+                             )}
+                           />
+                           <FieldError>{errors.month?.message}</FieldError>
+                        </Field>
+                        <Field>
+                           <FieldLabel htmlFor="fy">Financial Year</FieldLabel>
                            <div className="px-3 py-2 rounded-md border bg-muted/50 text-sm font-semibold opacity-70 cursor-not-allowed">
-                              FY {targetFY}
+                              FY {watchedValues.financialYear}
                            </div>
                            <p className="text-[10px] text-muted-foreground italic">Reset upload to change FY</p>
-                        </div>
+                        </Field>
                      </div>
                  <div className="bg-white/40 dark:bg-black/20 p-4 rounded-xl space-y-1">
                     <p className="text-xs text-muted-foreground uppercase font-bold tracking-widest text-center">Net Take Home</p>
                     <p className="text-4xl font-black text-center text-primary">
-                      {formatCurrency(
-                        ((slip.basicPay || 0) + (slip.hra || 0) + (slip.conveyanceAllowance || 0) + (slip.telephoneAllowance || 0) + (slip.medicalAllowance || 0) + (slip.specialAllowance || 0) + (slip.otherEarnings || 0)) - 
-                        ((slip.tds || 0) + (slip.providentFund || 0) + (slip.professionalTax || 0) + (slip.otherDeductions || 0))
-                      )}
+                      {formatCurrency(netPayable)}
                     </p>
                  </div>
               </div>
@@ -385,7 +530,7 @@ export default function UploadPage() {
                     <h3 className="font-bold">Ready to save?</h3>
                     <p className="text-sm opacity-80">Saving this slip will update your dashboard and tax projections.</p>
                  </div>
-                 <Button className="w-full bg-white text-primary hover:bg-white/90 font-bold" onClick={handleManualSave} loading={isSaving}>
+                 <Button type="submit" className="w-full bg-white text-primary hover:bg-white/90 font-bold" loading={isSaving}>
                     <Save className="w-4 h-4 mr-2" /> Save this Slip
                  </Button>
                  <Button variant="ghost" className="w-full text-white hover:bg-white/10" onClick={() => setStep('idle')}>
@@ -394,7 +539,7 @@ export default function UploadPage() {
               </div>
             </CardContent>
           </Card>
-        </div>
+        </form>
       )}
     </div>
   );

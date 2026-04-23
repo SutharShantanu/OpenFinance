@@ -2,24 +2,12 @@ import { betterAuth } from "better-auth";
 import { mongodbAdapter } from "better-auth/adapters/mongodb";
 import { dash } from "@better-auth/infra";
 import { twoFactor, emailOTP } from "better-auth/plugins";
-import { MongoClient } from "mongodb";
+import clientPromise from "./mongodb";
 import { sendEmail } from "./email";
 
-// Ensure a consistent MongoClient instance across HMR reloads
-let client: MongoClient;
-if (process.env.NODE_ENV === "development") {
-    const globalWithMongo = global as typeof globalThis & {
-        _mongoClient?: MongoClient;
-    };
-    if (!globalWithMongo._mongoClient) {
-        globalWithMongo._mongoClient = new MongoClient(process.env.MONGODB_URI as string);
-    }
-    client = globalWithMongo._mongoClient;
-} else {
-    client = new MongoClient(process.env.MONGODB_URI as string);
-}
-
-const db = client.db();
+// Resolve the shared MongoClient from lib/mongodb.ts
+const client = await clientPromise;
+const db = client.db("salary-tracker");
 
 export const auth = betterAuth({
     appName: "Salary Tracker",
@@ -114,7 +102,7 @@ export const auth = betterAuth({
         joins: false,
     },
     advanced: {
-        useSecureCookies: false, // Must be false for local HTTP
+        useSecureCookies: process.env.NODE_ENV === "production",
         ipAddress: {
             ipAddressHeaders: ["x-vercel-forwarded-for", "x-forwarded-for", "x-real-ip"],
         },

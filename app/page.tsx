@@ -23,7 +23,7 @@ import { columns } from "./columns";
 import { Separator } from "@/components/ui/separator";
 import { SalarySlip, UserConfig, TaxResult } from "@/types";
 import { getSlipsAction, getConfigAction } from "./actions";
-import { calcTax, calculateTenureEarnings } from "@/lib/tax";
+import { calcTax, calculateTenureEarnings, calcBothRegimes, getTaxSavingsSuggestions, calculateTaxHealthScore } from "@/lib/tax";
 import { cn, formatCurrency, formatMonth } from "@/lib/utils";
 import dynamic from "next/dynamic";
 import { Input } from "@/components/ui/input";
@@ -54,24 +54,29 @@ export default function Dashboard() {
   }, []);
 
   if (loading) return (
-    <div className="space-y-8 animate-pulse">
-      <div className="flex justify-between items-end">
+    <div className="space-y-8 animate-in fade-in duration-500">
+      <div className="flex flex-col md:flex-row md:justify-between md:items-end gap-4">
         <div className="space-y-2">
-          <Skeleton className="h-10 w-64" />
-          <Skeleton className="h-4 w-48" />
+          <Skeleton className="h-10 w-64 rounded-xl" />
+          <Skeleton className="h-4 w-48 rounded-lg" />
         </div>
-        <Skeleton className="h-12 w-32 rounded-full" />
+        <Skeleton className="h-10 w-32 rounded-full" />
       </div>
       
-      <div className="grid grid-cols-1 md:grid-cols-4 gap-6">
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         {[1, 2, 3, 4].map(i => (
-          <Skeleton key={i} className="h-32 w-full rounded-3xl" />
+          <Skeleton key={i} className="h-28 w-full rounded-2xl" />
         ))}
       </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
-        <Skeleton className="lg:col-span-2 h-[400px] rounded-3xl" />
-        <Skeleton className="h-[400px] rounded-3xl" />
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+        <Skeleton className="lg:col-span-2 h-[450px] rounded-3xl" />
+        <Skeleton className="h-[450px] rounded-3xl" />
+      </div>
+
+      <div className="space-y-4">
+        <Skeleton className="h-8 w-48 rounded-lg" />
+        <Skeleton className="h-[300px] w-full rounded-3xl" />
       </div>
     </div>
   );
@@ -185,7 +190,7 @@ export default function Dashboard() {
         </Card>
       </div>
 
-      {config.annualCTC > 0 && (
+      {config.annualCTC > 0 ? (
         <div className="space-y-6">
           <Card className="bg-muted/30 border-dashed border-2 overflow-hidden">
             <CardContent className="p-0">
@@ -268,6 +273,19 @@ export default function Dashboard() {
             </Card>
           </div>
         </div>
+      ) : (
+        <Card className="bg-muted/20 border-dashed border-2 p-8 text-center flex flex-col items-center gap-4">
+          <div className="bg-primary/10 p-4 rounded-full">
+            <Calculator className="w-8 h-8 text-primary" />
+          </div>
+          <div>
+            <h3 className="text-xl font-bold">Financial Framework Missing</h3>
+            <p className="text-muted-foreground max-w-sm mx-auto">Set your Annual CTC and joining date in settings to see your full financial reality and tax projections.</p>
+          </div>
+          <Link href="/settings">
+            <Button>Setup Profile</Button>
+          </Link>
+        </Card>
       )}
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
@@ -325,11 +343,54 @@ export default function Dashboard() {
         </Card>
 
         <Card className="bg-primary/5 border-primary/20">
-          <CardHeader>
-            <div className="flex items-center gap-2">
-              <Calculator className="w-5 h-5 text-primary" />
+          <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
+            <div className="space-y-1">
               <CardTitle className="text-lg">Tax Projection</CardTitle>
+              <CardDescription>Based on {config.taxRegime === 'new' ? 'New' : 'Old'} Regime</CardDescription>
             </div>
+            {(() => {
+              const score = calculateTaxHealthScore(config, calcBothRegimes(projectedAnnualGross, config, projectedAnnualGross * 0.4));
+              const radius = 20;
+              const circumference = 2 * Math.PI * radius;
+              const offset = circumference - (score / 100) * circumference;
+              
+              return (
+                <div className="flex flex-col items-center">
+                  <div className="relative w-12 h-12 flex items-center justify-center">
+                    <svg className="w-12 h-12 -rotate-90">
+                      <circle
+                        cx="24"
+                        cy="24"
+                        r={radius}
+                        stroke="currentColor"
+                        strokeWidth="4"
+                        fill="transparent"
+                        className="text-muted/20"
+                      />
+                      <circle
+                        cx="24"
+                        cy="24"
+                        r={radius}
+                        stroke="currentColor"
+                        strokeWidth="4"
+                        fill="transparent"
+                        strokeDasharray={circumference}
+                        strokeDashoffset={offset}
+                        strokeLinecap="round"
+                        className={cn(
+                          "transition-all duration-1000",
+                          score > 80 ? "text-green-500" :
+                          score > 50 ? "text-amber-500" :
+                          "text-rose-500"
+                        )}
+                      />
+                    </svg>
+                    <span className="absolute text-[10px] font-black">{score}%</span>
+                  </div>
+                  <span className="text-[7px] font-black uppercase tracking-widest text-muted-foreground mt-1">Health</span>
+                </div>
+              );
+            })()}
           </CardHeader>
           <CardContent className="space-y-4">
             <div className="space-y-3">
@@ -357,6 +418,51 @@ export default function Dashboard() {
                   <span className="text-xl font-black text-primary">{formatCurrency(taxResult.totalTax)}</span>
                </div>
             </div>
+
+            {(() => {
+              if (config.annualCTC === 0) {
+                return (
+                  <div className="space-y-3 pt-4 border-t text-center">
+                    <p className="text-[10px] text-muted-foreground uppercase font-black tracking-widest">Setup Required</p>
+                    <p className="text-xs italic">Set your annual CTC to unlock savings suggestions.</p>
+                  </div>
+                );
+              }
+
+              const both = calcBothRegimes(projectedAnnualGross, config, projectedAnnualGross * 0.4);
+              const suggestions = getTaxSavingsSuggestions(config, both);
+              
+              if (suggestions.length === 0) {
+                return (
+                  <div className="space-y-3 pt-4 border-t text-center">
+                    <Badge variant="success-light" size="sm" className="font-black text-[9px]">Fully Optimized</Badge>
+                    <p className="text-xs text-muted-foreground mt-1">Your current tax strategy is highly efficient! No further actions needed.</p>
+                  </div>
+                );
+              }
+
+              return (
+                <div className="space-y-3 pt-4 border-t">
+                  <h4 className="text-xs font-black uppercase tracking-widest text-muted-foreground">Optimize Your Savings</h4>
+                  <div className="space-y-2">
+                    {suggestions.slice(0, 2).map((s, i) => (
+                      <div key={i} className="bg-primary/10 p-3 rounded-xl border border-primary/20">
+                        <div className="flex justify-between items-start">
+                          <p className="text-[11px] font-bold leading-tight">{s.title}</p>
+                          {s.potentialSaving > 0 && (
+                            <Badge variant="success" size="sm" className="h-4 text-[9px] px-1 font-black">
+                              SAVE {formatCurrency(s.potentialSaving)}
+                            </Badge>
+                          )}
+                        </div>
+                        <p className="text-[10px] text-muted-foreground mt-1 line-clamp-2">{s.description}</p>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              );
+            })()}
+
             {taxResult.taxableIncome <= 1200000 && config.taxRegime === 'new' && (
               <div className="bg-green-500/10 border border-green-500/20 p-4 rounded-xl flex gap-3">
                  <BadgeCheck className="w-5 h-5 text-green-500 shrink-0" />
@@ -365,14 +471,27 @@ export default function Dashboard() {
                  </p>
               </div>
             )}
-             <Link href="/settings">
+             <Link href="/settings?tab=compare">
               <Button variant="outline" className="w-full text-xs h-8 mt-2">
-                 Configure Deductions <ChevronRight className="w-3 h-3 ml-1" />
+                 Deep Dive & Comparisons <ChevronRight className="w-3 h-3 ml-1" />
               </Button>
             </Link>
           </CardContent>
         </Card>
       </div>
+      <Card className="lg:col-span-3 bg-linear-to-r from-primary/10 to-transparent border-primary/20 mt-8">
+        <CardHeader className="pb-4">
+          <CardTitle>Year-over-Year Analysis</CardTitle>
+          <CardDescription>Compare your salary growth, variable payouts, and tax efficiency across different financial years.</CardDescription>
+        </CardHeader>
+        <CardContent>
+          <Link href="/year-comparison">
+            <Button className="w-full sm:w-auto">
+              <TrendingUp className="mr-2 h-4 w-4" /> View YoY Dashboard
+            </Button>
+          </Link>
+        </CardContent>
+      </Card>
     </div>
   );
 }

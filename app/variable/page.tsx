@@ -1,22 +1,31 @@
-"use client"
+"use client";
 
-import { useState, useEffect } from "react"
-import { Card, CardContent, CardDescription, CardHeader, CardTitle, CardFooter } from "@/components/ui/card"
-import { Button } from "@/components/ui/button"
-import { Input } from "@/components/ui/input"
-import { Label } from "@/components/ui/label"
-import { NumberField } from "@/components/ui/number-field"
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
-import { DatePicker } from "@/components/DatePicker"
-import { formatCurrency, cn } from "@/lib/utils"
+import { useState, useEffect } from "react";
+import { useForm, Controller } from "react-hook-form";
+import { zodResolver } from "@hookform/resolvers/zod";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle, CardFooter } from "@/components/ui/card";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { NumberField } from "@/components/ui/number-field";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { DatePicker } from "@/components/DatePicker";
+import { 
+  Field, 
+  FieldLabel, 
+  FieldDescription, 
+  FieldError, 
+  FieldGroup,
+  FieldTitle
+} from "@/components/ui/field";
+import { formatCurrency, cn } from "@/lib/utils";
 import { 
   getVariablePaymentsAction, 
   saveVariablePaymentAction, 
   deleteVariablePaymentAction,
   getConfigAction
-} from "@/app/actions"
-import { VariablePayment, UserConfig } from "@/types"
-import { toast } from "sonner"
+} from "@/app/actions";
+import { VariablePayment, UserConfig } from "@/types";
+import { toast } from "sonner";
 import { 
   Plus, 
   Calendar, 
@@ -26,11 +35,12 @@ import {
   Trash2,
   TrendingUp,
   History,
-  Info
-} from "lucide-react"
-import { Badge } from "@/components/ui/badge"
-import { Separator } from "@/components/ui/separator"
-import { Skeleton } from "@/components/ui/skeleton"
+  Info,
+  AlertTriangle
+} from "lucide-react";
+import { Badge } from "@/components/ui/badge";
+import { Skeleton } from "@/components/ui/skeleton";
+import { variablePaymentSchema, VariablePaymentFormValues } from "@/lib/validations";
 
 const QUARTERS = [
   { id: 'Q1', label: 'Q1 (Apr - Jun)', months: 'Apr, May, Jun', payout: 'July' },
@@ -40,16 +50,50 @@ const QUARTERS = [
 ];
 
 export default function VariablePage() {
-  const [payments, setPayments] = useState<VariablePayment[]>([])
-  const [config, setConfig] = useState<UserConfig | null>(null)
-  const [loading, setLoading] = useState(true)
-  const [isSaving, setIsSaving] = useState(false)
-  const [deletingId, setDeletingId] = useState<string | null>(null)
-  
-  // Form State
-  const [quarter, setQuarter] = useState<string>('Q1')
+  const [payments, setPayments] = useState<VariablePayment[]>([]);
+  const [config, setConfig] = useState<UserConfig | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
+
+  const form = useForm<VariablePaymentFormValues>({
+    resolver: zodResolver(variablePaymentSchema),
+    defaultValues: {
+      quarter: 'Q1',
+      financialYear: '2025-26',
+      amount: 0,
+      note: '',
+    }
+  });
+
+  const { control, handleSubmit, reset, watch, setValue, formState: { errors, isSubmitting } } = form;
+  const currentQuarter = watch('quarter');
+
+  useEffect(() => {
+    async function load() {
+      const [dbPayments, dbConfig] = await Promise.all([
+        getVariablePaymentsAction(),
+        getConfigAction()
+      ]);
+      setPayments(dbPayments);
+      setConfig(dbConfig);
+      
+      const startYear = dbConfig?.financialYear ? parseInt(dbConfig.financialYear.split('-')[0]) : 2025;
+      
+      reset({
+        quarter: 'Q1',
+        financialYear: dbConfig?.financialYear || '2025-26',
+        amount: dbConfig?.annualCTC ? (dbConfig.annualCTC * 0.1 / 4) : 0,
+        expectedDate: new Date(startYear, 6, 25), // Default Q1 expected date
+        note: '',
+      });
+      
+      setLoading(false);
+    }
+    load();
+  }, [reset]);
+
   const handleQuarterChange = (q: string) => {
-    setQuarter(q)
+    setValue('quarter', q as any);
     const startYear = config?.financialYear ? parseInt(config.financialYear.split('-')[0]) : 2025;
     const dates: Record<string, Date> = {
       'Q1': new Date(startYear, 6, 25), // July 25
@@ -57,116 +101,80 @@ export default function VariablePage() {
       'Q3': new Date(startYear + 1, 0, 25), // Jan 25
       'Q4': new Date(startYear + 1, 3, 25), // Apr 25
     };
-    setExpectedDate(dates[q]);
-  }
-  const [amount, setAmount] = useState<number>(0)
-  const [actualDate, setActualDate] = useState<Date | undefined>(undefined)
-  const [expectedDate, setExpectedDate] = useState<Date | undefined>(undefined)
-
-  useEffect(() => {
-    if (config?.financialYear && !expectedDate) {
-       const startYear = parseInt(config.financialYear.split('-')[0]);
-       setExpectedDate(new Date(startYear, 6, 25));
+    if (dates[q]) {
+      setValue('expectedDate', dates[q]);
     }
-  }, [config, expectedDate]);
-  const [note, setNote] = useState('')
+  };
 
-  useEffect(() => {
-    async function load() {
-      const [dbPayments, dbConfig] = await Promise.all([
-        getVariablePaymentsAction(),
-        getConfigAction()
-      ])
-      setPayments(dbPayments)
-      setConfig(dbConfig)
-      
-      // Default amount from config if 10% logic
-      if (dbConfig?.annualCTC) {
-        setAmount(dbConfig.annualCTC * 0.1 / 4)
-      }
-      
-      setLoading(false)
-    }
-    load()
-  }, [])
-
-  const handleSave = async () => {
-    if (!amount || !expectedDate) {
-      toast.error("Please fill in the amount and expected date.")
-      return
-    }
-
+  const onSave = async (data: VariablePaymentFormValues) => {
     const payload: Omit<VariablePayment, "id"> = {
-      quarter: quarter as any,
-      financialYear: config?.financialYear || "2025-26",
-      amount: amount,
-      expectedDate: expectedDate.toISOString().split('T')[0],
-      actualDate: actualDate?.toISOString().split('T')[0],
-      status: actualDate 
-        ? (actualDate > expectedDate ? 'delayed' : 'received') 
+      quarter: data.quarter,
+      financialYear: data.financialYear,
+      amount: data.amount,
+      expectedDate: data.expectedDate.toISOString().split('T')[0],
+      actualDate: data.actualDate?.toISOString().split('T')[0],
+      status: data.actualDate 
+        ? (data.actualDate > data.expectedDate ? 'delayed' : 'received') 
         : 'pending',
-      note,
+      note: data.note || '',
       createdAt: Date.now()
-    }
+    };
 
-    setIsSaving(true);
-    try {
-      await saveVariablePaymentAction(payload)
-      toast.success("Variable payment recorded!")
-      // Refresh
-      const dbPayments = await getVariablePaymentsAction()
-      setPayments(dbPayments)
-      
-      // Reset some fields
-      setNote('')
-      setActualDate(undefined)
-    } catch (err) {
-      toast.error("Failed to save payment.")
-    } finally {
-      setIsSaving(false);
-    }
-  }
+    toast.promise(
+      saveVariablePaymentAction(payload),
+      {
+        loading: 'Recording variable payment...',
+        success: (result) => {
+          getVariablePaymentsAction().then(setPayments);
+          // Don't reset everything, maybe just the note and actual date
+          setValue('note', '');
+          setValue('actualDate', undefined);
+          return "Variable payment recorded!";
+        },
+        error: "Failed to save payment."
+      }
+    );
+  };
 
   const handleDelete = async (id: string) => {
     setDeletingId(id);
     try {
-      await deleteVariablePaymentAction(id)
-      setPayments(payments.filter(p => p.id !== id))
-      toast.info("Record deleted")
+      await deleteVariablePaymentAction(id);
+      setPayments(payments.filter(p => p.id !== id));
+      toast.info("Record deleted");
     } catch (err) {
-      toast.error("Failed to delete.")
+      toast.error("Failed to delete.");
     } finally {
       setDeletingId(null);
     }
-  }
+  };
 
   if (loading) return (
-    <div className="w-full space-y-8 animate-pulse">
+    <div className="w-full space-y-8 animate-in fade-in duration-500">
       <div className="space-y-2">
-        <Skeleton className="h-10 w-64" />
-        <Skeleton className="h-4 w-96" />
+        <Skeleton className="h-10 w-64 rounded-xl" />
+        <Skeleton className="h-4 w-96 rounded-lg opacity-70" />
       </div>
       
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-        {[1, 2, 3].map(i => (
-          <Skeleton key={i} className="h-32 w-full rounded-2xl" />
-        ))}
-      </div>
-
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
-        <Skeleton className="lg:col-span-1 h-[600px] rounded-3xl" />
-        <Skeleton className="lg:col-span-2 h-[600px] rounded-3xl" />
+        <div className="lg:col-span-1 space-y-6">
+          <Skeleton className="h-[450px] w-full rounded-3xl" />
+        </div>
+        <div className="lg:col-span-2 space-y-6">
+          <Skeleton className="h-[120px] w-full rounded-2xl" />
+          <Skeleton className="h-[500px] w-full rounded-3xl" />
+        </div>
       </div>
     </div>
   );
 
   const totalReceived = payments
     .filter(p => p.status !== 'pending')
-    .reduce((acc, p) => acc + p.amount, 0)
+    .reduce((acc, p) => acc + p.amount, 0);
 
   const pendingAmount = payments
     .filter(p => p.status === 'pending')
-    .reduce((acc, p) => acc + p.amount, 0)
+    .reduce((acc, p) => acc + p.amount, 0);
 
   return (
     <div className="w-full space-y-8 animate-in fade-in duration-700">
@@ -178,7 +186,7 @@ export default function VariablePage() {
       <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
         <Card className="bg-primary text-primary-foreground shadow-xl shadow-primary/10">
           <CardHeader className="pb-2">
-            <CardTitle className="text-sm font-medium opacity-80 uppercase tracking-widest">Total Variable Recieved</CardTitle>
+            <CardTitle className="text-sm font-medium opacity-80 uppercase tracking-widest">Total Variable Received</CardTitle>
           </CardHeader>
           <CardContent>
             <div className="text-3xl font-black">{formatCurrency(totalReceived)}</div>
@@ -227,79 +235,117 @@ export default function VariablePage() {
             </CardTitle>
             <CardDescription>Log a new quarterly variable component.</CardDescription>
           </CardHeader>
-          <CardContent className="space-y-4">
-            <div className="space-y-2">
-              <Label>Financial Quarter</Label>
-              <Select onValueChange={handleQuarterChange} defaultValue="Q1">
-                <SelectTrigger className="h-12 rounded-xl">
-                  <SelectValue placeholder="Select Quarter" />
-                </SelectTrigger>
-                <SelectContent>
-                  {QUARTERS.map(q => (
-                    <SelectItem key={q.id} value={q.id}>
-                      <div className="flex flex-col text-left">
-                        <span className="font-bold">{q.label}</span>
-                        <div className="flex gap-2 items-center">
-                          <span className="text-[10px] text-muted-foreground uppercase">{q.months}</span>
-                          <span className="text-[10px] bg-primary/10 text-primary px-1 rounded font-black">PAYOUT: {q.payout}</span>
-                        </div>
-                      </div>
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-
-            <div className="space-y-2">
-              <Label>Amount (Gross)</Label>
-              <NumberField 
-                value={amount} 
-                onChange={(val: number) => setAmount(val)} 
-                placeholder="0.00"
-                className="h-12 rounded-xl text-lg font-bold"
-              />
-              <p className="text-[10px] text-muted-foreground flex gap-1 items-center">
-                 <Info className="w-3 h-3" /> Default: 2.5% of Annual CTC
-              </p>
-            </div>
-
-            <div className="grid grid-cols-1 gap-4">
-              <div className="space-y-2">
-                <Label>Expected Payout Date</Label>
-                <DatePicker 
-                  date={expectedDate} 
-                  setDate={setExpectedDate} 
-                  className="w-full"
+          <form onSubmit={handleSubmit(onSave)}>
+            <CardContent className="space-y-4">
+              <Field>
+                <FieldLabel htmlFor="quarter">Financial Quarter</FieldLabel>
+                <Controller
+                  name="quarter"
+                  control={control}
+                  render={({ field }) => (
+                    <Select onValueChange={handleQuarterChange} value={field.value}>
+                      <SelectTrigger id="quarter" className="h-12 rounded-xl">
+                        <SelectValue placeholder="Select Quarter" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {QUARTERS.map(q => (
+                          <SelectItem key={q.id} value={q.id}>
+                            <div className="flex flex-col text-left">
+                              <span className="font-bold">{q.label}</span>
+                              <div className="flex gap-2 items-center">
+                                <span className="text-[10px] text-muted-foreground uppercase">{q.months}</span>
+                                <span className="text-[10px] bg-primary/10 text-primary px-1 rounded font-black">PAYOUT: {q.payout}</span>
+                              </div>
+                            </div>
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  )}
                 />
-              </div>
-              <div className="space-y-2">
-                <Label className="flex justify-between items-center">
-                   Actual Received Date 
-                   <Badge variant="info-light" size="sm" className="uppercase font-black py-0">Track Delay</Badge>
-                </Label>
-                <DatePicker 
-                  date={actualDate} 
-                  setDate={setActualDate} 
-                  className="w-full"
-                />
-              </div>
-            </div>
+                <FieldError>{errors.quarter?.message}</FieldError>
+              </Field>
 
-            <div className="space-y-2">
-              <Label>Note / Remarks</Label>
-              <Input 
-                value={note} 
-                onChange={e => setNote(e.target.value)} 
-                placeholder="e.g. Performance Multiplier 1.2x"
-                className="h-10 rounded-xl"
-              />
-            </div>
-          </CardContent>
-          <CardFooter>
-            <Button onClick={handleSave} className="w-full h-12 rounded-xl text-lg font-bold" loading={isSaving}>
-              Secure Record
-            </Button>
-          </CardFooter>
+              <Field>
+                <FieldLabel htmlFor="amount">Amount (Gross)</FieldLabel>
+                <Controller
+                  name="amount"
+                  control={control}
+                  render={({ field }) => (
+                    <NumberField 
+                      {...field}
+                      id="amount" 
+                      placeholder="0.00"
+                      className="h-12 rounded-xl text-lg font-bold"
+                    />
+                  )}
+                />
+                <FieldDescription className="flex gap-1 items-center">
+                   <Info className="w-3 h-3" /> Default: 2.5% of Annual CTC
+                </FieldDescription>
+                <FieldError>{errors.amount?.message}</FieldError>
+              </Field>
+
+              <FieldGroup className="grid grid-cols-1 gap-4">
+                <Field>
+                  <FieldLabel htmlFor="expectedDate">Expected Payout Date</FieldLabel>
+                  <Controller
+                    name="expectedDate"
+                    control={control}
+                    render={({ field }) => (
+                      <DatePicker 
+                        date={field.value} 
+                        setDate={field.onChange} 
+                        className="w-full"
+                      />
+                    )}
+                  />
+                  <FieldError>{errors.expectedDate?.message}</FieldError>
+                </Field>
+                
+                <Field>
+                  <FieldLabel className="flex justify-between items-center" htmlFor="actualDate">
+                     Actual Received Date 
+                     <Badge variant="info-light" size="sm" className="uppercase font-black py-0">Track Delay</Badge>
+                  </FieldLabel>
+                  <Controller
+                    name="actualDate"
+                    control={control}
+                    render={({ field }) => (
+                      <DatePicker 
+                        date={field.value} 
+                        setDate={field.onChange} 
+                        className="w-full"
+                      />
+                    )}
+                  />
+                  <FieldError>{errors.actualDate?.message}</FieldError>
+                </Field>
+              </FieldGroup>
+
+              <Field>
+                <FieldLabel htmlFor="note">Note / Remarks</FieldLabel>
+                <Controller
+                  name="note"
+                  control={control}
+                  render={({ field }) => (
+                    <Input 
+                      {...field}
+                      id="note"
+                      placeholder="e.g. Performance Multiplier 1.2x"
+                      className="h-10 rounded-xl"
+                    />
+                  )}
+                />
+                <FieldError>{errors.note?.message}</FieldError>
+              </Field>
+            </CardContent>
+            <CardFooter>
+              <Button type="submit" className="w-full h-12 rounded-xl text-lg font-bold" loading={isSubmitting}>
+                Secure Record
+              </Button>
+            </CardFooter>
+          </form>
         </Card>
 
         <Card className="lg:col-span-2">
@@ -364,16 +410,25 @@ export default function VariablePage() {
                              ) : (
                                 (() => {
                                   const isOverdue = !p.actualDate && new Date(p.expectedDate) < new Date();
-                                  if (isOverdue) {
-                                    return (
-                                      <Badge variant="destructive" radius="full" size="sm" className="animate-pulse shadow-sm shadow-destructive/20 uppercase font-black">
-                                        OVERDUE
+                                  return p.status === "received" ? (
+                                    <Badge variant="success-light" size="sm" radius="full">
+                                      <CheckCircle2 className="mr-1 h-3 w-3" />
+                                      Received
+                                    </Badge>
+                                  ) : isOverdue ? (
+                                    <div className="flex flex-col items-end gap-1">
+                                      <Badge variant="destructive-light" size="sm" radius="full">
+                                        <AlertTriangle className="mr-1 h-3 w-3" />
+                                        Overdue
                                       </Badge>
-                                    );
-                                  }
-                                  return (
-                                    <Badge variant="warning-light" radius="full" size="sm" className="opacity-80">
-                                      PENDING CREDIT
+                                      <span className="text-[10px] font-medium text-destructive">
+                                        {Math.ceil((new Date().getTime() - new Date(p.expectedDate).getTime()) / (1000 * 3600 * 24))} days overdue
+                                      </span>
+                                    </div>
+                                  ) : (
+                                    <Badge variant="info-light" size="sm" radius="full">
+                                      <Clock className="mr-1 h-3 w-3" />
+                                      Pending
                                     </Badge>
                                   );
                                 })()
@@ -413,7 +468,7 @@ export default function VariablePage() {
         </Card>
       </div>
     </div>
-  )
+  );
 }
 
 function Progress({ value, className }: { value: number; className?: string }) {
@@ -424,5 +479,5 @@ function Progress({ value, className }: { value: number; className?: string }) {
         style={{ width: `${Math.min(100, Math.max(0, value))}%` }} 
       />
     </div>
-  )
+  );
 }

@@ -48,6 +48,11 @@ const data = {
       icon: LayoutDashboard,
     },
     {
+      title: "Yearly Comparison",
+      url: "/year-comparison",
+      icon: PieChart,
+    },
+    {
       title: "Salary Management",
       url: "#",
       icon: SquareTerminal,
@@ -148,7 +153,7 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
         <NavSecondary items={data.navSecondary} className="mt-auto" />
       </SidebarContent>
       <SidebarFooter>
-        <div className="flex flex-col gap-2 p-2">
+        <div className="flex flex-col gap-2">
           <div className="flex items-center px-1 transition-all duration-300 justify-center group-data-[state=expanded]:justify-between">
             <ThemeSwitcher variant="sidebar" />
           </div>

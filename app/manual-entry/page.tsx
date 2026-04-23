@@ -2,6 +2,8 @@
 
 import { useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
+import { useForm, Controller } from "react-hook-form";
+import { zodResolver } from "@hookform/resolvers/zod";
 import { 
   PenLine, 
   CheckCircle, 
@@ -9,12 +11,12 @@ import {
   HelpCircle,
   Plus,
   Save,
-  Trash2
+  Trash2,
+  Info
 } from "lucide-react";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle, CardFooter } from "@/components/ui/card";
 import { NumberField } from "@/components/ui/number-field";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { 
@@ -24,23 +26,26 @@ import {
   SelectTrigger, 
   SelectValue 
 } from "@/components/ui/select";
+import { 
+  Field, 
+  FieldLabel, 
+  FieldDescription, 
+  FieldError, 
+  FieldGroup,
+  FieldTitle
+} from "@/components/ui/field";
 import { toast } from "sonner";
 import { SalarySlip } from "@/types";
 import { getSlipsAction, saveSlipAction, getConfigAction } from "@/app/actions";
 import { formatCurrency, formatMonth, generateId } from "@/lib/utils";
+import { Skeleton } from "@/components/ui/skeleton";
+import { manualEntrySchema, ManualEntryFormValues } from "@/lib/validations";
 
 export default function ManualEntryPage() {
   const router = useRouter();
   const [slips, setSlips] = useState<SalarySlip[]>([]);
-  const [selectedMonth, setSelectedMonth] = useState<string>("");
-  const [variablePay, setVariablePay] = useState<number>(0);
-  const [note, setNote] = useState<string>("");
   const [loading, setLoading] = useState(true);
-
-  const [isMinimalMode, setIsMinimalMode] = useState(false);
-  const [manualGross, setManualGross] = useState(0);
   const [isSaving, setIsSaving] = useState(false);
-  const [targetFY, setTargetFY] = useState("2025-26");
 
   // Helper to derive FY from month (Apr-Mar)
   const deriveFY = (monthStr: string) => {
@@ -49,6 +54,22 @@ export default function ManualEntryPage() {
     if (month >= 4) return `${year}-${String(year + 1).slice(-2)}`;
     return `${year - 1}-${String(year).slice(-2)}`;
   };
+
+  const form = useForm<ManualEntryFormValues>({
+    resolver: zodResolver(manualEntrySchema),
+    defaultValues: {
+      selectedMonth: "",
+      financialYear: "2025-26",
+      variablePay: 0,
+      variablePayNote: "",
+      manualGross: 0,
+    }
+  });
+
+  const { control, handleSubmit, watch, setValue, formState: { errors } } = form;
+  const currentMonth = watch('selectedMonth');
+  const manualGross = watch('manualGross') || 0;
+  const variablePay = watch('variablePay') || 0;
 
   useEffect(() => {
     async function load() {
@@ -59,82 +80,88 @@ export default function ManualEntryPage() {
       
       // Default to current month
       const now = new Date();
-      const currentMonth = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
-      setSelectedMonth(currentMonth);
-      setTargetFY(config?.financialYear || deriveFY(currentMonth));
+      const defaultMonth = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+      
+      setValue('selectedMonth', defaultMonth);
+      setValue('financialYear', config?.financialYear || deriveFY(defaultMonth));
       setLoading(false);
     }
     load();
-  }, []);
+  }, [setValue]);
 
-  const existingSlip = slips.find(s => s.month === selectedMonth);
+  const existingSlip = slips.find(s => s.month === currentMonth);
 
   useEffect(() => {
     if (existingSlip) {
-      setVariablePay(existingSlip.variablePay || 0);
-      setNote(existingSlip.variablePayNote || "");
-      setIsMinimalMode(false);
-      setTargetFY(existingSlip.financialYear || deriveFY(selectedMonth));
+      setValue('variablePay', existingSlip.variablePay || 0);
+      setValue('variablePayNote', existingSlip.variablePayNote || "");
+      setValue('financialYear', existingSlip.financialYear || deriveFY(currentMonth));
     } else {
-      setVariablePay(0);
-      setNote("");
-      setIsMinimalMode(true);
-      setTargetFY(deriveFY(selectedMonth));
+      setValue('variablePay', 0);
+      setValue('variablePayNote', "");
+      setValue('financialYear', deriveFY(currentMonth));
     }
-  }, [selectedMonth, existingSlip]);
+  }, [currentMonth, existingSlip, setValue]);
 
-  const handleSave = async () => {
-    if (!selectedMonth) {
-      toast.error("Please select a month");
-      return;
-    }
-
+  const onSave = async (data: ManualEntryFormValues) => {
     setIsSaving(true);
-    try {
+    
+    const savePromise = async () => {
       if (existingSlip) {
         const updated = {
           ...existingSlip,
-          variablePay,
-          variablePayNote: note
+          variablePay: data.variablePay,
+          variablePayNote: data.variablePayNote || "",
+          financialYear: data.financialYear
         };
         await saveSlipAction(updated);
-        toast.success(`Updated variable pay for ${formatMonth(selectedMonth)}`);
+        return `Updated variable pay for ${formatMonth(data.selectedMonth)}`;
       } else {
-        // Create a minimal slip
+        const gross = data.manualGross || 0;
         const newSlip: SalarySlip = {
           id: generateId(),
-          month: selectedMonth,
+          month: data.selectedMonth,
           source: 'manual',
-          basicPay: manualGross * 0.4,
-          hra: manualGross * 0.2,
+          basicPay: gross * 0.4,
+          hra: gross * 0.2,
           conveyanceAllowance: 0,
           telephoneAllowance: 0,
           medicalAllowance: 0,
-          specialAllowance: manualGross * 0.4,
+          specialAllowance: gross * 0.4,
           otherEarnings: 0,
-          totalEarnings: manualGross,
+          totalEarnings: gross,
           tds: 0,
           providentFund: 0,
           professionalTax: 0,
           otherDeductions: 0,
           totalDeductions: 0,
-          netPayable: manualGross,
-          variablePay,
-          variablePayNote: note,
-          financialYear: targetFY,
+          netPayable: gross,
+          variablePay: data.variablePay,
+          variablePayNote: data.variablePayNote || "",
+          financialYear: data.financialYear,
           createdAt: Date.now()
         };
         await saveSlipAction(newSlip);
-        toast.success(`Created manual entry for ${formatMonth(selectedMonth)}`);
+        return `Created manual entry for ${formatMonth(data.selectedMonth)}`;
       }
+    };
 
-      const refreshed = await getSlipsAction();
-      setSlips(refreshed);
-    } catch (err) {
-      toast.error("Failed to save record");
-    } finally {
-      setIsSaving(false);
-    }
+    toast.promise(
+      savePromise().then(async (msg) => {
+        const refreshed = await getSlipsAction();
+        setSlips(refreshed);
+        setIsSaving(false);
+        return msg;
+      }),
+      {
+        loading: 'Saving record...',
+        success: (msg) => msg,
+        error: (err) => {
+          setIsSaving(false);
+          return "Failed to save record";
+        }
+      }
+    );
   };
 
   const months = Array.from({ length: 12 }, (_, i) => {
@@ -144,15 +171,28 @@ export default function ManualEntryPage() {
   });
 
   if (loading) return (
-    <div className="h-[80vh] flex items-center justify-center">
-       <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary"></div>
+    <div className="w-full space-y-8 animate-in fade-in duration-500">
+      <div className="space-y-2">
+        <Skeleton className="h-10 w-64 rounded-xl" />
+        <Skeleton className="h-4 w-96 rounded-lg opacity-70" />
+      </div>
+      
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-8">
+        <div className="md:col-span-2 space-y-6">
+          <Skeleton className="h-[600px] w-full rounded-3xl" />
+        </div>
+        <div className="space-y-6">
+          <Skeleton className="h-[350px] w-full rounded-3xl" />
+          <Skeleton className="h-[200px] w-full rounded-2xl" />
+        </div>
+      </div>
     </div>
   );
 
   return (
     <div className="w-full space-y-8 animate-in fade-in slide-in-from-bottom-4 duration-500">
       <div className="flex flex-col gap-2">
-        <h1 className="text-3xl font-bold tracking-tight">Variable Pay & Manual Entry</h1>
+        <h1 className="text-3xl font-bold tracking-tight">Adjustment & Manual Entry</h1>
         <p className="text-muted-foreground">Adjust your monthly income or add slips manually for months without files.</p>
       </div>
 
@@ -161,100 +201,139 @@ export default function ManualEntryPage() {
           <CardHeader>
             <CardTitle className="flex items-center gap-2">
               <PenLine className="w-5 h-5 text-primary" />
-              {existingSlip ? 'Edit Existing Record' : 'Create New Record'}
+              {existingSlip ? 'Edit Monthly Adjustment' : 'Create New Manual Record'}
             </CardTitle>
             <CardDescription>
               {existingSlip 
-                ? `Recording extra pay for ${formatMonth(selectedMonth)}` 
-                : `No file found for ${formatMonth(selectedMonth)}. You can enter basic details here.`}
+                ? `Recording extra pay for ${formatMonth(currentMonth)}` 
+                : `No file found for ${formatMonth(currentMonth)}. You can enter basic details here.`}
             </CardDescription>
           </CardHeader>
-          <CardContent className="space-y-6">
-            <div className="space-y-2">
-              <Label>Selected Month</Label>
-              <Select value={selectedMonth} onValueChange={setSelectedMonth}>
-                <SelectTrigger className="w-full">
-                  <SelectValue placeholder="Select month" />
-                </SelectTrigger>
-                <SelectContent>
-                  {months.map(m => (
-                    <SelectItem key={m} value={m}>
-                      <div className="flex items-center gap-2">
-                        {m} {slips.some(s => s.month === m) && <CheckCircle className="w-3 h-3 text-green-500" />}
-                      </div>
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-
-            <div className="space-y-2">
-              <Label>Financial Year</Label>
-              <Select value={targetFY} onValueChange={setTargetFY}>
-                <SelectTrigger className="w-full">
-                  <SelectValue placeholder="Select FY" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="2024-25">2024-25</SelectItem>
-                  <SelectItem value="2025-26">2025-26</SelectItem>
-                </SelectContent>
-              </Select>
-            </div>
-
-            {isMinimalMode && (
-              <div className="space-y-2 p-4 bg-muted/50 rounded-xl border border-dashed animate-in zoom-in-95 duration-300">
-                 <Label>Total Monthly Gross (Excl. Variable)</Label>
-                 <NumberField 
-                   value={manualGross} 
-                   onChange={setManualGross} 
-                   placeholder="e.g. 150000" 
-                 />
-                 <p className="text-xs text-muted-foreground">This is used for annual tax projections.</p>
-              </div>
-            )}
-
-            <div className="grid grid-cols-1 gap-6">
-              <div className="space-y-2">
-                <Label>Variable Pay Amount (Bonus, Incentives, etc.)</Label>
-                <div className="relative">
-                  <Input 
-                    type="number" 
-                    className="pl-9 text-lg font-semibold" 
-                    value={variablePay} 
-                    onChange={e => setVariablePay(Number(e.target.value))} 
+          <form onSubmit={handleSubmit(onSave)}>
+            <CardContent className="space-y-6">
+              <FieldGroup className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                <Field>
+                  <FieldLabel htmlFor="selectedMonth">Selected Month</FieldLabel>
+                  <Controller
+                    name="selectedMonth"
+                    control={control}
+                    render={({ field }) => (
+                      <Select value={field.value} onValueChange={field.onChange}>
+                        <SelectTrigger id="selectedMonth" className="w-full">
+                          <SelectValue placeholder="Select month" />
+                        </SelectTrigger>
+                        <SelectContent>
+                          {months.map(m => (
+                            <SelectItem key={m} value={m}>
+                              <div className="flex items-center gap-2">
+                                {m} {slips.some(s => s.month === m) && <CheckCircle className="w-3 h-3 text-green-500" />}
+                              </div>
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    )}
                   />
-                  <span className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground font-bold font-serif">₹</span>
-                </div>
-              </div>
-              <div className="space-y-2">
-                <Label>Note (Optional)</Label>
-                <Input 
-                  placeholder="e.g. Performance Bonus Q1" 
-                  value={note} 
-                  onChange={e => setNote(e.target.value)} 
-                />
-              </div>
-            </div>
+                  <FieldError>{errors.selectedMonth?.message}</FieldError>
+                </Field>
 
-            {existingSlip && (
-              <div className="p-4 bg-primary/5 rounded-xl flex justify-between items-center text-sm font-medium">
-                <span className="text-muted-foreground">Existing Net Salary:</span>
-                <span className="text-primary font-bold">{formatCurrency(existingSlip.netPayable)}</span>
-              </div>
-            )}
+                <Field>
+                  <FieldLabel htmlFor="financialYear">Financial Year</FieldLabel>
+                  <Controller
+                    name="financialYear"
+                    control={control}
+                    render={({ field }) => (
+                      <Select value={field.value} onValueChange={field.onChange}>
+                        <SelectTrigger id="financialYear" className="w-full">
+                          <SelectValue placeholder="Select FY" />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="2024-25">2024-25</SelectItem>
+                          <SelectItem value="2025-26">2025-26</SelectItem>
+                        </SelectContent>
+                      </Select>
+                    )}
+                  />
+                  <FieldError>{errors.financialYear?.message}</FieldError>
+                </Field>
+              </FieldGroup>
 
-             <div className="bg-primary/10 p-6 rounded-2xl flex justify-between items-center text-primary border border-primary/20">
-                <div>
-                  <p className="text-xs uppercase font-bold tracking-widest opacity-70">Estimated Total Take-Home</p>
-                  <p className="text-3xl font-black">
-                    {formatCurrency(variablePay + (existingSlip ? existingSlip.netPayable : manualGross))}
-                  </p>
+              {!existingSlip && (
+                <Field className="animate-in zoom-in-95 duration-300">
+                  <FieldGroup className="p-4 bg-muted/50 rounded-xl border border-dashed">
+                    <FieldLabel htmlFor="manualGross">Total Monthly Gross (Excl. Variable)</FieldLabel>
+                    <Controller
+                      name="manualGross"
+                      control={control}
+                      render={({ field }) => (
+                        <NumberField 
+                          {...field}
+                          value={field.value ?? 0}
+                          id="manualGross" 
+                          placeholder="e.g. 150000" 
+                        />
+                      )}
+                    />
+                    <FieldDescription>This is used for annual tax projections.</FieldDescription>
+                    <FieldError>{errors.manualGross?.message}</FieldError>
+                  </FieldGroup>
+                </Field>
+              )}
+
+              <FieldGroup className="grid grid-cols-1 gap-6">
+                <Field>
+                  <FieldLabel htmlFor="variablePay">Variable Pay Amount (Bonus, Incentives, etc.)</FieldLabel>
+                  <Controller
+                    name="variablePay"
+                    control={control}
+                    render={({ field }) => (
+                      <NumberField 
+                        {...field}
+                        id="variablePay"
+                        className="text-lg font-semibold"
+                      />
+                    )}
+                  />
+                  <FieldError>{errors.variablePay?.message}</FieldError>
+                </Field>
+
+                <Field>
+                  <FieldLabel htmlFor="variablePayNote">Note (Optional)</FieldLabel>
+                  <Controller
+                    name="variablePayNote"
+                    control={control}
+                    render={({ field }) => (
+                      <Input 
+                        {...field}
+                        id="variablePayNote"
+                        placeholder="e.g. Performance Bonus Q1" 
+                      />
+                    )}
+                  />
+                  <FieldError>{errors.variablePayNote?.message}</FieldError>
+                </Field>
+              </FieldGroup>
+
+              {existingSlip && (
+                <div className="p-4 bg-primary/5 rounded-xl flex justify-between items-center text-sm font-medium">
+                  <span className="text-muted-foreground">Existing Net Salary:</span>
+                  <span className="text-primary font-bold">{formatCurrency(existingSlip.netPayable)}</span>
                 </div>
-                <Button className="rounded-full px-8 py-6 h-auto text-lg shadow-lg" onClick={handleSave} loading={isSaving}>
-                  <Save className="w-5 h-5 mr-2" /> Save Changes
-                </Button>
-            </div>
-          </CardContent>
+              )}
+
+               <div className="bg-primary/10 p-6 rounded-2xl flex justify-between items-center text-primary border border-primary/20">
+                  <div>
+                    <p className="text-xs uppercase font-bold tracking-widest opacity-70">Estimated Total Take-Home</p>
+                    <p className="text-3xl font-black">
+                      {formatCurrency(variablePay + (existingSlip ? existingSlip.netPayable : manualGross))}
+                    </p>
+                  </div>
+                  <Button type="submit" className="rounded-full px-8 py-6 h-auto text-lg shadow-lg" loading={isSaving}>
+                    <Save className="w-5 h-5 mr-2" /> Save Changes
+                  </Button>
+              </div>
+            </CardContent>
+          </form>
         </Card>
 
         <div className="space-y-6">
@@ -287,9 +366,9 @@ export default function ManualEntryPage() {
               <div className="bg-amber-500 p-2 rounded-lg w-fit">
                 <HelpCircle className="w-5 h-5 text-white" />
               </div>
-              <h3 className="font-bold">What is Variable Pay?</h3>
+              <h3 className="font-bold">What is Adjustment?</h3>
               <p className="text-xs text-muted-foreground leading-relaxed">
-                Incentives, performance bonuses, or commissions that vary month-to-month. This app tracks them separately to show you your "actual" take-home trend.
+                Use this to record components not parsed from slips, or to manually add income data if you don't have a PDF. This ensures your tax projections remain accurate.
               </p>
            </div>
         </div>

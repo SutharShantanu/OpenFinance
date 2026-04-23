@@ -23,6 +23,14 @@ const geistMono = Geist_Mono({
 export const metadata: Metadata = {
   title: "Salary Tracker | FY 2025-26",
   description: "Track your income, taxes, and variable pay locally.",
+  manifest: "/manifest.json",
+};
+
+export const viewport = {
+  themeColor: "#0ea5e9",
+  width: "device-width",
+  initialScale: 1,
+  maximumScale: 1,
 };
 
 export default function RootLayout({

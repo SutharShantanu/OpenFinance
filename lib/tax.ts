@@ -1,4 +1,4 @@
-import { UserConfig, TaxResult } from "@/types";
+import { UserConfig, TaxResult, SalarySlip } from "@/types";
 
 interface Slab {
   limit: number;
@@ -149,7 +149,7 @@ export function calcBothRegimes(gross: number, config: UserConfig, basicAnnual: 
 /**
  * Calculates earnings since the joining date for a given set of salary slips.
  */
-export function calculateTenureEarnings(slips: any[], joiningDateStr?: string) {
+export function calculateTenureEarnings(slips: SalarySlip[], joiningDateStr?: string) {
   if (!joiningDateStr) return 0;
   
   const joiningDate = new Date(joiningDateStr);
@@ -167,47 +167,90 @@ export function calculateTenureEarnings(slips: any[], joiningDateStr?: string) {
     return total;
   }, 0);
 }
-
 export function getTaxSavingsSuggestions(config: UserConfig, taxAnalysis: { new: TaxResult, old: TaxResult }) {
   const suggestions: { title: string, description: string, potentialSaving: number }[] = [];
   
-  if (taxAnalysis.new.totalTax < taxAnalysis.old.totalTax) {
-    const diff = taxAnalysis.old.totalTax - taxAnalysis.new.totalTax;
-    
-    // Suggest 80C
-    if ((config.section80C || 0) < 150000) {
-      const room = 150000 - (config.section80C || 0);
+  // 1. Suggest regime switch if beneficial
+  const newTax = taxAnalysis.new.totalTax;
+  const oldTax = taxAnalysis.old.totalTax;
+  
+  if (config.taxRegime === 'old' && newTax < oldTax) {
+    suggestions.push({
+      title: "Switch to New Regime",
+      description: `Based on your declarations, the New Regime could save you more money without any investments.`,
+      potentialSaving: oldTax - newTax
+    });
+  } else if (config.taxRegime === 'new' && oldTax < newTax) {
+    suggestions.push({
+      title: "Switch to Old Regime",
+      description: `If you maximize your 80C and HRA deductions, the Old Regime might be better for you.`,
+      potentialSaving: newTax - oldTax
+    });
+  }
+
+  // 2. 80C Investment
+  if (config.taxRegime === 'old' && (config.section80C || 0) < 150000) {
+    const remaining80C = 150000 - (config.section80C || 0);
+    const potentialSaving = Math.min(remaining80C, 150000) * 0.20; // 20% slab assumption
+    if (potentialSaving > 0) {
       suggestions.push({
         title: "Maximize Section 80C",
-        description: `You have ₹${room.toLocaleString('en-IN')} room in 80C. Investing here could lower your Old Regime tax.`,
-        potentialSaving: room * 0.312 // Approx 30% + cess
+        description: `You have ₹${remaining80C.toLocaleString()} left in your 80C limit. Consider ELSS or PPF.`,
+        potentialSaving
       });
     }
-    
-    // Suggest 80D
-    if ((config.section80D || 0) < 25000) {
-      const room = 25000 - (config.section80D || 0);
-      suggestions.push({
-        title: "Health Insurance (80D)",
-        description: `Buying health insurance can save you tax and provide security.`,
-        potentialSaving: room * 0.312
-      });
-    }
+  }
 
-    // Suggest NPS 80CCD(1B)
+  // 3. 80D Health Insurance
+  if (config.taxRegime === 'old' && (config.section80D || 0) < 25000) {
     suggestions.push({
-      title: "Add NPS Contribution",
-      description: "Additional ₹50,000 in NPS (Section 80CCD(1B)) is exclusively for Old Regime.",
-      potentialSaving: 50000 * 0.312
+      title: "Health Insurance (80D)",
+      description: "Premiums for health insurance for self/family are deductible up to ₹25,000.",
+      potentialSaving: (25000 - (config.section80D || 0)) * 0.20
     });
-  } else if (taxAnalysis.old.totalTax < taxAnalysis.new.totalTax) {
-    // If old is already better, suggest optimizations for New or further Old
+  }
+
+  // 4. NPS (80CCD(1B))
+  if (config.taxRegime === 'old' && (config.section80CCD2 || 0) === 0) {
     suggestions.push({
-      title: "Old Regime is Winning!",
-      description: "Your current deductions make the Old Regime more efficient for you.",
-      potentialSaving: 0
+      title: "Invest in NPS",
+      description: "Additional ₹50,000 deduction available for NPS contributions under 80CCD(1B).",
+      potentialSaving: 50000 * 0.20
     });
   }
 
   return suggestions;
+}
+
+export function calculateTaxHealthScore(config: UserConfig, taxAnalysis: { new: TaxResult, old: TaxResult }) {
+  let score = 0;
+  
+  // 1. Deduction Utilization (Max 50)
+  // Max 80C is 1.5L
+  const c80Utilization = Math.min((config.section80C || 0) / 150000, 1) * 25;
+  // Max 80D is usually around 25000
+  const d80Utilization = Math.min((config.section80D || 0) / 25000, 1) * 15;
+  // NPS is a good addition
+  const npsUtilization = (config.section80CCD2 || 0) > 0 ? 10 : 0;
+  score += c80Utilization + d80Utilization + npsUtilization;
+  
+  // 2. Regime Efficiency (Max 30)
+  const chosenRegime = config.taxRegime === 'new' ? taxAnalysis.new : taxAnalysis.old;
+  const effectiveRate = chosenRegime.effectiveRate;
+  if (effectiveRate < 5) score += 30;
+  else if (effectiveRate < 10) score += 25;
+  else if (effectiveRate < 15) score += 20;
+  else if (effectiveRate < 20) score += 15;
+  else if (effectiveRate < 25) score += 10;
+  else if (effectiveRate < 30) score += 5;
+  
+  // 3. Regime Optimization (Max 20)
+  const bestTax = Math.min(taxAnalysis.new.totalTax, taxAnalysis.old.totalTax);
+  const currentTax = chosenRegime.totalTax;
+  const diff = currentTax - bestTax;
+  if (diff === 0) score += 20;
+  else if (diff < 10000) score += 15;
+  else if (diff < 50000) score += 10;
+  
+  return Math.round(score);
 }

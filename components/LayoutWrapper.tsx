@@ -60,26 +60,26 @@ export default function LayoutWrapper({ children }: { children: React.ReactNode 
     <TooltipProvider>
       <SidebarProvider>
         <AppSidebar />
-        <SidebarInset>
-          <header className="flex shrink-0 items-center gap-2 transition-all py-2 ease-in-out border-b">
+        <SidebarInset className="flex h-screen flex-col overflow-hidden">
+          <header className="flex shrink-0 items-center justify-between gap-2 transition-all py-3 ease-in-out border-b bg-background/50 backdrop-blur-md z-10">
             <div className="flex items-center gap-2 px-4">
-              <SidebarTrigger />
-              <Separator orientation="vertical" className="h-8" />
-              <Suspense fallback={<div className="h-4 w-32 bg-muted animate-pulse rounded" />}>
+              <SidebarTrigger className="-ml-1" />
+              <Separator orientation="vertical" className="h-4 mx-1" />
+              <Suspense fallback={<div className="h-4 w-32 bg-muted animate-pulse rounded-md" />}>
                 <Breadcrumbs />
               </Suspense>
             </div>
           </header>
-          <main className="flex flex-1 flex-col overflow-hidden bg-background">
-            <ScrollArea className="flex-1">
-              <div className="w-full pt-6 pb-10 px-4 md:px-6">
+          <div className="flex flex-col overflow-hidden min-h-svh-16 max-h-svh bg-background relative">
+            <ScrollArea className="flex-1 w-full">
+              <div className="w-full h-full p-4 md:p-8 max-w-7xl mx-auto">
                 <Suspense fallback={<div className="h-full w-full bg-muted/20 animate-pulse rounded-3xl" />}>
                   {children}
                 </Suspense>
               </div>
             </ScrollArea>
             <Footer />
-          </main>
+          </div>
         </SidebarInset>
       </SidebarProvider>
     </TooltipProvider>

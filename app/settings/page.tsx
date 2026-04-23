@@ -2,37 +2,65 @@
 
 import { useState, useEffect, Suspense } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
+import { useForm, Controller } from "react-hook-form";
+import { zodResolver } from "@hookform/resolvers/zod";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle, CardFooter } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { NumberField } from "@/components/ui/number-field";
-import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { 
+  Field, 
+  FieldLabel, 
+  FieldDescription, 
+  FieldError, 
+  FieldGroup,
+  FieldTitle
+} from "@/components/ui/field";
 import { toast } from "sonner";
-import { UserConfig, TaxResult } from "@/types";
+import { UserConfig } from "@/types";
 import { getConfigAction, saveConfigAction } from "@/app/actions";
 import { calcBothRegimes, getTaxSavingsSuggestions } from "@/lib/tax";
+import { settingsSchema, SettingsFormValues } from "@/lib/validations";
 import { Info, Calculator, User as UserIcon, ShieldCheck, Zap, Shield, KeyRound, Copy, Check, QrCode } from "lucide-react";
 import { cn, formatCurrency } from "@/lib/utils";
 import { authClient } from "@/lib/auth-client";
 import QRCode from "qrcode";
-
 import { Skeleton } from "@/components/ui/skeleton";
+import { DatePicker } from "@/components/DatePicker";
+import { parseISO, format as formatDate } from "date-fns";
 
 export default function SettingsPage() {
   return (
-    <Suspense fallback={<div>Loading...</div>}>
+    <Suspense fallback={<SettingsSkeleton />}>
       <SettingsContent />
     </Suspense>
+  );
+}
+
+function SettingsSkeleton() {
+  return (
+    <div className="w-full space-y-8 animate-in fade-in duration-500">
+      <div className="space-y-2">
+        <Skeleton className="h-10 w-64 rounded-xl" />
+        <Skeleton className="h-4 w-96 rounded-lg opacity-70" />
+      </div>
+      <Skeleton className="h-14 w-full rounded-2xl" />
+      <div className="grid grid-cols-1 gap-6">
+        <Skeleton className="h-[500px] w-full rounded-3xl" />
+      </div>
+    </div>
   );
 }
 
 function SettingsContent() {
   const router = useRouter();
   const session = authClient.useSession();
-  const [config, setConfig] = useState<UserConfig | null>(null);
+  const searchParams = useSearchParams();
+  
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [mfaLoading, setMfaLoading] = useState(false);
@@ -41,8 +69,31 @@ function SettingsContent() {
   const [otpValue, setOtpValue] = useState("");
   const [backupCodes, setBackupCodes] = useState<string[] | null>(null);
   const [showMfaSetup, setShowMfaSetup] = useState(false);
-  const searchParams = useSearchParams();
   const [selectedTab, setSelectedTab] = useState("profile");
+
+  const form = useForm<SettingsFormValues>({
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    resolver: zodResolver(settingsSchema) as any,
+    defaultValues: {
+      name: '',
+      annualCTC: 0,
+      taxRegime: 'new',
+      section80C: 0,
+      section80D: 0,
+      section80CCD2: 0,
+      homeLoanInterest: 0,
+      hraReceived: 0,
+      rentPaid: 0,
+      metroCity: false,
+      pfContributionPercent: 12,
+      currency: 'INR',
+      financialYear: '2025-26',
+      joiningDate: '2025-08-18'
+    }
+  });
+
+  const { control, handleSubmit, reset, watch, formState: { errors } } = form;
+  const formValues = watch();
 
   useEffect(() => {
     const tab = searchParams.get("tab");
@@ -59,31 +110,14 @@ function SettingsContent() {
       try {
         const dbConfig = await getConfigAction();
         if (dbConfig) {
-          setConfig(dbConfig);
-        } else {
-          setConfig({
-            name: '',
-            annualCTC: 0,
-            taxRegime: 'new',
-            section80C: 0,
-            section80D: 0,
-            section80CCD2: 0,
-            homeLoanInterest: 0,
-            hraReceived: 0,
-            rentPaid: 0,
-            metroCity: false,
-            pfContributionPercent: 12,
-            currency: 'INR',
-            financialYear: '2025-26',
-            joiningDate: '2025-08-18'
-          });
+          reset(dbConfig as SettingsFormValues);
         }
       } finally {
         setLoading(false);
       }
     }
     load();
-  }, []);
+  }, [reset]);
 
   const twoFactorEnabled = !!session.data?.user?.twoFactorEnabled;
 
@@ -117,7 +151,6 @@ function SettingsContent() {
       
       toast.success("MFA enabled successfully!");
       setShowMfaSetup(false);
-      // backupCodes already set during enable
     } catch (err: any) {
       toast.error(err.message || "Invalid OTP code");
     } finally {
@@ -138,55 +171,28 @@ function SettingsContent() {
     }
   };
 
-  const handleSave = async () => {
-    if (config) {
-      setSaving(true);
-      toast.promise(
-        saveConfigAction(config),
-        {
-          loading: 'Saving your preferences...',
-          success: () => {
-            setSaving(false);
-            return 'Settings saved successfully!';
-          },
-          error: (err) => {
-            setSaving(false);
-            return err.message || 'Failed to save settings.';
-          },
-        }
-      );
-    }
+  const onSave = async (data: SettingsFormValues) => {
+    setSaving(true);
+    toast.promise(
+      saveConfigAction(data as UserConfig),
+      {
+        loading: 'Saving your preferences...',
+        success: () => {
+          setSaving(false);
+          return 'Settings saved successfully!';
+        },
+        error: (err) => {
+          setSaving(false);
+          return err.message || 'Failed to save settings.';
+        },
+      }
+    );
   };
 
-  if (loading) return (
-    <div className="w-full space-y-8 animate-pulse">
-      <div className="space-y-2">
-        <Skeleton className="h-10 w-64" />
-        <Skeleton className="h-4 w-96" />
-      </div>
-      <Skeleton className="h-12 w-full rounded-lg" />
-      <Card>
-        <CardHeader>
-          <Skeleton className="h-6 w-32" />
-          <Skeleton className="h-4 w-48" />
-        </CardHeader>
-        <CardContent className="space-y-4">
-          <div className="grid grid-cols-2 gap-4">
-            {[1, 2, 3, 4].map(i => <Skeleton key={i} className="h-10 w-full" />)}
-          </div>
-        </CardContent>
-      </Card>
-    </div>
-  );
+  if (loading) return <SettingsSkeleton />;
 
-  if (!config) return (
-     <div className="h-[80vh] flex items-center justify-center">
-        <div className="text-muted-foreground font-black text-2xl tracking-tighter">ERROR LOADING CONFIG</div>
-     </div>
-  );
-
-  const taxAnalysis = calcBothRegimes(config.annualCTC, config, config.annualCTC * 0.40);
-  const suggestions = getTaxSavingsSuggestions(config, taxAnalysis);
+  const taxAnalysis = calcBothRegimes(formValues.annualCTC, formValues as any, formValues.annualCTC * 0.40);
+  const suggestions = getTaxSavingsSuggestions(formValues as any, taxAnalysis);
 
   return (
     <div className="w-full space-y-8 animate-in fade-in slide-in-from-bottom-4 duration-500">
@@ -214,254 +220,332 @@ function SettingsContent() {
           </TabsTrigger>
         </TabsList>
 
-        <TabsContent value="profile" className="mt-6">
-          <Card>
-            <CardHeader>
-              <CardTitle>Personal Profile</CardTitle>
-              <CardDescription>Basic information for tracking and reports.</CardDescription>
-            </CardHeader>
-            <CardContent className="space-y-4">
-              <div className="grid grid-cols-2 gap-4">
-                <div className="space-y-2">
-                  <Label htmlFor="name">Full Name</Label>
-                  <Input 
-                    id="name" 
-                    value={config.name} 
-                    onChange={e => setConfig({...config, name: e.target.value})} 
-                  />
-                </div>
-                <div className="space-y-2">
-                  <Label htmlFor="ctc">Annual CTC (Gross)</Label>
-                  <NumberField 
-                    id="ctc" 
-                    value={config.annualCTC} 
-                    onChange={val => setConfig({...config, annualCTC: val})} 
-                    step={10000}
-                  />
-                </div>
-                <div className="space-y-2">
-                  <Label htmlFor="joiningDate">Joining Date</Label>
-                  <Input 
-                    id="joiningDate" 
-                    type="date"
-                    value={config.joiningDate || ''} 
-                    onChange={e => setConfig({...config, joiningDate: e.target.value})} 
-                  />
-                </div>
-              </div>
-            </CardContent>
-          </Card>
-
-          <Card className="mt-8 border-primary/20 bg-primary/5">
-            <CardHeader>
-              <CardTitle className="text-xl">Dashboard Personalization</CardTitle>
-              <CardDescription>Customize the visual identity of your financial workspace.</CardDescription>
-            </CardHeader>
-            <CardContent>
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                {[
-                  { name: 'Indigo Premium', class: 'bg-indigo-600', val: 'indigo' },
-                  { name: 'Emerald Growth', class: 'bg-emerald-600', val: 'emerald' },
-                  { name: 'Slate Professional', class: 'bg-slate-900 dark:bg-slate-100', val: 'slate' }
-                ].map(t => (
-                  <button 
-                    key={t.val}
-                    onClick={() => toast.success(`${t.name} selected (Visual update in next release)`)}
-                    className="flex flex-col items-center gap-2 p-4 rounded-xl border-2 border-transparent hover:border-primary/50 transition-all bg-background"
-                  >
-                    <div className={cn("w-12 h-12 rounded-full shadow-lg", t.class)} />
-                    <span className="text-xs font-bold">{t.name}</span>
-                  </button>
-                ))}
-              </div>
-            </CardContent>
-            <CardFooter>
-              <Button onClick={handleSave} loading={saving}>Save Profile</Button>
-            </CardFooter>
-          </Card>
-        </TabsContent>
-
-        <TabsContent value="regime" className="mt-6">
-          <Card>
-            <CardHeader>
-              <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
-                <div>
-                  <CardTitle>Tax Regime Selection</CardTitle>
-                  <CardDescription>Choose between New and Old tax regimes for calculations.</CardDescription>
-                </div>
-                <div className="flex flex-wrap items-center gap-4">
-                  <div className="flex items-center gap-2 bg-muted p-1 px-2 rounded-lg border">
-                    <span className="text-[10px] font-bold uppercase text-muted-foreground mr-1">FY</span>
-                    <select 
-                      className="bg-transparent text-sm font-bold focus:outline-hidden"
-                      value={config.financialYear || '2025-26'}
-                      onChange={e => setConfig({...config, financialYear: e.target.value as any})}
-                    >
-                      <option value="2024-25">2024-25</option>
-                      <option value="2025-26">2025-26</option>
-                    </select>
-                  </div>
-                  <div className="flex items-center gap-3 bg-muted p-2 rounded-lg">
-                    <span className={cn("text-sm font-medium", config.taxRegime === 'old' && "text-primary")}>Old</span>
-                    <Switch 
-                      checked={config.taxRegime === 'new'} 
-                      onCheckedChange={checked => setConfig({...config, taxRegime: checked ? 'new' : 'old'})} 
-                    />
-                    <span className={cn("text-sm font-medium", config.taxRegime === 'new' && "text-primary")}>New</span>
-                  </div>
-                </div>
-              </div>
-            </CardHeader>
-            <CardContent className="space-y-6">
-              {config.taxRegime === 'new' ? (
-                <div className="space-y-4">
-                  <div className="bg-primary/5 border border-primary/20 p-4 rounded-xl flex gap-3 text-sm">
-                    <Info className="w-5 h-5 text-primary shrink-0" />
-                    <div>
-                      <p className="font-semibold">New Regime ({config.financialYear}) Updates:</p>
-                      <ul className="list-disc ml-4 mt-1 opacity-80">
-                        {config.financialYear === '2025-26' ? (
-                          <>
-                            <li>Standard deduction increased to ₹75,000.</li>
-                            <li>Zero tax for income up to ₹12,00,000 (after rebate & deduction).</li>
-                            <li>Simplified slabs with 25% bracket for 20L-24L.</li>
-                          </>
-                        ) : (
-                          <>
-                            <li>Standard deduction of ₹50,000.</li>
-                            <li>Zero tax for income up to ₹7,00,000.</li>
-                            <li>Standard slabs from FY 24-25.</li>
-                          </>
-                        )}
-                      </ul>
-                    </div>
-                  </div>
-                  <div className="border rounded-lg overflow-hidden">
-                    <table className="w-full text-sm">
-                      <thead className="bg-muted text-muted-foreground uppercase text-xs">
-                        <tr>
-                          <th className="px-4 py-3 text-left">Income Slab</th>
-                          <th className="px-4 py-3 text-right">Rate</th>
-                        </tr>
-                      </thead>
-                      {config.financialYear === '2025-26' ? (
-                        <tbody className="divide-y">
-                          <tr><td className="px-4 py-3">0 – 4,00,000</td><td className="px-4 py-3 text-right">0%</td></tr>
-                          <tr><td className="px-4 py-3">4,00,001 – 8,00,000</td><td className="px-4 py-3 text-right">5%</td></tr>
-                          <tr><td className="px-4 py-3">8,00,001 – 12,00,000</td><td className="px-4 py-3 text-right">10%</td></tr>
-                          <tr><td className="px-4 py-3">12,00,001 – 16,00,000</td><td className="px-4 py-3 text-right">15%</td></tr>
-                          <tr><td className="px-4 py-3">16,00,001 – 20,00,000</td><td className="px-4 py-3 text-right">20%</td></tr>
-                          <tr><td className="px-4 py-3">20,00,001 – 24,00,000</td><td className="px-4 py-3 text-right">25%</td></tr>
-                          <tr><td className="px-4 py-3">24,00,001+</td><td className="px-4 py-3 text-right">30%</td></tr>
-                        </tbody>
-                      ) : (
-                        <tbody className="divide-y">
-                          <tr><td className="px-4 py-3">0 – 3,00,000</td><td className="px-4 py-3 text-right">0%</td></tr>
-                          <tr><td className="px-4 py-3">3,00,001 – 6,00,000</td><td className="px-4 py-3 text-right">5%</td></tr>
-                          <tr><td className="px-4 py-3">6,00,001 – 9,00,000</td><td className="px-4 py-3 text-right">10%</td></tr>
-                          <tr><td className="px-4 py-3">9,00,001 – 12,00,000</td><td className="px-4 py-3 text-right">15%</td></tr>
-                          <tr><td className="px-4 py-3">12,00,001 – 15,00,000</td><td className="px-4 py-3 text-right">20%</td></tr>
-                          <tr><td className="px-4 py-3">15,00,001+</td><td className="px-4 py-3 text-right">30%</td></tr>
-                        </tbody>
-                      )}
-                    </table>
-                  </div>
-                </div>
-              ) : (
-                <div className="space-y-4">
-                  <div className="bg-amber-500/5 border border-amber-500/20 p-4 rounded-xl flex gap-3 text-sm">
-                    <Info className="w-5 h-5 text-amber-500 shrink-0" />
-                    <div>
-                      <p className="font-semibold text-amber-500">Old Regime Requirements:</p>
-                      <p className="opacity-80">You can claim exemptions like 80C, 80D, HRA, etc. Standard deduction is ₹50,000.</p>
-                    </div>
-                  </div>
-                  <div className="border rounded-lg overflow-hidden">
-                    <table className="w-full text-sm">
-                      <thead className="bg-muted text-muted-foreground uppercase text-xs">
-                        <tr>
-                          <th className="px-4 py-3 text-left">Income Slab</th>
-                          <th className="px-4 py-3 text-right">Rate</th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y">
-                        <tr><td className="px-4 py-3">0 – 2,50,000</td><td className="px-4 py-3 text-right">0%</td></tr>
-                        <tr><td className="px-4 py-3">2,50,001 – 5,00,000</td><td className="px-4 py-3 text-right">5%</td></tr>
-                        <tr><td className="px-4 py-3">5,00,001 – 10,00,000</td><td className="px-4 py-3 text-right">20%</td></tr>
-                        <tr><td className="px-4 py-3">10,00,001+</td><td className="px-4 py-3 text-right">30%</td></tr>
-                      </tbody>
-                    </table>
-                  </div>
-                </div>
-              )}
-            </CardContent>
-            <CardFooter>
-              <Button onClick={handleSave} loading={saving}>Apply Regime</Button>
-            </CardFooter>
-          </Card>
-        </TabsContent>
-
-        <TabsContent value="deductions" className="mt-6">
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+        <form onSubmit={handleSubmit(onSave)}>
+          <TabsContent value="profile" className="mt-6">
             <Card>
               <CardHeader>
-                <CardTitle>Investment Deductions</CardTitle>
-                <CardDescription>Common tax saving instruments (Old Regime).</CardDescription>
+                <CardTitle>Personal Profile</CardTitle>
+                <CardDescription>Basic information for tracking and reports.</CardDescription>
               </CardHeader>
               <CardContent className="space-y-4">
-                <div className="space-y-2">
-                  <Label htmlFor="80c">Section 80C (PPF, ELSS, Insurance)</Label>
-                  <NumberField id="80c" value={config.section80C} onChange={val => setConfig({...config, section80C: val})} step={1000} />
-                  <p className="text-[10px] text-muted-foreground italic">Capped at ₹1.5 Lakhs</p>
-                </div>
-                <div className="space-y-2">
-                  <Label htmlFor="80d">Section 80D (Health Insurance)</Label>
-                  <NumberField id="80d" value={config.section80D} onChange={val => setConfig({...config, section80D: val})} step={500} />
-                </div>
-                <div className="space-y-2">
-                  <Label htmlFor="nps">Section 80CCD(2) (Employer NPS)</Label>
-                  <NumberField id="nps" value={config.section80CCD2} onChange={val => setConfig({...config, section80CCD2: val})} step={1000} />
-                  <p className="text-[10px] text-muted-foreground italic">Works in both regimes</p>
-                </div>
-                <div className="space-y-2">
-                  <Label htmlFor="homeloan">Home Loan Interest (Sec 24b)</Label>
-                  <NumberField id="homeloan" value={config.homeLoanInterest} onChange={val => setConfig({...config, homeLoanInterest: val})} step={1000} />
-                  <p className="text-[10px] text-muted-foreground italic">Capped at ₹2 Lakhs</p>
-                </div>
+                <FieldGroup className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                  <Field>
+                    <FieldLabel htmlFor="name">Full Name</FieldLabel>
+                    <Controller
+                      name="name"
+                      control={control}
+                      render={({ field }) => (
+                        <Input {...field} id="name" placeholder="John Doe" />
+                      )}
+                    />
+                    <FieldError>{errors.name?.message}</FieldError>
+                  </Field>
+
+                  <Field>
+                    <FieldLabel htmlFor="annualCTC">Annual CTC (Gross)</FieldLabel>
+                    <Controller
+                      name="annualCTC"
+                      control={control}
+                      render={({ field }) => (
+                        <NumberField 
+                          {...field} 
+                          id="annualCTC" 
+                          step={10000}
+                        />
+                      )}
+                    />
+                    <FieldError>{errors.annualCTC?.message}</FieldError>
+                  </Field>
+
+                  <Field>
+                    <FieldLabel htmlFor="joiningDate">Joining Date</FieldLabel>
+                    <Controller
+                      name="joiningDate"
+                      control={control}
+                      render={({ field }) => (
+                        <DatePicker
+                          date={field.value ? parseISO(field.value) : undefined}
+                          setDate={(date) => field.onChange(date ? formatDate(date, "yyyy-MM-dd") : "")}
+                        />
+                      )}
+                    />
+                    <FieldError>{errors.joiningDate?.message}</FieldError>
+                  </Field>
+                </FieldGroup>
               </CardContent>
             </Card>
 
-            <Card>
+            <Card className="mt-8 border-primary/20 bg-primary/5">
               <CardHeader>
-                <CardTitle>HRA Exemption</CardTitle>
-                <CardDescription>Based on rent paid and HRA component.</CardDescription>
+                <CardTitle className="text-xl">Dashboard Personalization</CardTitle>
+                <CardDescription>Customize the visual identity of your financial workspace.</CardDescription>
               </CardHeader>
-              <CardContent className="space-y-4">
-                <div className="space-y-2">
-                  <Label htmlFor="hraReceived">Monthly HRA Received</Label>
-                  <NumberField id="hraReceived" value={config.hraReceived} onChange={val => setConfig({...config, hraReceived: val})} step={1000} />
-                </div>
-                <div className="space-y-2">
-                  <Label htmlFor="rentPaid">Monthly Rent Paid</Label>
-                  <NumberField id="rentPaid" value={config.rentPaid} onChange={val => setConfig({...config, rentPaid: val})} step={1000} />
-                </div>
-                <div className="flex items-center justify-between border-t pt-4">
-                  <div className="space-y-0.5">
-                    <Label>Reside in Metro City?</Label>
-                    <p className="text-[10px] text-muted-foreground italic">Mumbai, Delhi, Kolkata, Chennai</p>
-                  </div>
-                  <Switch 
-                    checked={config.metroCity} 
-                    onCheckedChange={checked => setConfig({...config, metroCity: checked})} 
-                  />
+              <CardContent>
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                  {[
+                    { name: 'Indigo Premium', class: 'bg-indigo-600', val: 'indigo' },
+                    { name: 'Emerald Growth', class: 'bg-emerald-600', val: 'emerald' },
+                    { name: 'Slate Professional', class: 'bg-slate-900 dark:bg-slate-100', val: 'slate' }
+                  ].map(t => (
+                    <button 
+                      key={t.val}
+                      type="button"
+                      onClick={() => toast.success(`${t.name} selected (Visual update in next release)`)}
+                      className="flex flex-col items-center gap-2 p-4 rounded-xl border-2 border-transparent hover:border-primary/50 transition-all bg-background"
+                    >
+                      <div className={cn("w-12 h-12 rounded-full shadow-lg", t.class)} />
+                      <span className="text-xs font-bold">{t.name}</span>
+                    </button>
+                  ))}
                 </div>
               </CardContent>
               <CardFooter>
-                 <Button className="w-full" onClick={handleSave} loading={saving}>Save Deductions</Button>
+                <Button type="submit" loading={saving}>Save Profile</Button>
               </CardFooter>
             </Card>
-          </div>
-        </TabsContent>
+          </TabsContent>
+
+          <TabsContent value="regime" className="mt-6">
+            <Card>
+              <CardHeader>
+                <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
+                  <div>
+                    <CardTitle>Tax Regime Selection</CardTitle>
+                    <CardDescription>Choose between New and Old tax regimes for calculations.</CardDescription>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-4">
+                    <Field orientation="horizontal" className="items-center gap-2 bg-muted p-1 px-3 rounded-lg border">
+                      <span className="text-[10px] font-bold uppercase text-muted-foreground mr-1">FY</span>
+                      <Controller
+                        name="financialYear"
+                        control={control}
+                        render={({ field }) => (
+                          <Select onValueChange={field.onChange} value={field.value}>
+                            <SelectTrigger className="bg-transparent border-0 h-7 text-sm font-bold focus:ring-0">
+                              <SelectValue placeholder="FY" />
+                            </SelectTrigger>
+                            <SelectContent>
+                              <SelectItem value="2024-25">2024-25</SelectItem>
+                              <SelectItem value="2025-26">2025-26</SelectItem>
+                            </SelectContent>
+                          </Select>
+                        )}
+                      />
+                    </Field>
+                    
+                    <div className="flex items-center gap-3 bg-muted p-2 rounded-lg">
+                      <span className={cn("text-sm font-medium", formValues.taxRegime === 'old' && "text-primary")}>Old</span>
+                      <Controller
+                        name="taxRegime"
+                        control={control}
+                        render={({ field }) => (
+                          <Switch 
+                            checked={field.value === 'new'} 
+                            onCheckedChange={checked => field.onChange(checked ? 'new' : 'old')} 
+                          />
+                        )}
+                      />
+                      <span className={cn("text-sm font-medium", formValues.taxRegime === 'new' && "text-primary")}>New</span>
+                    </div>
+                  </div>
+                </div>
+              </CardHeader>
+              <CardContent className="space-y-6">
+                {formValues.taxRegime === 'new' ? (
+                  <div className="space-y-4">
+                    <div className="bg-primary/5 border border-primary/20 p-4 rounded-xl flex gap-3 text-sm">
+                      <Info className="w-5 h-5 text-primary shrink-0" />
+                      <div>
+                        <p className="font-semibold">New Regime ({formValues.financialYear}) Updates:</p>
+                        <ul className="list-disc ml-4 mt-1 opacity-80">
+                          {formValues.financialYear === '2025-26' ? (
+                            <>
+                              <li>Standard deduction increased to ₹75,000.</li>
+                              <li>Zero tax for income up to ₹12,00,000 (after rebate & deduction).</li>
+                              <li>Simplified slabs with 25% bracket for 20L-24L.</li>
+                            </>
+                          ) : (
+                            <>
+                              <li>Standard deduction of ₹50,000.</li>
+                              <li>Zero tax for income up to ₹7,00,000.</li>
+                              <li>Standard slabs from FY 24-25.</li>
+                            </>
+                          )}
+                        </ul>
+                      </div>
+                    </div>
+                    <div className="border rounded-lg overflow-hidden">
+                      <table className="w-full text-sm">
+                        <thead className="bg-muted text-muted-foreground uppercase text-xs">
+                          <tr>
+                            <th className="px-4 py-3 text-left">Income Slab</th>
+                            <th className="px-4 py-3 text-right">Rate</th>
+                          </tr>
+                        </thead>
+                        {formValues.financialYear === '2025-26' ? (
+                          <tbody className="divide-y">
+                            <tr><td className="px-4 py-3">0 – 4,00,000</td><td className="px-4 py-3 text-right">0%</td></tr>
+                            <tr><td className="px-4 py-3">4,00,001 – 8,00,000</td><td className="px-4 py-3 text-right">5%</td></tr>
+                            <tr><td className="px-4 py-3">8,00,001 – 12,00,000</td><td className="px-4 py-3 text-right">10%</td></tr>
+                            <tr><td className="px-4 py-3">12,00,001 – 16,00,000</td><td className="px-4 py-3 text-right">15%</td></tr>
+                            <tr><td className="px-4 py-3">16,00,001 – 20,00,000</td><td className="px-4 py-3 text-right">20%</td></tr>
+                            <tr><td className="px-4 py-3">20,00,001 – 24,00,000</td><td className="px-4 py-3 text-right">25%</td></tr>
+                            <tr><td className="px-4 py-3">24,00,001+</td><td className="px-4 py-3 text-right">30%</td></tr>
+                          </tbody>
+                        ) : (
+                          <tbody className="divide-y">
+                            <tr><td className="px-4 py-3">0 – 3,00,000</td><td className="px-4 py-3 text-right">0%</td></tr>
+                            <tr><td className="px-4 py-3">3,00,001 – 6,00,000</td><td className="px-4 py-3 text-right">5%</td></tr>
+                            <tr><td className="px-4 py-3">6,00,001 – 9,00,000</td><td className="px-4 py-3 text-right">10%</td></tr>
+                            <tr><td className="px-4 py-3">9,00,001 – 12,00,000</td><td className="px-4 py-3 text-right">15%</td></tr>
+                            <tr><td className="px-4 py-3">12,00,001 – 15,00,000</td><td className="px-4 py-3 text-right">20%</td></tr>
+                            <tr><td className="px-4 py-3">15,00,001+</td><td className="px-4 py-3 text-right">30%</td></tr>
+                          </tbody>
+                        )}
+                      </table>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="space-y-4">
+                    <div className="bg-amber-500/5 border border-amber-500/20 p-4 rounded-xl flex gap-3 text-sm">
+                      <Info className="w-5 h-5 text-amber-500 shrink-0" />
+                      <div>
+                        <p className="font-semibold text-amber-500">Old Regime Requirements:</p>
+                        <p className="opacity-80">You can claim exemptions like 80C, 80D, HRA, etc. Standard deduction is ₹50,000.</p>
+                      </div>
+                    </div>
+                    <div className="border rounded-lg overflow-hidden">
+                      <table className="w-full text-sm">
+                        <thead className="bg-muted text-muted-foreground uppercase text-xs">
+                          <tr>
+                            <th className="px-4 py-3 text-left">Income Slab</th>
+                            <th className="px-4 py-3 text-right">Rate</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y">
+                          <tr><td className="px-4 py-3">0 – 2,50,000</td><td className="px-4 py-3 text-right">0%</td></tr>
+                          <tr><td className="px-4 py-3">2,50,001 – 5,00,000</td><td className="px-4 py-3 text-right">5%</td></tr>
+                          <tr><td className="px-4 py-3">5,00,001 – 10,00,000</td><td className="px-4 py-3 text-right">20%</td></tr>
+                          <tr><td className="px-4 py-3">10,00,001+</td><td className="px-4 py-3 text-right">30%</td></tr>
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+                )}
+              </CardContent>
+              <CardFooter>
+                <Button type="submit" loading={saving}>Apply Regime</Button>
+              </CardFooter>
+            </Card>
+          </TabsContent>
+
+          <TabsContent value="deductions" className="mt-6">
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+              <Card>
+                <CardHeader>
+                  <CardTitle>Investment Deductions</CardTitle>
+                  <CardDescription>Common tax saving instruments (Old Regime).</CardDescription>
+                </CardHeader>
+                <CardContent className="space-y-4">
+                  <FieldGroup>
+                    <Field>
+                      <FieldLabel htmlFor="section80C">Section 80C (PPF, ELSS, Insurance)</FieldLabel>
+                      <Controller
+                        name="section80C"
+                        control={control}
+                        render={({ field }) => <NumberField {...field} id="section80C" step={1000} />}
+                      />
+                      <FieldDescription>Capped at ₹1.5 Lakhs</FieldDescription>
+                      <FieldError>{errors.section80C?.message}</FieldError>
+                    </Field>
+
+                    <Field>
+                      <FieldLabel htmlFor="section80D">Section 80D (Health Insurance)</FieldLabel>
+                      <Controller
+                        name="section80D"
+                        control={control}
+                        render={({ field }) => <NumberField {...field} id="section80D" step={500} />}
+                      />
+                      <FieldError>{errors.section80D?.message}</FieldError>
+                    </Field>
+
+                    <Field>
+                      <FieldLabel htmlFor="section80CCD2">Section 80CCD(2) (Employer NPS)</FieldLabel>
+                      <Controller
+                        name="section80CCD2"
+                        control={control}
+                        render={({ field }) => <NumberField {...field} id="section80CCD2" step={1000} />}
+                      />
+                      <FieldDescription>Works in both regimes</FieldDescription>
+                      <FieldError>{errors.section80CCD2?.message}</FieldError>
+                    </Field>
+
+                    <Field>
+                      <FieldLabel htmlFor="homeLoanInterest">Home Loan Interest (Sec 24b)</FieldLabel>
+                      <Controller
+                        name="homeLoanInterest"
+                        control={control}
+                        render={({ field }) => <NumberField {...field} id="homeLoanInterest" step={1000} />}
+                      />
+                      <FieldDescription>Capped at ₹2 Lakhs</FieldDescription>
+                      <FieldError>{errors.homeLoanInterest?.message}</FieldError>
+                    </Field>
+                  </FieldGroup>
+                </CardContent>
+              </Card>
+
+              <Card>
+                <CardHeader>
+                  <CardTitle>HRA Exemption</CardTitle>
+                  <CardDescription>Based on rent paid and HRA component.</CardDescription>
+                </CardHeader>
+                <CardContent className="space-y-4">
+                  <FieldGroup>
+                    <Field>
+                      <FieldLabel htmlFor="hraReceived">Monthly HRA Received</FieldLabel>
+                      <Controller
+                        name="hraReceived"
+                        control={control}
+                        render={({ field }) => <NumberField {...field} id="hraReceived" step={1000} />}
+                      />
+                      <FieldError>{errors.hraReceived?.message}</FieldError>
+                    </Field>
+
+                    <Field>
+                      <FieldLabel htmlFor="rentPaid">Monthly Rent Paid</FieldLabel>
+                      <Controller
+                        name="rentPaid"
+                        control={control}
+                        render={({ field }) => <NumberField {...field} id="rentPaid" step={1000} />}
+                      />
+                      <FieldError>{errors.rentPaid?.message}</FieldError>
+                    </Field>
+
+                    <Field orientation="horizontal" className="justify-between border-t pt-4">
+                      <div className="space-y-0.5">
+                        <FieldTitle>Reside in Metro City?</FieldTitle>
+                        <FieldDescription>Mumbai, Delhi, Kolkata, Chennai</FieldDescription>
+                      </div>
+                      <Controller
+                        name="metroCity"
+                        control={control}
+                        render={({ field }) => (
+                          <Switch 
+                            checked={field.value} 
+                            onCheckedChange={field.onChange} 
+                          />
+                        )}
+                      />
+                    </Field>
+                  </FieldGroup>
+                </CardContent>
+                <CardFooter>
+                  <Button type="submit" className="w-full" loading={saving}>Save Deductions</Button>
+                </CardFooter>
+              </Card>
+            </div>
+          </TabsContent>
+        </form>
 
         <TabsContent value="security" className="mt-6">
           <Card>
@@ -515,17 +599,19 @@ function SettingsContent() {
                            </Button>
                         </div>
                         <div className="space-y-2">
-                           <Label htmlFor="otp">Enter Verification Code</Label>
-                           <div className="flex gap-2">
-                              <Input 
-                                id="otp" 
-                                placeholder="000000" 
-                                value={otpValue} 
-                                onChange={e => setOtpValue(e.target.value)}
-                                className="font-bold tracking-widest text-center h-11 text-xl"
-                              />
-                              <Button className="h-11 px-8" onClick={verifyMfa} loading={mfaLoading}>Verify</Button>
-                           </div>
+                           <Field>
+                            <FieldLabel htmlFor="otp">Enter Verification Code</FieldLabel>
+                            <div className="flex gap-2">
+                                <Input 
+                                  id="otp" 
+                                  placeholder="000000" 
+                                  value={otpValue} 
+                                  onChange={e => setOtpValue(e.target.value)}
+                                  className="font-bold tracking-widest text-center h-11 text-xl"
+                                />
+                                <Button className="h-11 px-8" onClick={verifyMfa} loading={mfaLoading}>Verify</Button>
+                            </div>
+                           </Field>
                         </div>
                      </div>
                    </div>
@@ -581,7 +667,7 @@ function SettingsContent() {
                   )}
                   <CardHeader className="text-center">
                     <CardTitle className="capitalize">{res.regime} Regime</CardTitle>
-                    <CardDescription>FY 2025-26 Estimate</CardDescription>
+                    <CardDescription>FY {formValues.financialYear} Estimate</CardDescription>
                   </CardHeader>
                   <CardContent className="space-y-3">
                     <div className="flex justify-between text-sm">
