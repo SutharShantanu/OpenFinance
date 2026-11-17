@@ -81,6 +81,7 @@ import com.example.data.local.entity.BalanceProvenance
 import com.example.data.local.entity.TransactionType
 import com.example.ui.components.AmountText
 import com.example.ui.components.EmptyStateCard
+import com.example.ui.components.ExpressiveLoadingIndicator
 import com.example.ui.components.ExpressiveProgressBar
 import com.example.ui.components.ExpressiveSplitButton
 import com.example.ui.components.ExpressiveSplitMenuItem
@@ -169,7 +170,7 @@ fun HomeScreen(
                         .semantics { contentDescription = "Loading financial overview" },
                     contentAlignment = Alignment.Center
                 ) {
-                    CircularProgressIndicator()
+                    ExpressiveLoadingIndicator()
                 }
             }
         } else if (state.isEmptyState) {

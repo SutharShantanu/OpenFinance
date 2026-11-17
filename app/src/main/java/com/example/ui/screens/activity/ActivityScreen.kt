@@ -34,6 +34,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ReceiptLong
+import androidx.compose.material.icons.automirrored.filled.TrendingUp
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
@@ -41,6 +42,7 @@ import androidx.compose.material.icons.filled.ContentPaste
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.FilterList
+import androidx.compose.material.icons.filled.Repeat
 import androidx.compose.material.icons.filled.Replay
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Undo
@@ -101,6 +103,8 @@ import com.example.ui.components.ConfirmDestructiveDialog
 import com.example.ui.components.ConnectedGroupOption
 import com.example.ui.components.EmptyStateCard
 import com.example.ui.components.ExpressiveConnectedButtonGroup
+import com.example.ui.components.ExpressiveFabMenu
+import com.example.ui.components.FabActionItem
 import com.example.ui.components.ProvenanceBadge
 import com.example.ui.components.TransactionEditorSheet
 import com.example.ui.components.categoryIconForName
@@ -120,6 +124,8 @@ fun ActivityScreen(
     var showFilters by remember { mutableStateOf(false) }
     var editingTransaction by remember { mutableStateOf<TransactionEntity?>(null) }
     var showNewTransaction by remember { mutableStateOf(false) }
+    var initialTransactionType by remember { mutableStateOf(TransactionType.EXPENSE) }
+    var fabExpanded by remember { mutableStateOf(false) }
     var selectedDetailTx by remember { mutableStateOf<TransactionEntity?>(null) }
     var confirmDeleteTx by remember { mutableStateOf<TransactionEntity?>(null) }
     var confirmDeleteCategory by remember { mutableStateOf<CategoryEntity?>(null) }
@@ -143,15 +149,46 @@ fun ActivityScreen(
         snackbarHost = { SnackbarHost(snackbarHostState) },
         floatingActionButton = {
             if (selectedTab == 0) {
-                FloatingActionButton(
-                    onClick = { showNewTransaction = true },
-                    shape = ExpressiveShapes.CardMedium,
-                    containerColor = MaterialTheme.colorScheme.primary,
-                    contentColor = MaterialTheme.colorScheme.onPrimary,
-                    modifier = Modifier.testTag("fab_add_transaction")
-                ) {
-                    Icon(Icons.Filled.Add, contentDescription = "Add transaction")
-                }
+                ExpressiveFabMenu(
+                    expanded = fabExpanded,
+                    onExpandedChange = { fabExpanded = it },
+                    items = listOf(
+                        FabActionItem(
+                            label = "Add Expense",
+                            icon = Icons.Filled.Add,
+                            onClick = {
+                                initialTransactionType = TransactionType.EXPENSE
+                                showNewTransaction = true
+                            },
+                            testTag = "fab_add_expense"
+                        ),
+                        FabActionItem(
+                            label = "Add Income",
+                            icon = Icons.AutoMirrored.Filled.TrendingUp,
+                            onClick = {
+                                initialTransactionType = TransactionType.INCOME
+                                showNewTransaction = true
+                            },
+                            testTag = "fab_add_income"
+                        ),
+                        FabActionItem(
+                            label = "Transfer / Card Pay",
+                            icon = Icons.Filled.Repeat,
+                            onClick = {
+                                initialTransactionType = TransactionType.TRANSFER
+                                showNewTransaction = true
+                            },
+                            testTag = "fab_add_transfer"
+                        ),
+                        FabActionItem(
+                            label = "Paste SMS / Alert",
+                            icon = Icons.Filled.ContentPaste,
+                            onClick = { showPasteSmsDialog = true },
+                            testTag = "fab_paste_sms"
+                        )
+                    ),
+                    primaryContentDescription = "Open transaction actions menu"
+                )
             } else if (selectedTab == 2) {
                 FloatingActionButton(
                     onClick = { showAddCategoryDialog = true },
@@ -249,7 +286,7 @@ fun ActivityScreen(
             }
         TransactionEditorSheet(
             initialTransaction = initialTx,
-            initialType = initialTx?.let { TransactionType.valueOf(it.type) } ?: TransactionType.EXPENSE,
+            initialType = initialTx?.let { TransactionType.valueOf(it.type) } ?: initialTransactionType,
             accounts = state.accounts,
             creditCards = state.creditCards,
             categories = state.categories,

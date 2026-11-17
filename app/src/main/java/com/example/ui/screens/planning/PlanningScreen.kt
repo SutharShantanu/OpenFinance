@@ -80,6 +80,7 @@ import com.example.ui.components.ConnectedGroupOption
 import com.example.ui.components.EmptyStateCard
 import com.example.ui.components.ExpressiveConnectedButtonGroup
 import com.example.ui.components.ExpressiveProgressBar
+import com.example.ui.components.ExpressiveWavyProgressBar
 import com.example.ui.components.MonthSelectorBar
 import com.example.ui.components.ProvenanceBadge
 import com.example.ui.components.SectionHeader
@@ -377,8 +378,9 @@ private fun BudgetsTab(
                                 Icon(Icons.Filled.Delete, contentDescription = "Delete budget ${bp.budget.name}")
                             }
                         }
-                        ExpressiveProgressBar(
+                        ExpressiveWavyProgressBar(
                             progress = (bp.progressPercent / 100f).coerceIn(0f, 1f),
+                            amplitude = if (bp.progressPercent >= 80) 4.dp else 2.5.dp,
                             color = barColor,
                             contentDescription = "${bp.budget.name} ${bp.progressPercent} percent used"
                         )
