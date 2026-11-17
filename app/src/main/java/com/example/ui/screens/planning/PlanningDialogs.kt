@@ -1,0 +1,1097 @@
+package com.example.ui.screens.planning
+
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material3.Button
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.dp
+import com.example.core.util.DateUtils
+import com.example.core.util.MoneyFormatter
+import com.example.data.local.entity.AccountEntity
+import com.example.data.local.entity.BudgetEntity
+import com.example.data.local.entity.BudgetPeriodType
+import com.example.data.local.entity.CategoryEntity
+import com.example.data.local.entity.CreditCardEntity
+import com.example.data.local.entity.GoalCategory
+import com.example.data.local.entity.InterestRateType
+import com.example.data.local.entity.LoanEntity
+import com.example.data.local.entity.LoanType
+import com.example.data.local.entity.RecurrenceFrequency
+import com.example.data.local.entity.RecurringPaymentEntity
+import com.example.data.local.entity.SalaryRecordEntity
+import com.example.data.local.entity.SavingsGoalEntity
+import com.example.domain.engine.LoanEmiCalculator
+import com.example.ui.theme.ExpressiveShapes
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun PlanningModalSheet(
+    title: String,
+    onDismiss: () -> Unit,
+    scrollableContent: Boolean = true,
+    content: @Composable ColumnScope.() -> Unit
+) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState
+    ) {
+        val baseModifier = Modifier
+            .fillMaxWidth()
+            .navigationBarsPadding()
+            .imePadding()
+            .padding(horizontal = 20.dp)
+            .padding(bottom = 24.dp)
+        Column(
+            modifier = if (scrollableContent) {
+                baseModifier.verticalScroll(rememberScrollState())
+            } else {
+                baseModifier
+            },
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleLarge,
+                    modifier = Modifier.weight(1f)
+                )
+                IconButton(
+                    onClick = onDismiss,
+                    modifier = Modifier.minimumInteractiveComponentSize()
+                ) {
+                    Icon(Icons.Filled.Close, contentDescription = "Close")
+                }
+            }
+            content()
+        }
+    }
+}
+
+@Composable
+private fun SheetErrorText(errorMsg: String?, testTag: String = "sheet_error_text") {
+    if (errorMsg != null) {
+        Text(
+            text = errorMsg,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.error,
+            modifier = Modifier
+                .semantics { liveRegion = LiveRegionMode.Assertive }
+                .testTag(testTag)
+        )
+    }
+}
+
+@Composable
+fun CreateBudgetSheet(
+    monthKey: String,
+    categories: List<CategoryEntity>,
+    onSave: (BudgetEntity) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val expenseCats = remember(categories) { categories.filter { it.type == "EXPENSE" } }
+    var name by remember { mutableStateOf("") }
+    var limitText by remember { mutableStateOf("") }
+    var selectedCatId by remember { mutableStateOf<String?>(expenseCats.firstOrNull()?.id) }
+    var period by remember { mutableStateOf(BudgetPeriodType.MONTHLY) }
+    var rollover by remember { mutableStateOf(false) }
+    var alert50 by remember { mutableStateOf(true) }
+    var alert75 by remember { mutableStateOf(true) }
+    var alert90 by remember { mutableStateOf(true) }
+    var alert100 by remember { mutableStateOf(true) }
+    var errorMsg by remember { mutableStateOf<String?>(null) }
+
+    PlanningModalSheet(title = "Create Budget", onDismiss = onDismiss) {
+        OutlinedTextField(
+            value = name,
+            onValueChange = { name = it; errorMsg = null },
+            label = { Text("Budget Title (e.g. Dining)") },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth()
+        )
+        OutlinedTextField(
+            value = limitText,
+            onValueChange = { limitText = it; errorMsg = null },
+            label = { Text("Limit (INR)") },
+            prefix = { Text("₹ ") },
+            isError = errorMsg != null,
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth()
+        )
+        Text("Period", style = MaterialTheme.typography.labelLarge)
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            BudgetPeriodType.entries.forEach { p ->
+                FilterChip(selected = period == p, onClick = { period = p }, label = { Text(p.label) })
+            }
+        }
+        Text("Category (or Overall)", style = MaterialTheme.typography.labelLarge)
+        Row(
+            modifier = Modifier.horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            FilterChip(
+                selected = selectedCatId == null,
+                onClick = { selectedCatId = null },
+                label = { Text("All Expenses") }
+            )
+            expenseCats.forEach { c ->
+                FilterChip(
+                    selected = selectedCatId == c.id,
+                    onClick = { selectedCatId = c.id; if (name.isBlank()) name = c.name },
+                    label = { Text(c.name) }
+                )
+            }
+        }
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 48.dp)
+                .toggleable(
+                    value = rollover,
+                    role = Role.Switch,
+                    onValueChange = { rollover = it }
+                )
+                .padding(vertical = 4.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text("Rollover unspent balance", modifier = Modifier.weight(1f))
+            Switch(checked = rollover, onCheckedChange = null)
+        }
+        Text("Alert Thresholds", style = MaterialTheme.typography.labelLarge)
+        Row(
+            modifier = Modifier.horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            FilterChip(selected = alert50, onClick = { alert50 = !alert50 }, label = { Text("50%") })
+            FilterChip(selected = alert75, onClick = { alert75 = !alert75 }, label = { Text("75%") })
+            FilterChip(selected = alert90, onClick = { alert90 = !alert90 }, label = { Text("90%") })
+            FilterChip(selected = alert100, onClick = { alert100 = !alert100 }, label = { Text("100%") })
+        }
+        SheetErrorText(errorMsg)
+        Button(
+            onClick = {
+                val paise = MoneyFormatter.parsePositiveRupeesToPaise(limitText)
+                if (paise == null) {
+                    errorMsg = "Enter a valid positive budget limit in INR."
+                    return@Button
+                }
+                onSave(
+                    BudgetEntity(
+                        name = name.trim().ifBlank { "Monthly Budget" },
+                        categoryId = selectedCatId,
+                        periodType = period.name,
+                        monthKey = monthKey,
+                        limitPaise = paise,
+                        rolloverEnabled = rollover,
+                        alert50 = alert50,
+                        alert75 = alert75,
+                        alert90 = alert90,
+                        alert100 = alert100
+                    )
+                )
+            },
+            shape = CircleShape,
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 50.dp)
+        ) { Text("Save Budget") }
+    }
+}
+
+@Composable
+fun CreateCreditCardSheet(
+    onSave: (CreditCardEntity) -> Unit,
+    onDismiss: () -> Unit
+) {
+    var bankName by remember { mutableStateOf("") }
+    var nickname by remember { mutableStateOf("") }
+    var last4 by remember { mutableStateOf("") }
+    var limitText by remember { mutableStateOf("") }
+    var statementText by remember { mutableStateOf("") }
+    var billingDay by remember { mutableStateOf("15") }
+    var dueDay by remember { mutableStateOf("5") }
+    var errorMsg by remember { mutableStateOf<String?>(null) }
+
+    PlanningModalSheet(title = "Add Credit Card", onDismiss = onDismiss) {
+        Text(
+            "Only last 4 digits are stored. Never enter full card numbers or CVVs.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        OutlinedTextField(
+            value = bankName,
+            onValueChange = { bankName = it; errorMsg = null },
+            label = { Text("Bank Name") },
+            isError = errorMsg != null && bankName.isBlank(),
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth()
+        )
+        OutlinedTextField(
+            value = nickname,
+            onValueChange = { nickname = it },
+            label = { Text("Card Nickname (Optional)") },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth()
+        )
+        OutlinedTextField(
+            value = last4,
+            onValueChange = { if (it.length <= 4 && it.all(Char::isDigit)) { last4 = it; errorMsg = null } },
+            label = { Text("Last 4 Digits") },
+            isError = errorMsg != null && last4.length != 4,
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth()
+        )
+        OutlinedTextField(
+            value = limitText,
+            onValueChange = { limitText = it; errorMsg = null },
+            label = { Text("Credit Limit (INR)") },
+            prefix = { Text("₹ ") },
+            isError = errorMsg != null && MoneyFormatter.parsePositiveRupeesToPaise(limitText) == null,
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth()
+        )
+        OutlinedTextField(
+            value = statementText,
+            onValueChange = { statementText = it; errorMsg = null },
+            label = { Text("Current Statement Balance (Optional)") },
+            prefix = { Text("₹ ") },
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth()
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedTextField(
+                value = billingDay,
+                onValueChange = { if (it.length <= 2) billingDay = it.filter(Char::isDigit); errorMsg = null },
+                label = { Text("Billing Day (1-28)") },
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                modifier = Modifier.weight(1f),
+                singleLine = true
+            )
+            OutlinedTextField(
+                value = dueDay,
+                onValueChange = { if (it.length <= 2) dueDay = it.filter(Char::isDigit); errorMsg = null },
+                label = { Text("Due Day (1-28)") },
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                modifier = Modifier.weight(1f),
+                singleLine = true
+            )
+        }
+        SheetErrorText(errorMsg)
+        Button(
+            onClick = {
+                if (bankName.isBlank()) {
+                    errorMsg = "Enter the issuing bank name."
+                    return@Button
+                }
+                if (last4.length != 4) {
+                    errorMsg = "Enter exactly 4 digits for the card identifier."
+                    return@Button
+                }
+                val limit = MoneyFormatter.parsePositiveRupeesToPaise(limitText)
+                if (limit == null) {
+                    errorMsg = "Enter a valid positive credit limit in INR."
+                    return@Button
+                }
+                val stmt = if (statementText.isBlank()) 0L else MoneyFormatter.parseNonNegativeRupeesToPaise(statementText)
+                if (stmt == null) {
+                    errorMsg = "Enter a valid non-negative statement balance."
+                    return@Button
+                }
+                val bill = billingDay.toIntOrNull()
+                val due = dueDay.toIntOrNull()
+                if (bill == null || bill !in 1..28 || due == null || due !in 1..28) {
+                    errorMsg = "Billing and due days must be between 1 and 28."
+                    return@Button
+                }
+                onSave(
+                    CreditCardEntity(
+                        bankName = bankName.trim(),
+                        nickname = nickname.trim().ifBlank { bankName.trim() },
+                        lastFourDigits = last4,
+                        creditLimitPaise = limit,
+                        billingDayOfMonth = bill,
+                        dueDayOfMonth = due,
+                        statementBalancePaise = stmt,
+                        minimumDuePaise = (stmt / 20L)
+                    )
+                )
+            },
+            shape = CircleShape,
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 50.dp)
+        ) { Text("Save Card") }
+    }
+}
+
+@Composable
+fun PayCardBillSheet(
+    card: CreditCardEntity,
+    outstandingPaise: Long,
+    accounts: List<AccountEntity>,
+    onPay: (String, Long) -> Unit,
+    onDismiss: () -> Unit
+) {
+    var amountText by remember { mutableStateOf(MoneyFormatter.paiseToEditableString(outstandingPaise)) }
+    var selectedAccountId by remember { mutableStateOf(accounts.firstOrNull()?.id) }
+    var errorMsg by remember { mutableStateOf<String?>(null) }
+
+    PlanningModalSheet(title = "Pay Bill: ${card.nickname}", onDismiss = onDismiss) {
+        OutlinedTextField(
+            value = amountText,
+            onValueChange = { amountText = it; errorMsg = null },
+            label = { Text("Payment Amount (INR)") },
+            prefix = { Text("₹ ") },
+            isError = errorMsg != null,
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth()
+        )
+        Text("Pay From Account", style = MaterialTheme.typography.labelLarge)
+        if (accounts.isEmpty()) {
+            Text(
+                "Add a bank or wallet account in Settings before recording a card bill settlement.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.error
+            )
+        } else {
+            Row(
+                modifier = Modifier.horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                accounts.forEach { acct ->
+                    FilterChip(
+                        selected = selectedAccountId == acct.id,
+                        onClick = { selectedAccountId = acct.id; errorMsg = null },
+                        label = { Text(acct.name) }
+                    )
+                }
+            }
+        }
+        SheetErrorText(errorMsg)
+        Button(
+            onClick = {
+                val acct = selectedAccountId
+                if (acct == null) {
+                    errorMsg = "Select a source account first."
+                    return@Button
+                }
+                val paise = MoneyFormatter.parsePositiveRupeesToPaise(amountText)
+                if (paise == null) {
+                    errorMsg = "Enter a valid positive payment amount."
+                    return@Button
+                }
+                onPay(acct, paise)
+            },
+            shape = CircleShape,
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 50.dp)
+        ) { Text("Record Bill Payment") }
+    }
+}
+
+@Composable
+fun CreateLoanSheet(
+    accounts: List<AccountEntity>,
+    onSave: (LoanEntity) -> Unit,
+    onDismiss: () -> Unit
+) {
+    var name by remember { mutableStateOf("") }
+    var lender by remember { mutableStateOf("") }
+    var principalText by remember { mutableStateOf("") }
+    var rateText by remember { mutableStateOf("9.5") }
+    var tenureText by remember { mutableStateOf("36") }
+    var paidText by remember { mutableStateOf("0") }
+    var dueDayText by remember { mutableStateOf("5") }
+    var verifiedText by remember { mutableStateOf("") }
+    var loanType by remember { mutableStateOf(LoanType.PERSONAL) }
+    var rateType by remember { mutableStateOf(InterestRateType.FIXED) }
+    var linkedAcctId by remember { mutableStateOf(accounts.firstOrNull()?.id) }
+    var errorMsg by remember { mutableStateOf<String?>(null) }
+
+    PlanningModalSheet(title = "Add Loan / EMI", onDismiss = onDismiss) {
+        OutlinedTextField(
+            value = name,
+            onValueChange = { name = it; errorMsg = null },
+            label = { Text("Loan Name") },
+            isError = errorMsg != null && name.isBlank(),
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth()
+        )
+        OutlinedTextField(
+            value = lender,
+            onValueChange = { lender = it },
+            label = { Text("Lender / Bank") },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth()
+        )
+        Row(
+            modifier = Modifier.horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            LoanType.entries.forEach { t ->
+                FilterChip(selected = loanType == t, onClick = { loanType = t }, label = { Text(t.label) })
+            }
+        }
+        OutlinedTextField(
+            value = principalText,
+            onValueChange = { principalText = it; errorMsg = null },
+            label = { Text("Original Principal (INR)") },
+            prefix = { Text("₹ ") },
+            isError = errorMsg != null && MoneyFormatter.parsePositiveRupeesToPaise(principalText) == null,
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth()
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedTextField(
+                value = rateText,
+                onValueChange = { rateText = it; errorMsg = null },
+                label = { Text("Rate (% p.a.)") },
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                modifier = Modifier.weight(1f),
+                singleLine = true
+            )
+            OutlinedTextField(
+                value = tenureText,
+                onValueChange = { tenureText = it.filter(Char::isDigit); errorMsg = null },
+                label = { Text("Tenure (mo)") },
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                modifier = Modifier.weight(1f),
+                singleLine = true
+            )
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedTextField(
+                value = paidText,
+                onValueChange = { paidText = it.filter(Char::isDigit); errorMsg = null },
+                label = { Text("Paid EMIs") },
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                modifier = Modifier.weight(1f),
+                singleLine = true
+            )
+            OutlinedTextField(
+                value = dueDayText,
+                onValueChange = { if (it.length <= 2) dueDayText = it.filter(Char::isDigit); errorMsg = null },
+                label = { Text("EMI Day (1-28)") },
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                modifier = Modifier.weight(1f),
+                singleLine = true
+            )
+        }
+        OutlinedTextField(
+            value = verifiedText,
+            onValueChange = { verifiedText = it; errorMsg = null },
+            label = { Text("Lender Verified Balance (Optional)") },
+            prefix = { Text("₹ ") },
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth()
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            InterestRateType.entries.forEach { r ->
+                FilterChip(selected = rateType == r, onClick = { rateType = r }, label = { Text(r.label) })
+            }
+        }
+        if (accounts.isNotEmpty()) {
+            Text("Linked Debit Account", style = MaterialTheme.typography.labelLarge)
+            Row(
+                modifier = Modifier.horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                FilterChip(
+                    selected = linkedAcctId == null,
+                    onClick = { linkedAcctId = null },
+                    label = { Text("Unlinked") }
+                )
+                accounts.forEach { acct ->
+                    FilterChip(
+                        selected = linkedAcctId == acct.id,
+                        onClick = { linkedAcctId = acct.id },
+                        label = { Text(acct.name) }
+                    )
+                }
+            }
+        }
+        SheetErrorText(errorMsg)
+        Button(
+            onClick = {
+                if (name.isBlank()) {
+                    errorMsg = "Enter a loan name."
+                    return@Button
+                }
+                val principal = MoneyFormatter.parsePositiveRupeesToPaise(principalText)
+                if (principal == null) {
+                    errorMsg = "Enter a valid positive principal amount."
+                    return@Button
+                }
+                val rateVal = rateText.toDoubleOrNull()
+                if (rateVal == null || rateVal < 0.0 || rateVal > 60.0) {
+                    errorMsg = "Enter a valid annual interest rate (0–60%)."
+                    return@Button
+                }
+                val tenure = tenureText.toIntOrNull()
+                if (tenure == null || tenure < 1) {
+                    errorMsg = "Tenure must be at least 1 month."
+                    return@Button
+                }
+                val paid = paidText.toIntOrNull()
+                if (paid == null || paid !in 0..tenure) {
+                    errorMsg = "Paid EMIs must be between 0 and tenure ($tenure)."
+                    return@Button
+                }
+                val dueDay = dueDayText.toIntOrNull()
+                if (dueDay == null || dueDay !in 1..28) {
+                    errorMsg = "EMI due day must be between 1 and 28."
+                    return@Button
+                }
+                val verified = if (verifiedText.isBlank()) {
+                    null
+                } else {
+                    MoneyFormatter.parseNonNegativeRupeesToPaise(verifiedText) ?: run {
+                        errorMsg = "Enter a valid non-negative verified balance."
+                        return@Button
+                    }
+                }
+                val rateBps = (rateVal * 100.0).toInt()
+                val emi = LoanEmiCalculator.calculateMonthlyEmiPaise(principal, rateBps, tenure)
+                onSave(
+                    LoanEntity(
+                        name = name.trim(),
+                        lender = lender.trim().ifBlank { "Bank" },
+                        loanType = loanType.name,
+                        originalPrincipalPaise = principal,
+                        verifiedOutstandingPaise = verified,
+                        interestRateBps = rateBps,
+                        rateType = rateType.name,
+                        emiAmountPaise = emi,
+                        startDateMillis = DateUtils.addMonths(System.currentTimeMillis(), -paid),
+                        tenureMonths = tenure,
+                        paidInstallments = paid,
+                        paymentDayOfMonth = dueDay,
+                        linkedAccountId = linkedAcctId
+                    )
+                )
+            },
+            shape = CircleShape,
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 50.dp)
+        ) { Text("Save Loan") }
+    }
+}
+
+@Composable
+fun LoanScheduleAndPrepaySheet(
+    loan: LoanEntity,
+    masked: Boolean,
+    onDismiss: () -> Unit
+) {
+    val schedule = remember(loan) { LoanEmiCalculator.generateSchedule(loan) }
+    var extraMonthlyText by remember { mutableStateOf("2000") }
+    var lumpSumText by remember { mutableStateOf("25000") }
+    val parsedExtra = if (extraMonthlyText.isBlank()) 0L else MoneyFormatter.parseNonNegativeRupeesToPaise(extraMonthlyText)
+    val parsedLump = if (lumpSumText.isBlank()) 0L else MoneyFormatter.parseNonNegativeRupeesToPaise(lumpSumText)
+    val simResult = remember(loan, parsedExtra, parsedLump) {
+        LoanEmiCalculator.simulateEarlyRepayment(
+            loan = loan,
+            extraMonthlyPaise = parsedExtra ?: 0L,
+            lumpSumPrepaymentPaise = parsedLump ?: 0L
+        )
+    }
+
+    PlanningModalSheet(
+        title = "${loan.name} — Schedule & Prepay",
+        onDismiss = onDismiss,
+        scrollableContent = false
+    ) {
+        Text("Early Repayment Calculator", style = MaterialTheme.typography.titleSmall)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedTextField(
+                value = extraMonthlyText,
+                onValueChange = { extraMonthlyText = it },
+                label = { Text("Extra/mo ₹") },
+                isError = parsedExtra == null,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                modifier = Modifier.weight(1f),
+                singleLine = true
+            )
+            OutlinedTextField(
+                value = lumpSumText,
+                onValueChange = { lumpSumText = it },
+                label = { Text("Lump Sum ₹") },
+                isError = parsedLump == null,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                modifier = Modifier.weight(1f),
+                singleLine = true
+            )
+        }
+        if (parsedExtra == null || parsedLump == null) {
+            SheetErrorText("Enter valid non-negative prepayment amounts.")
+        } else {
+            Text(
+                text = if (masked) "Saves ${simResult.monthsSaved} months"
+                else "Saves ${simResult.monthsSaved} months & ${MoneyFormatter.formatPaise(simResult.interestSavedPaise)} interest • Done ${DateUtils.formatShortMonth(DateUtils.monthKeyFromMillis(simResult.newCompletionDateMillis))}",
+                style = MaterialTheme.typography.bodySmall,
+                fontWeight = FontWeight.Medium,
+                color = MaterialTheme.colorScheme.primary
+            )
+        }
+        HorizontalDivider()
+        Text("Amortization Schedule (${schedule.size} EMIs)", style = MaterialTheme.typography.titleSmall)
+        LazyColumn(modifier = Modifier.heightIn(max = 280.dp)) {
+            items(schedule) { row ->
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 6.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        "#${row.installmentNumber} ${if (row.isPaid) "✓" else ""}",
+                        style = MaterialTheme.typography.labelMedium
+                    )
+                    Text(
+                        if (masked) "P: •• | I: ••"
+                        else "P: ${MoneyFormatter.formatCompactPaise(row.principalComponentPaise)} | I: ${MoneyFormatter.formatCompactPaise(row.interestComponentPaise)}",
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                }
+            }
+        }
+        Spacer(Modifier.height(4.dp))
+        Button(
+            onClick = onDismiss,
+            shape = CircleShape,
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 50.dp)
+        ) { Text("Done") }
+    }
+}
+
+@Composable
+fun CreateSalarySheet(
+    previousCtcPaise: Long?,
+    onSave: (SalaryRecordEntity) -> Unit,
+    onDismiss: () -> Unit
+) {
+    var employer by remember { mutableStateOf("") }
+    var designation by remember { mutableStateOf("") }
+    var grossText by remember { mutableStateOf("") }
+    var inHandText by remember { mutableStateOf("") }
+    var variableAnnualText by remember { mutableStateOf("0") }
+    var deductionsText by remember { mutableStateOf("0") }
+    var pfText by remember { mutableStateOf("0") }
+    var errorMsg by remember { mutableStateOf<String?>(null) }
+
+    PlanningModalSheet(title = "Add Salary Record", onDismiss = onDismiss) {
+        OutlinedTextField(
+            value = employer,
+            onValueChange = { employer = it; errorMsg = null },
+            label = { Text("Employer") },
+            isError = errorMsg != null && employer.isBlank(),
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth()
+        )
+        OutlinedTextField(
+            value = designation,
+            onValueChange = { designation = it },
+            label = { Text("Designation") },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth()
+        )
+        OutlinedTextField(
+            value = grossText,
+            onValueChange = { grossText = it; errorMsg = null },
+            label = { Text("Monthly Gross (INR)") },
+            prefix = { Text("₹ ") },
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth()
+        )
+        OutlinedTextField(
+            value = inHandText,
+            onValueChange = { inHandText = it; errorMsg = null },
+            label = { Text("Actual Monthly In-Hand (INR)") },
+            prefix = { Text("₹ ") },
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth()
+        )
+        OutlinedTextField(
+            value = variableAnnualText,
+            onValueChange = { variableAnnualText = it; errorMsg = null },
+            label = { Text("Annual Variable Pay (INR)") },
+            prefix = { Text("₹ ") },
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth()
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedTextField(
+                value = deductionsText,
+                onValueChange = { deductionsText = it; errorMsg = null },
+                label = { Text("Tax/Ded ₹") },
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                modifier = Modifier.weight(1f),
+                singleLine = true
+            )
+            OutlinedTextField(
+                value = pfText,
+                onValueChange = { pfText = it; errorMsg = null },
+                label = { Text("PF ₹") },
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                modifier = Modifier.weight(1f),
+                singleLine = true
+            )
+        }
+        SheetErrorText(errorMsg)
+        Button(
+            onClick = {
+                if (employer.isBlank()) {
+                    errorMsg = "Enter your employer name."
+                    return@Button
+                }
+                val gross = MoneyFormatter.parsePositiveRupeesToPaise(grossText)
+                if (gross == null) {
+                    errorMsg = "Enter a valid positive monthly gross salary."
+                    return@Button
+                }
+                val inHand = if (inHandText.isBlank()) gross else MoneyFormatter.parsePositiveRupeesToPaise(inHandText)
+                if (inHand == null) {
+                    errorMsg = "Enter a valid positive monthly in-hand amount."
+                    return@Button
+                }
+                val variable = MoneyFormatter.parseNonNegativeRupeesToPaise(variableAnnualText.ifBlank { "0" })
+                val ded = MoneyFormatter.parseNonNegativeRupeesToPaise(deductionsText.ifBlank { "0" })
+                val pf = MoneyFormatter.parseNonNegativeRupeesToPaise(pfText.ifBlank { "0" })
+                if (variable == null || ded == null || pf == null) {
+                    errorMsg = "Variable pay, tax, and PF must be valid non-negative amounts."
+                    return@Button
+                }
+                val fixedAnnual = gross * 12L
+                val ctc = fixedAnnual + variable
+                val incBps = if (previousCtcPaise != null && previousCtcPaise > 0L) {
+                    (((ctc - previousCtcPaise) * 10000L) / previousCtcPaise).toInt()
+                } else 0
+                onSave(
+                    SalaryRecordEntity(
+                        employerName = employer.trim(),
+                        designation = designation.trim().ifBlank { "Employee" },
+                        effectiveDateMillis = System.currentTimeMillis(),
+                        monthlyGrossPaise = gross,
+                        fixedCompensationPaise = fixedAnnual,
+                        variableCompensationPaise = variable,
+                        annualCtcPaise = ctc,
+                        actualInHandPaise = inHand,
+                        deductionsPaise = ded,
+                        pfContributionPaise = pf,
+                        incrementPercentBps = incBps
+                    )
+                )
+            },
+            shape = CircleShape,
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 50.dp)
+        ) { Text("Save Salary Record") }
+    }
+}
+
+@Composable
+fun CreateGoalSheet(
+    onSave: (SavingsGoalEntity) -> Unit,
+    onDismiss: () -> Unit
+) {
+    var name by remember { mutableStateOf("") }
+    var targetText by remember { mutableStateOf("") }
+    var monthsText by remember { mutableStateOf("12") }
+    var category by remember { mutableStateOf(GoalCategory.GENERAL) }
+    var errorMsg by remember { mutableStateOf<String?>(null) }
+
+    PlanningModalSheet(title = "Create Savings Goal", onDismiss = onDismiss) {
+        OutlinedTextField(
+            value = name,
+            onValueChange = { name = it; errorMsg = null },
+            label = { Text("Goal Name") },
+            isError = errorMsg != null && name.isBlank(),
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth()
+        )
+        OutlinedTextField(
+            value = targetText,
+            onValueChange = { targetText = it; errorMsg = null },
+            label = { Text("Target Amount (INR)") },
+            prefix = { Text("₹ ") },
+            isError = errorMsg != null && MoneyFormatter.parsePositiveRupeesToPaise(targetText) == null,
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth()
+        )
+        OutlinedTextField(
+            value = monthsText,
+            onValueChange = { monthsText = it.filter(Char::isDigit); errorMsg = null },
+            label = { Text("Target Months from Now") },
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth()
+        )
+        Row(
+            modifier = Modifier.horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            GoalCategory.entries.forEach { c ->
+                FilterChip(selected = category == c, onClick = { category = c }, label = { Text(c.label) })
+            }
+        }
+        SheetErrorText(errorMsg)
+        Button(
+            onClick = {
+                if (name.isBlank()) {
+                    errorMsg = "Enter a goal name."
+                    return@Button
+                }
+                val target = MoneyFormatter.parsePositiveRupeesToPaise(targetText)
+                if (target == null) {
+                    errorMsg = "Enter a valid positive target amount."
+                    return@Button
+                }
+                val months = monthsText.toIntOrNull()
+                if (months == null || months < 1) {
+                    errorMsg = "Target horizon must be at least 1 month."
+                    return@Button
+                }
+                onSave(
+                    SavingsGoalEntity(
+                        name = name.trim(),
+                        category = category.name,
+                        targetAmountPaise = target,
+                        deadlineMillis = DateUtils.addMonths(System.currentTimeMillis(), months)
+                    )
+                )
+            },
+            shape = CircleShape,
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 50.dp)
+        ) { Text("Create Goal") }
+    }
+}
+
+@Composable
+fun GoalContributionSheet(
+    goal: SavingsGoalEntity,
+    accounts: List<AccountEntity>,
+    onContribute: (Long, String?, String) -> Unit,
+    onDismiss: () -> Unit
+) {
+    var amtText by remember { mutableStateOf("") }
+    var notes by remember { mutableStateOf("") }
+    var selectedAccountId by remember { mutableStateOf(accounts.firstOrNull()?.id) }
+    var errorMsg by remember { mutableStateOf<String?>(null) }
+
+    PlanningModalSheet(title = "Contribute: ${goal.name}", onDismiss = onDismiss) {
+        OutlinedTextField(
+            value = amtText,
+            onValueChange = { amtText = it; errorMsg = null },
+            label = { Text("Amount (INR)") },
+            prefix = { Text("₹ ") },
+            isError = errorMsg != null,
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth()
+        )
+        if (accounts.isNotEmpty()) {
+            Text("Source Account (Optional)", style = MaterialTheme.typography.labelLarge)
+            Row(
+                modifier = Modifier.horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                accounts.forEach { acct ->
+                    FilterChip(
+                        selected = selectedAccountId == acct.id,
+                        onClick = { selectedAccountId = acct.id },
+                        label = { Text(acct.name) }
+                    )
+                }
+            }
+        }
+        OutlinedTextField(
+            value = notes,
+            onValueChange = { notes = it },
+            label = { Text("Notes (Optional)") },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth()
+        )
+        SheetErrorText(errorMsg)
+        Button(
+            onClick = {
+                val paise = MoneyFormatter.parsePositiveRupeesToPaise(amtText)
+                if (paise == null) {
+                    errorMsg = "Enter a valid positive contribution amount."
+                    return@Button
+                }
+                onContribute(paise, selectedAccountId, notes.trim())
+            },
+            shape = CircleShape,
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 50.dp)
+        ) { Text("Add Contribution") }
+    }
+}
+
+@Composable
+fun CreateRecurringSheet(
+    accounts: List<AccountEntity>,
+    onSave: (RecurringPaymentEntity) -> Unit,
+    onDismiss: () -> Unit
+) {
+    var title by remember { mutableStateOf("") }
+    var amountText by remember { mutableStateOf("") }
+    var dueDayText by remember { mutableStateOf("10") }
+    var freq by remember { mutableStateOf(RecurrenceFrequency.MONTHLY) }
+    var acctId by remember { mutableStateOf(accounts.firstOrNull()?.id) }
+    var errorMsg by remember { mutableStateOf<String?>(null) }
+
+    PlanningModalSheet(title = "Add Recurring Payment", onDismiss = onDismiss) {
+        OutlinedTextField(
+            value = title,
+            onValueChange = { title = it; errorMsg = null },
+            label = { Text("Title (e.g. Rent, Broadband)") },
+            isError = errorMsg != null && title.isBlank(),
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth()
+        )
+        OutlinedTextField(
+            value = amountText,
+            onValueChange = { amountText = it; errorMsg = null },
+            label = { Text("Expected Amount (INR)") },
+            prefix = { Text("₹ ") },
+            isError = errorMsg != null && MoneyFormatter.parsePositiveRupeesToPaise(amountText) == null,
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth()
+        )
+        OutlinedTextField(
+            value = dueDayText,
+            onValueChange = { if (it.length <= 2) dueDayText = it.filter(Char::isDigit); errorMsg = null },
+            label = { Text("Due Day of Month (1-28)") },
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth()
+        )
+        Text("Frequency", style = MaterialTheme.typography.labelLarge)
+        Row(
+            modifier = Modifier.horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            RecurrenceFrequency.entries.forEach { f ->
+                FilterChip(selected = freq == f, onClick = { freq = f }, label = { Text(f.label) })
+            }
+        }
+        if (accounts.isNotEmpty()) {
+            Text("Pay From Account", style = MaterialTheme.typography.labelLarge)
+            Row(
+                modifier = Modifier.horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                accounts.forEach { acct ->
+                    FilterChip(
+                        selected = acctId == acct.id,
+                        onClick = { acctId = acct.id },
+                        label = { Text(acct.name) }
+                    )
+                }
+            }
+        }
+        SheetErrorText(errorMsg)
+        Button(
+            onClick = {
+                if (title.isBlank()) {
+                    errorMsg = "Enter a title for this recurring bill."
+                    return@Button
+                }
+                val amt = MoneyFormatter.parsePositiveRupeesToPaise(amountText)
+                if (amt == null) {
+                    errorMsg = "Enter a valid positive amount in INR."
+                    return@Button
+                }
+                val day = dueDayText.toIntOrNull()
+                if (day == null || day !in 1..28) {
+                    errorMsg = "Due day must be between 1 and 28."
+                    return@Button
+                }
+                onSave(
+                    RecurringPaymentEntity(
+                        title = title.trim(),
+                        amountPaise = amt,
+                        frequency = freq.name,
+                        nextDueDateMillis = DateUtils.nextOccurrenceForDayOfMonth(day),
+                        accountId = acctId,
+                        isConfirmed = true
+                    )
+                )
+            },
+            shape = CircleShape,
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 50.dp)
+        ) { Text("Save Recurring Bill") }
+    }
+}

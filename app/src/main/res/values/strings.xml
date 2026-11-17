@@ -1,0 +1,6 @@
+<resources>
+    <string name="app_name">OpenFinance</string>
+    <string name="notification_listener_label">OpenFinance Transaction Detector</string>
+    <string name="notification_channel_alerts">Financial Alerts &amp; Reminders</string>
+    <string name="notification_channel_alerts_desc">EMI due dates, credit card reminders, budget thresholds, and recurring bill alerts.</string>
+</resources>

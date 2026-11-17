@@ -1,0 +1,114 @@
+package com.example.data.local.entity
+
+import androidx.room.Entity
+import androidx.room.PrimaryKey
+import java.util.UUID
+import kotlinx.serialization.Serializable
+
+@Serializable
+@Entity(tableName = "accounts")
+data class AccountEntity(
+    @PrimaryKey val id: String = UUID.randomUUID().toString(),
+    val name: String,
+    val type: String = AccountType.SAVINGS.name,
+    val institution: String = "",
+    val lastFourDigits: String = "",
+    val openingBalancePaise: Long = 0L,
+    val reconciliationOffsetPaise: Long = 0L,
+    val balanceProvenance: String = BalanceProvenance.CALCULATED.name,
+    val isArchived: Boolean = false,
+    val isDemoData: Boolean = false,
+    val createdAt: Long = System.currentTimeMillis(),
+    val updatedAt: Long = System.currentTimeMillis(),
+    val revision: Int = 1,
+    val isDeleted: Boolean = false
+)
+
+@Serializable
+@Entity(tableName = "categories")
+data class CategoryEntity(
+    @PrimaryKey val id: String = UUID.randomUUID().toString(),
+    val name: String,
+    val type: String = CategoryType.EXPENSE.name,
+    val iconName: String = "category",
+    val colorHex: Long = 0xFF0D7377,
+    val isDefault: Boolean = false,
+    val parentId: String? = null,
+    val accountingRole: String = CategoryAccountingRole.EXPENSE.name,
+    val sortOrder: Int = 0,
+    val isArchived: Boolean = false,
+    val updatedAt: Long = System.currentTimeMillis(),
+    val isDeleted: Boolean = false
+)
+
+@Serializable
+@Entity(tableName = "transactions")
+data class TransactionEntity(
+    @PrimaryKey val id: String = UUID.randomUUID().toString(),
+    val amountPaise: Long,
+    val type: String = TransactionType.EXPENSE.name,
+    val timestampMillis: Long = System.currentTimeMillis(),
+    val accountId: String? = null,
+    val destinationAccountId: String? = null,
+    val creditCardId: String? = null,
+    val categoryId: String? = null,
+    val merchant: String = "",
+    val description: String = "",
+    val paymentMethod: String = PaymentMethod.UPI.name,
+    val source: String = TransactionSource.MANUAL.name,
+    val status: String = TransactionStatus.CONFIRMED.name,
+    val linkedTransactionId: String? = null,
+    val receiptUri: String? = null,
+    val isReviewed: Boolean = true,
+    val notes: String = "",
+    val isCreditCardBillPayment: Boolean = false,
+    val isDemoData: Boolean = false,
+    val createdAt: Long = System.currentTimeMillis(),
+    val updatedAt: Long = System.currentTimeMillis(),
+    val revision: Int = 1,
+    val isDeleted: Boolean = false
+)
+
+@Serializable
+@Entity(tableName = "credit_cards")
+data class CreditCardEntity(
+    @PrimaryKey val id: String = UUID.randomUUID().toString(),
+    val bankName: String,
+    val nickname: String,
+    val lastFourDigits: String,
+    val creditLimitPaise: Long,
+    val billingDayOfMonth: Int = 15,
+    val dueDayOfMonth: Int = 5,
+    val statementBalancePaise: Long = 0L,
+    val minimumDuePaise: Long = 0L,
+    val manualOutstandingAdjustmentPaise: Long = 0L,
+    val isDemoData: Boolean = false,
+    val createdAt: Long = System.currentTimeMillis(),
+    val updatedAt: Long = System.currentTimeMillis(),
+    val revision: Int = 1,
+    val isDeleted: Boolean = false
+)
+
+@Serializable
+@Entity(tableName = "loans")
+data class LoanEntity(
+    @PrimaryKey val id: String = UUID.randomUUID().toString(),
+    val name: String,
+    val lender: String,
+    val loanType: String = LoanType.PERSONAL.name,
+    val originalPrincipalPaise: Long,
+    val verifiedOutstandingPaise: Long? = null,
+    val interestRateBps: Int,
+    val rateType: String = InterestRateType.FIXED.name,
+    val emiAmountPaise: Long,
+    val startDateMillis: Long,
+    val tenureMonths: Int,
+    val paidInstallments: Int = 0,
+    val paymentDayOfMonth: Int = 5,
+    val linkedAccountId: String? = null,
+    val isDemoData: Boolean = false,
+    val createdAt: Long = System.currentTimeMillis(),
+    val updatedAt: Long = System.currentTimeMillis(),
+    val revision: Int = 1,
+    val isDeleted: Boolean = false
+)

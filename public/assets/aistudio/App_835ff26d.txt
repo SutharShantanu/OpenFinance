@@ -1,0 +1,922 @@
+# Personal Finance Manager — Android
+
+**Document type:** Product Requirements Document + Software Architecture Specification  
+**Platform:** Android  
+**Language:** Kotlin  
+**UI framework:** Jetpack Compose  
+**Design system:** Material 3  
+**Product scope:** Single-user personal finance management  
+**Distribution:** GitHub (source code and signed APK releases)  
+**Storage:** Local-first hybrid storage  
+**AI:** Optional Bring Your Own API Key (BYOK)  
+**Status:** Initial specification — Version 1.0
+
+---
+
+# 1. Product Overview
+
+## 1.1 Vision
+
+Build a privacy-focused, offline-first Android application that provides a complete picture of an individual's financial life.
+
+The application should combine expense tracking, income management, automated transaction detection, credit card management, EMI tracking, salary history, savings goals, financial analytics and future financial planning.
+
+The application should not require a bank account connection, cloud subscription or AI subscription to deliver its core functionality.
+
+## 1.2 Product objectives
+
+1. Track income and expenses from multiple sources.
+2. Automatically detect financial transactions through SMS and supported application notifications.
+3. Manage multiple bank accounts, wallets and credit cards.
+4. Track loans, EMIs, billing cycles and recurring obligations.
+5. Monitor salary growth and monthly cash flow.
+6. Calculate savings, liabilities and net worth.
+7. Provide actionable financial analytics.
+8. Protect financial information through local storage and optional encrypted synchronization.
+9. Provide an adaptable Material 3 interface with Dynamic Color support.
+10. Offer optional AI-powered financial insights using a user-provided API key.
+
+## 1.3 Target user
+
+A single individual who wants to manage:
+
+- Monthly income and expenses.
+- Bank balances and cash.
+- UPI and card transactions.
+- Credit card bills.
+- Loans and EMIs.
+- Salary and appraisal history.
+- Savings and investments.
+- Monthly financial commitments.
+
+The application is designed for an India-first financial environment.
+
+## 1.4 Product principles
+
+| Principle | Requirement |
+|---|---|
+| Offline-first | Core functionality works without internet |
+| Privacy-first | Financial information stays local by default |
+| User-controlled | No automatic financial actions |
+| Automation-friendly | Support optional SMS and notification detection |
+| Transparent | Show calculation methods |
+| Extensible | Modular Kotlin architecture |
+| No mandatory subscription | Core functionality remains free |
+| No mandatory AI | AI can be disabled completely |
+
+---
+
+# 2. Scope and Release Strategy
+
+## 2.1 Version 1 — Core finance management
+
+The first release must provide a complete manual finance management experience.
+
+Included:
+- Dashboard.
+- Accounts and wallets.
+- Income and expenses.
+- Categories.
+- Transaction history.
+- Budgets.
+- Credit cards.
+- Loans and EMIs.
+- Salary records.
+- Savings goals.
+- Basic financial analytics.
+- Notifications and reminders.
+- Material 3 themes.
+- Local database.
+- Export and import.
+
+## 2.2 Version 2 — Automation
+
+Included:
+- SMS transaction detection.
+- Notification transaction detection.
+- Transaction parsing.
+- Duplicate detection.
+- Transaction review queue.
+- Merchant recognition.
+- Automatic category suggestions.
+- CSV imports.
+- Recurring transaction detection.
+- Advanced analytics.
+
+## 2.3 Version 3 — Financial intelligence
+
+Included:
+- Net worth tracking.
+- Cash-flow forecasting.
+- Financial health indicators.
+- Advanced reports.
+- Optional AI assistant.
+- Encrypted backup.
+- Optional synchronization.
+- Receipt OCR.
+- Advanced financial planning.
+
+## 2.4 Explicitly excluded
+
+- UPI payment execution.
+- Bank transfers.
+- Automatic loan repayments.
+- Stock trading.
+- Payment gateway functionality.
+- Social networking.
+- Multi-user financial management.
+- Mandatory cloud accounts.
+- Mandatory AI services.
+
+---
+
+# 3. Functional Requirements
+
+## 3.1 Dashboard
+
+**Priority: P0**
+
+The dashboard is the primary screen.
+
+It must provide:
+
+- Total available balance.
+- Monthly income.
+- Monthly expenses.
+- Monthly savings.
+- Total outstanding credit card debt.
+- Upcoming EMI obligations.
+- Budget progress.
+- Recent transactions.
+- Savings goal progress.
+- Financial alerts.
+
+### Dashboard interactions
+
+Users should be able to:
+
+- Change the selected month.
+- Hide sensitive financial values.
+- Navigate to account details.
+- Add an expense or income.
+- View all transactions.
+- Open detailed analytics.
+- View upcoming payments.
+
+### Balance definitions
+
+Do not confuse these metrics:
+
+- Account balance: Recorded balance of an account.
+- Available balance: Calculated usable balance, where known.
+- Net worth: Total assets minus total liabilities.
+- Monthly cash flow: Income minus expenses.
+- Savings: Income minus applicable spending and commitments.
+
+All balances must indicate whether they are manually entered, calculated or externally synchronized.
+
+## 3.2 Transaction Management
+
+**Priority: P0**
+
+Supported transaction types:
+
+- Income.
+- Expense.
+- Transfer.
+- Refund.
+- Reversal.
+- Adjustment.
+
+Transaction fields:
+
+| Field | Required |
+|---|---|
+| Transaction ID | Yes |
+| Amount | Yes |
+| Transaction type | Yes |
+| Date and time | Yes |
+| Account | Recommended |
+| Category | Recommended |
+| Merchant | Optional |
+| Description | Optional |
+| Payment method | Yes |
+| Source | Yes |
+| Status | Yes |
+| Notes | Optional |
+| Linked transaction | Optional |
+
+### Transaction features
+
+- Create transactions manually.
+- Edit and delete transactions.
+- Search transactions.
+- Filter by date, amount, account and category.
+- Sort by date and amount.
+- Add notes.
+- Attach receipt references.
+- Mark transactions as reviewed.
+- Identify duplicate transactions.
+- Support refunds and reversals.
+- Support recurring transactions.
+
+### Important accounting rules
+
+1. Internal transfers must not count as income or expenses.
+2. Credit card purchases must count as expenses.
+3. Credit card bill payments must reduce liabilities rather than create duplicate expenses.
+4. Refunds must be linked to original transactions whenever possible.
+5. Reversed transactions must not contribute to actual spending.
+6. Pending transactions must be displayed separately from confirmed transactions.
+
+All currency calculations must use integer minor units, such as paise for INR. Never use floating-point arithmetic for financial balances.
+
+## 3.3 Account Management
+
+**Priority: P0**
+
+Supported account types:
+
+- Savings account.
+- Current account.
+- Cash wallet.
+- Digital wallet.
+- Other asset accounts.
+
+Features:
+
+- Create and edit accounts.
+- Set opening balances.
+- Track current balances.
+- Account-wise history.
+- Manual balance adjustments.
+- Account archiving.
+- Transfer between accounts.
+- Balance reconciliation.
+
+Account balances must be calculated from the opening balance and subsequent transactions, unless the user explicitly records a reconciliation adjustment.
+
+## 3.4 Credit Card Management
+
+**Priority: P0**
+
+Card information:
+
+- Bank name.
+- Card nickname.
+- Last four digits.
+- Credit limit.
+- Billing date.
+- Payment due date.
+- Statement balance.
+- Minimum amount due.
+- Current outstanding.
+- Unbilled transactions.
+
+Features:
+
+- Multiple credit cards.
+- Statement tracking.
+- Payment history.
+- Outstanding calculation.
+- Credit utilization.
+- Due date reminders.
+- Statement history.
+- Card-wise spending analysis.
+- Manual payment recording.
+
+Credit utilization:
+
+Credit utilization = Outstanding balance / Total credit limit × 100.
+
+Maintain separate records for statement balance, current outstanding and unbilled transactions.
+
+Never store complete card numbers, CVVs, PINs or banking credentials.
+
+## 3.5 Loans and EMI Management
+
+**Priority: P0**
+
+Supported loan types:
+
+- Education loans.
+- Personal loans.
+- Vehicle loans.
+- Home loans.
+- Consumer EMIs.
+- Credit card EMIs.
+- Other liabilities.
+
+Loan information:
+
+- Loan name.
+- Lender.
+- Original principal.
+- Outstanding principal.
+- Interest rate.
+- EMI amount.
+- Start date.
+- Tenure.
+- Remaining installments.
+- Payment frequency.
+- Next payment date.
+
+Features:
+
+- EMI schedule.
+- Payment history.
+- Principal and interest breakdown.
+- Outstanding balance.
+- Early repayment calculator.
+- Loan completion date.
+- EMI reminders.
+- Total interest calculation.
+
+Support fixed-rate and configurable variable-rate assumptions.
+
+Clearly distinguish estimated loan balances from balances verified by a lender.
+
+## 3.6 Salary and Career Tracking
+
+**Priority: P1**
+
+Features:
+
+- Employment records.
+- Employer name.
+- Designation.
+- Monthly gross salary.
+- Fixed compensation.
+- Variable compensation.
+- Annual CTC.
+- Actual in-hand salary.
+- Employee deductions.
+- PF contributions.
+- Appraisal history.
+- Increment percentage.
+- Salary change history.
+
+Calculators:
+
+- Annual salary growth.
+- Percentage increment.
+- Monthly gross estimation.
+- Estimated in-hand salary.
+- Fixed versus variable compensation.
+- Salary allocation.
+- Future income projections.
+
+Salary projections must be estimates, not representations of actual future compensation.
+
+## 3.7 Budget Management
+
+**Priority: P0**
+
+Features:
+
+- Monthly budgets.
+- Weekly budgets.
+- Category budgets.
+- Custom budget periods.
+- Spending limits.
+- Remaining budget.
+- Budget rollover.
+- Budget alerts.
+
+Default alert thresholds:
+
+- 50%.
+- 75%.
+- 90%.
+- 100%.
+
+Users can customize or disable each threshold.
+
+## 3.8 Savings Goals
+
+**Priority: P1**
+
+Features:
+
+- Create savings goals.
+- Set target amounts.
+- Define deadlines.
+- Record contributions.
+- Track progress.
+- Calculate monthly contributions required.
+- Mark goals completed.
+- View historical goal performance.
+
+Examples:
+
+- Emergency fund.
+- Vehicle purchase.
+- Travel.
+- Education.
+- Electronics.
+- General savings.
+
+## 3.9 Recurring Payments
+
+**Priority: P1**
+
+Track:
+
+- Rent.
+- Internet.
+- Mobile recharge.
+- Subscriptions.
+- Insurance.
+- Utility bills.
+- Loan installments.
+
+Features:
+
+- Recurrence frequency.
+- Next due date.
+- Expected amount.
+- Payment history.
+- Reminder configuration.
+- Recurring expense suggestions.
+
+Detected recurring payments must require user confirmation before becoming permanent recurring records.
+
+## 3.10 Financial Analytics
+
+**Priority: P0/P1**
+
+Required reports:
+
+1. Monthly income and expenses.
+2. Daily spending.
+3. Category breakdown.
+4. Account-wise transactions.
+5. Payment method breakdown.
+6. Monthly comparison.
+7. Savings rate.
+8. Debt overview.
+9. Credit utilization.
+10. Net worth history.
+
+Financial health indicators:
+
+- Savings rate.
+- Debt-to-income ratio.
+- Emergency fund coverage.
+- Credit utilization.
+- Budget adherence.
+- Payment discipline.
+
+Any combined score must be explainable and configurable.
+
+## 3.11 Financial Calendar
+
+**Priority: P1**
+
+Calendar events:
+
+- Salary dates.
+- EMI payments.
+- Credit card bills.
+- Rent.
+- Subscriptions.
+- Insurance.
+- Savings milestones.
+
+Provide monthly calendar and upcoming-payment list views.
+
+## 3.12 Notifications and Reminders
+
+**Priority: P1**
+
+App-generated notifications:
+
+- Budget alerts.
+- EMI reminders.
+- Credit card reminders.
+- Recurring payment reminders.
+- Savings milestones.
+- Salary reminders.
+- Optional spending alerts.
+
+Incoming transaction notifications must be handled separately from app-generated reminders.
+
+Provide notification preferences by category.
+
+## 3.13 Automatic Transaction Detection
+
+**Priority: P1**
+
+Sources:
+
+- SMS.
+- Notification listener.
+- CSV import.
+- Bank statement import.
+- Manual entry.
+
+Detection workflow:
+
+1. Receive an event.
+2. Identify its source.
+3. Check whether the source is enabled.
+4. Extract relevant transaction information.
+5. Normalize merchant and amount.
+6. Determine transaction direction.
+7. Detect duplicates.
+8. Calculate parsing confidence.
+9. Suggest category.
+10. Store a detection record.
+11. Ask for user confirmation when required.
+12. Create or update the transaction.
+
+### Detection confidence
+
+Suggested initial thresholds:
+
+- High confidence: 90–100%.
+- Medium confidence: 70–89%.
+- Low confidence: Below 70%.
+
+High-confidence detections can be automatically added if the user explicitly enables that behavior. Other detections should enter a review queue.
+
+These are initial product thresholds, not validated model accuracy claims.
+
+### SMS detection
+
+Implement a dedicated SMS integration module.
+
+Requirements:
+
+- Explicit permission explanation.
+- Local parsing.
+- Sender and message-pattern recognition.
+- Bank-specific parser rules.
+- Transaction amount extraction.
+- Debit and credit identification.
+- Balance extraction when available.
+- Duplicate detection.
+- Parser test fixtures.
+
+Do not retain unrelated messages or OTPs.
+
+SMS access must be investigated against Android permission behavior and any applicable distribution policies before release.
+
+### Notification detection
+
+Implement NotificationListenerService.
+
+Requirements:
+
+- Explicit notification access setup.
+- Configurable supported applications.
+- Package-level source filtering.
+- Notification content extraction.
+- Local parsing.
+- Duplicate detection.
+- Source-specific parser rules.
+- Graceful handling of hidden or incomplete notifications.
+
+Do not process every notification on the device.
+
+Do not store unrelated notification history.
+
+### Duplicate detection
+
+Use:
+
+- Amount.
+- Direction.
+- Timestamp tolerance.
+- Merchant.
+- Account.
+- Source identifiers.
+
+Support multiple sources reporting the same transaction.
+
+Never assume two transactions are duplicates based on amount alone.
+
+---
+
+# 4. AI Assistant Requirements
+
+**Priority: P3 — Optional**
+
+AI must never be required for core financial functionality.
+
+## 4.1 BYOK model
+
+Users provide their own API credentials.
+
+Supported providers should be implemented through a provider abstraction rather than hard-coded into business logic.
+
+Potential providers:
+
+- OpenAI-compatible APIs.
+- Google Gemini.
+- Other compatible model providers.
+
+Provider availability and API compatibility must be verified during implementation.
+
+## 4.2 AI capabilities
+
+- Monthly spending summaries.
+- Natural-language transaction searches.
+- Spending pattern explanations.
+- Budget suggestions.
+- Savings goal suggestions.
+- Purchase affordability scenarios.
+- Financial report summaries.
+
+Example questions:
+
+- How much did I spend on food this month?
+- Which category increased the most?
+- How much will remain after my upcoming EMIs?
+- Can I afford a ₹10,000 purchase next month?
+- How much should I save monthly for my goal?
+
+## 4.3 Privacy requirements
+
+- AI disabled by default.
+- Explicit consent before sending financial data.
+- Allow users to select which data can be shared.
+- Never transmit raw SMS or notification content.
+- Never expose API keys in logs.
+- Store credentials using Android Keystore-backed encryption.
+- Provide a clear disconnect option.
+- No automatic financial transactions.
+- AI responses must be presented as estimates or suggestions.
+
+---
+
+# 5. Storage and Synchronization Architecture
+
+## 5.1 Local-first storage
+
+Room is the primary database.
+
+All financial operations must work locally.
+
+Local components:
+
+- Room database.
+- DataStore preferences.
+- Android Keystore.
+- Encrypted backup files.
+- Transaction processing queue.
+
+## 5.2 Hybrid synchronization
+
+Remote storage is optional.
+
+Recommended synchronization design:
+
+1. Local transaction is committed.
+2. A sync operation is recorded in an outbox.
+3. When synchronization is enabled, the outbox is processed.
+4. The remote copy is updated.
+5. The local sync state is updated.
+6. Conflicts are resolved and recorded.
+
+### Conflict strategy
+
+- Each entity has a stable UUID.
+- Track created and updated timestamps.
+- Track local revision/version.
+- Use soft deletion and tombstones for synchronized records.
+- Prefer explicit conflict resolution for financial records.
+- Never silently discard a financial edit.
+
+## 5.3 Backup
+
+Provide:
+
+- Manual encrypted backup.
+- Restore from backup.
+- JSON export.
+- CSV export.
+- Optional cloud backup.
+
+Backup encryption should use authenticated encryption with a user-controlled recovery secret or another secure key-management design.
+
+Losing the backup encryption key must be treated as potential permanent data loss.
+
+## 5.4 Storage boundaries
+
+Never synchronize automatically:
+
+- Raw SMS.
+- Raw notification payloads.
+- API credentials.
+- Authentication secrets.
+- Unrelated personal information.
+
+Synchronize only the normalized financial records required for the chosen feature.
+
+---
+
+# 6. Screen Map and Navigation Specification
+
+## 6.1 Primary navigation
+
+Use five bottom navigation destinations.
+
+### 1. Home
+
+- Financial overview.
+- Account balance.
+- Income and expenses.
+- Monthly savings.
+- Budget summary.
+- Upcoming payments.
+- Recent transactions.
+- Quick actions.
+
+### 2. Activity
+
+- Transaction list.
+- Search.
+- Filters.
+- Categories.
+- Transaction details.
+- Pending detection review.
+- Manual transaction entry.
+
+### 3. Insights
+
+- Income analytics.
+- Spending analytics.
+- Savings analysis.
+- Debt analysis.
+- Net worth.
+- Financial health.
+- Exportable reports.
+
+### 4. Planning
+
+- Budgets.
+- Credit cards.
+- Loans and EMIs.
+- Salary.
+- Savings goals.
+- Recurring payments.
+- Financial calendar.
+
+### 5. Settings
+
+- Accounts.
+- Transaction detection.
+- Notifications.
+- AI configuration.
+- Backup and synchronization.
+- Theme.
+- Privacy.
+- Security.
+- Data management.
+- About.
+
+## 6.2 Detailed screen hierarchy
+
+Home
+- Dashboard
+- Account overview
+- Upcoming payments
+- Financial alerts
+
+Activity
+- Transactions
+- Transaction details
+- Add expense
+- Add income
+- Transfer
+- Review detected transactions
+- Category management
+- Search and filters
+
+Insights
+- Overview
+- Income
+- Expenses
+- Category analytics
+- Savings
+- Debt
+- Net worth
+- Financial health
+- Reports
+
+Planning
+- Budget overview
+- Budget details
+- Credit cards
+- Card details
+- Statements
+- Loans
+- Loan details
+- EMI schedule
+- Salary history
+- Salary calculator
+- Savings goals
+- Recurring payments
+- Calendar
+
+Settings
+- Appearance
+- Accounts
+- Detection sources
+- Parser management
+- Notifications
+- AI providers
+- Backup
+- Synchronization
+- App lock
+- Privacy
+- Export and import
+- About
+
+## 6.3 UI design requirements
+
+- Material 3.
+- Jetpack Compose.
+- Dynamic Color.
+- Light and dark modes.
+- System theme selection.
+- Custom accent colors.
+- Wallpaper-derived colors.
+- Accessible touch targets.
+- Adaptive layouts.
+- Empty states.
+- Loading states.
+- Error states.
+- Confirmation dialogs for destructive actions.
+- Financial amount visibility controls.
+
+Avoid excessive gradients, unnecessary animations and overly crowded dashboards.
+
+Use animations for meaningful state transitions.
+
+---
+
+# 7. Technical Architecture
+
+## 7.1 Technology stack
+
+| Layer | Technology |
+|---|---|
+| Language | Kotlin |
+| UI | Jetpack Compose |
+| Design | Material 3 |
+| Architecture | Clean Architecture + MVVM |
+| Dependency injection | Hilt |
+| Database | Room |
+| Preferences | DataStore |
+| Background processing | WorkManager |
+| Navigation | Navigation Compose |
+| Async processing | Kotlin Coroutines + Flow |
+| Charts | Vico |
+| Security | Android Keystore |
+| Document import | Storage Access Framework |
+| Notifications | NotificationManager |
+| Transaction detection | NotificationListenerService |
+| SMS integration | Android SMS APIs |
+| Testing | JUnit, MockK, Compose UI testing |
+| Build system | Gradle Kotlin DSL |
+
+## 7.2 Module structure
+
+Use a modular Gradle project.
+
+```text
+PersonalFinance/
+│
+├── app/
+│
+├── core/
+│   ├── common/
+│   ├── model/
+│   ├── database/
+│   ├── datastore/
+│   ├── designsystem/
+│   ├── navigation/
+│   ├── security/
+│   ├── notifications/
+│   └── testing/
+│
+├── domain/
+│   ├── transaction/
+│   ├── account/
+│   ├── budget/
+│   ├── creditcard/
+│   ├── loan/
+│   ├── salary/
+│   ├── savings/
+│   └── analytics/
+│
+├── data/
+│   ├── transaction/
+│   ├── account/
+│   ├── budget/
+│   ├── creditcard/
+│   ├── loan/
+│   ├── salary/
+│   

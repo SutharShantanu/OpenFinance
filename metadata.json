@@ -1,0 +1,6 @@
+{
+  "name": "OpenFinance",
+  "description": "Privacy-first offline personal finance manager for Indian accounts, UPI, credit cards, EMIs, salary, budgets, and insights.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
