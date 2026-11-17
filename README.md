@@ -1,1 +1,1 @@
-# SalaryTracker
+# OpenFinance
