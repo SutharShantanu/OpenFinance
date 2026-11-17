@@ -158,7 +158,8 @@ fun MonthSelectorBar(
     onPrevMonth: () -> Unit,
     onNextMonth: () -> Unit,
     onToggleHideBalances: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    canNavigateForward: Boolean = monthKey < DateUtils.currentMonthKey()
 ) {
     Row(
         modifier = modifier.fillMaxWidth(),
@@ -198,13 +199,19 @@ fun MonthSelectorBar(
                 }
                 IconButton(
                     onClick = onNextMonth,
+                    enabled = canNavigateForward,
                     modifier = Modifier
                         .minimumInteractiveComponentSize()
                         .testTag("month_next_button")
                 ) {
                     Icon(
                         imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                        contentDescription = "Next month"
+                        contentDescription = if (canNavigateForward) "Next month" else "Future months disabled",
+                        tint = if (canNavigateForward) {
+                            MaterialTheme.colorScheme.onSurface
+                        } else {
+                            MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
+                        }
                     )
                 }
             }

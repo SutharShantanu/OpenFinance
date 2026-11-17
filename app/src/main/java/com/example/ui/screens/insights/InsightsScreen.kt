@@ -622,7 +622,7 @@ private fun HealthAndAiTab(
                                 style = MaterialTheme.typography.titleSmall
                             )
                             Text(
-                                "Computed 100% locally from your savings rate, debt load, emergency reserve, card utilization, budgets, and ledger discipline.",
+                                "Computed 100% locally from your savings rate, debt load, emergency reserve, card utilization, budgets, and financial discipline.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -679,7 +679,7 @@ private fun HealthAndAiTab(
                                 onValueChange = { onUpdateWeights(w.copy(budgetAdherenceWeight = it.toInt())) },
                                 valueRange = 5f..35f
                             )
-                            Text("Ledger & Payment Discipline (${w.paymentDisciplineWeight}%)", style = MaterialTheme.typography.labelSmall)
+                            Text("Financial & Payment Discipline (${w.paymentDisciplineWeight}%)", style = MaterialTheme.typography.labelSmall)
                             Slider(
                                 value = w.paymentDisciplineWeight.toFloat(),
                                 onValueChange = { onUpdateWeights(w.copy(paymentDisciplineWeight = it.toInt())) },

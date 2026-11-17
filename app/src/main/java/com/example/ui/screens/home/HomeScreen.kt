@@ -35,20 +35,25 @@ import androidx.compose.material.icons.filled.ArrowDownward
 import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.CreditCard
 import androidx.compose.material.icons.filled.Insights
+import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.Savings
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.WarningAmber
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
@@ -80,6 +85,7 @@ import com.example.data.local.entity.AccountType
 import com.example.data.local.entity.BalanceProvenance
 import com.example.data.local.entity.TransactionType
 import com.example.ui.components.AmountText
+import com.example.ui.components.BankDiscoverySheet
 import com.example.ui.components.EmptyStateCard
 import com.example.ui.components.ExpressiveLoadingIndicator
 import com.example.ui.components.ExpressiveProgressBar
@@ -122,31 +128,80 @@ fun HomeScreen(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Column {
+                Column(modifier = Modifier.weight(1f, fill = false)) {
                     Text(
                         text = "OpenFinance",
                         style = MaterialTheme.typography.headlineMedium,
                         color = MaterialTheme.colorScheme.primary
                     )
                     Text(
-                        text = "Offline-first INR Ledger",
+                        text = "Offline-first Personal Finance",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
-                if (state.pendingDetectionCount > 0) {
-                    AssistChip(
+
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    if (state.pendingDetectionCount > 0) {
+                        AssistChip(
+                            onClick = onNavigateToActivity,
+                            shape = CircleShape,
+                            label = { Text("${state.pendingDetectionCount} Pending") },
+                            leadingIcon = {
+                                Icon(
+                                    Icons.Filled.NotificationsActive,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            }
+                        )
+                    }
+
+                    FilledTonalIconButton(
                         onClick = onNavigateToActivity,
-                        shape = CircleShape,
-                        label = { Text("${state.pendingDetectionCount} Pending") },
-                        leadingIcon = {
+                        modifier = Modifier
+                            .testTag("home_notification_button")
+                            .semantics {
+                                contentDescription = if (state.pendingDetectionCount > 0) {
+                                    "${state.pendingDetectionCount} pending payment notifications"
+                                } else {
+                                    "Notifications and Activity"
+                                }
+                            }
+                    ) {
+                        BadgedBox(
+                            badge = {
+                                if (state.pendingDetectionCount > 0) {
+                                    Badge(
+                                        containerColor = MaterialTheme.colorScheme.error,
+                                        contentColor = MaterialTheme.colorScheme.onError
+                                    ) {
+                                        Text(
+                                            text = if (state.pendingDetectionCount > 99) "99+" else "${state.pendingDetectionCount}",
+                                            style = MaterialTheme.typography.labelSmall
+                                        )
+                                    }
+                                }
+                            }
+                        ) {
                             Icon(
-                                Icons.Filled.NotificationsActive,
+                                imageVector = if (state.pendingDetectionCount > 0) {
+                                    Icons.Filled.NotificationsActive
+                                } else {
+                                    Icons.Filled.Notifications
+                                },
                                 contentDescription = null,
-                                modifier = Modifier.size(16.dp)
+                                tint = if (state.pendingDetectionCount > 0) {
+                                    MaterialTheme.colorScheme.primary
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                }
                             )
                         }
-                    )
+                    }
                 }
             }
         }
@@ -181,7 +236,7 @@ fun HomeScreen(
                     subtitle = "Your financial records stay private on this device. Start by adding your first bank/cash account, or explore with realistic Indian sample data.",
                     primaryActionLabel = "Load Realistic INR Demo Data",
                     onPrimaryAction = viewModel::loadDemoData,
-                    secondaryActionLabel = "Add First Account",
+                    secondaryActionLabel = "Link Bank via SIM (GPay / PhonePe)",
                     onSecondaryAction = { showAddFirstAccount = true }
                 )
             }
@@ -745,10 +800,15 @@ fun HomeScreen(
     }
 
     if (showAddFirstAccount) {
-        QuickCreateAccountDialog(
-            onCreate = { acct ->
+        BankDiscoverySheet(
+            existingAccounts = state.accountSummaries.map { it.account },
+            notificationRecords = emptyList(),
+            onLinkAccount = { acct ->
                 viewModel.saveAccount(acct)
                 showAddFirstAccount = false
+            },
+            onManualAddFallback = {
+                // Keep sheet or fallback
             },
             onDismiss = { showAddFirstAccount = false }
         )

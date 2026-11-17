@@ -153,7 +153,7 @@ fun AccountEditorDialog(
                         Column(modifier = Modifier.weight(1f)) {
                             Text("Archive Account", style = MaterialTheme.typography.bodyMedium)
                             Text(
-                                "Hide from active selectors while keeping ledger history.",
+                                "Hide from active selectors while keeping historical records.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )

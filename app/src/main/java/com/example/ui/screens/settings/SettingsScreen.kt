@@ -106,6 +106,7 @@ import com.example.domain.engine.AccountBalanceSummary
 import com.example.domain.engine.ParsedTransactionResult
 import com.example.platform.detection.PaisaWiseNotificationListener
 import com.example.ui.components.AmountText
+import com.example.ui.components.BankDiscoverySheet
 import com.example.ui.components.ConfirmDestructiveDialog
 import com.example.ui.components.ConnectedGroupOption
 import com.example.ui.components.ExpressiveConnectedButtonGroup
@@ -140,6 +141,7 @@ fun SettingsScreen(
 
     var showAccountEditor by remember { mutableStateOf<AccountEntity?>(null) }
     var showNewAccount by remember { mutableStateOf(false) }
+    var showBankDiscoverySheet by remember { mutableStateOf(false) }
     var reconcileTarget by remember { mutableStateOf<AccountBalanceSummary?>(null) }
     var deleteAccountTarget by remember { mutableStateOf<AccountEntity?>(null) }
     var showAiDialog by remember(openAiConfigImmediately) { mutableStateOf(openAiConfigImmediately) }
@@ -253,7 +255,7 @@ fun SettingsScreen(
                     }
                 }
                 viewModel.showStatusMessage(
-                    if (res.isSuccess) "CSV ledger exported." else "Failed to export CSV."
+                    if (res.isSuccess) "CSV exported." else "Failed to export CSV."
                 )
             }
         }
@@ -289,7 +291,7 @@ fun SettingsScreen(
                         color = MaterialTheme.colorScheme.onSurface
                     )
                     Text(
-                        text = "Customize your financial ledger, automation, security & display",
+                        text = "Customize your accounts, automation, security & display",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -299,34 +301,61 @@ fun SettingsScreen(
             // 1. ACCOUNTS & WALLETS CATEGORY
             item {
                 SettingsCategoryCard(
-                    categoryTitle = "Accounts & Ledgers",
+                    categoryTitle = "Accounts & Balances",
                     categorySubtitle = "Bank accounts, credit cards, cash & UPI balances",
                     categoryIcon = Icons.Filled.AccountBalance,
                     headerAction = {
-                        FilledTonalButton(
-                            onClick = { showNewAccount = true },
-                            shape = CircleShape,
-                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
-                            modifier = Modifier.heightIn(min = 36.dp)
-                        ) {
-                            Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text("Add", style = MaterialTheme.typography.labelMedium)
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Button(
+                                onClick = { showBankDiscoverySheet = true },
+                                shape = CircleShape,
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                                modifier = Modifier
+                                    .heightIn(min = 36.dp)
+                                    .testTag("btn_link_bank_sim")
+                            ) {
+                                Icon(Icons.Filled.AutoAwesome, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text("Link via SIM", style = MaterialTheme.typography.labelMedium)
+                            }
+                            FilledTonalButton(
+                                onClick = { showNewAccount = true },
+                                shape = CircleShape,
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                                modifier = Modifier
+                                    .heightIn(min = 36.dp)
+                                    .testTag("btn_manual_add_account")
+                            ) {
+                                Icon(Icons.Filled.Add, contentDescription = "Manual Entry", modifier = Modifier.size(16.dp))
+                            }
                         }
                     }
                 ) {
                     if (state.accountSummaries.isEmpty()) {
-                        Box(
+                        Column(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(24.dp),
-                            contentAlignment = Alignment.Center
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
                             Text(
-                                "No accounts configured yet. Tap '+ Add' to create one.",
+                                "No accounts linked yet. Fetch automatically from your SIM card just like Google Pay & PhonePe.",
                                 style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                textAlign = androidx.compose.ui.text.style.TextAlign.Center
                             )
+                            Button(
+                                onClick = { showBankDiscoverySheet = true },
+                                shape = CircleShape,
+                                modifier = Modifier
+                                    .heightIn(min = 44.dp)
+                                    .testTag("btn_empty_link_sim")
+                            ) {
+                                Icon(Icons.Filled.AutoAwesome, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(8.dp))
+                                Text("Auto-Fetch Accounts from SIM")
+                            }
                         }
                     } else {
                         state.accountSummaries.forEachIndexed { idx, summary ->
@@ -423,7 +452,7 @@ fun SettingsScreen(
                     SettingsSwitchRow(
                         icon = Icons.Filled.VisibilityOff,
                         title = "Hide Balances Everywhere",
-                        subtitle = "Mask ledger balances and amounts with asterisks for public privacy",
+                        subtitle = "Mask balances and amounts with asterisks for public privacy",
                         checked = state.prefs.hideBalances,
                         onCheckedChange = viewModel::setHideBalances
                     )
@@ -680,7 +709,7 @@ fun SettingsScreen(
                     SettingsActionRow(
                         icon = Icons.Filled.Lock,
                         title = "Encrypted Backup (.pwbackup)",
-                        subtitle = "AES-256-GCM password-protected archive of all ledger entries",
+                        subtitle = "AES-256-GCM password-protected archive of all financial records",
                         trailingContent = { Icon(Icons.Filled.ChevronRight, contentDescription = null) },
                         onClick = { showBackupExportPassphrase = true }
                     )
@@ -694,7 +723,7 @@ fun SettingsScreen(
                     SettingsActionRow(
                         icon = Icons.Filled.FileUpload,
                         title = "Restore from Encrypted Backup",
-                        subtitle = "Decrypt and restore your ledger from a .pwbackup file",
+                        subtitle = "Decrypt and restore your data from a .pwbackup file",
                         trailingContent = { Icon(Icons.Filled.ChevronRight, contentDescription = null) },
                         onClick = { restoreEncryptedLauncher.launch(arrayOf("*/*")) }
                     )
@@ -712,7 +741,7 @@ fun SettingsScreen(
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         OutlinedButton(
-                            onClick = { exportCsvLauncher.launch("openfinance_ledger.csv") },
+                            onClick = { exportCsvLauncher.launch("openfinance_export.csv") },
                             shape = CircleShape,
                             modifier = Modifier
                                 .weight(1f)
@@ -799,7 +828,7 @@ fun SettingsScreen(
             item {
                 SettingsCategoryCard(
                     categoryTitle = "Developer & Sample Data",
-                    categorySubtitle = "Populate realistic Indian test records or clear ledger",
+                    categorySubtitle = "Populate realistic Indian test records or reset data",
                     categoryIcon = Icons.Filled.Science
                 ) {
                     Column(
@@ -893,7 +922,24 @@ fun SettingsScreen(
         }
     }
 
-    // Modal dialogs
+    // Modal dialogs & sheets
+    if (showBankDiscoverySheet) {
+        BankDiscoverySheet(
+            existingAccounts = state.accountSummaries.map { it.account },
+            notificationRecords = emptyList(),
+            onLinkAccount = { acct ->
+                viewModel.saveAccount(acct)
+                viewModel.showStatusMessage("Linked ${acct.name} (${acct.institution}) from SIM!")
+                showBankDiscoverySheet = false
+            },
+            onManualAddFallback = {
+                showBankDiscoverySheet = false
+                showNewAccount = true
+            },
+            onDismiss = { showBankDiscoverySheet = false }
+        )
+    }
+
     if (showNewAccount || showAccountEditor != null) {
         AccountEditorDialog(
             initial = showAccountEditor,

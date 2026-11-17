@@ -385,7 +385,7 @@ object AnalyticsEngine {
                 valueLabel = "$disciplineScore%",
                 score = disciplineScore,
                 weightPercent = weights.paymentDisciplineWeight,
-                explanation = "Consistent ledger reviews and timely obligation tracking."
+                explanation = "Consistent account reviews and timely obligation tracking."
             )
         )
 

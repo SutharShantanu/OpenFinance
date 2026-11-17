@@ -210,7 +210,7 @@ fun ActivityScreen(
             Box(modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) {
                 ExpressiveConnectedButtonGroup(
                     options = listOf(
-                        ConnectedGroupOption(0, "Ledger", testTag = "activity_tab_ledger"),
+                        ConnectedGroupOption(0, "Transactions", testTag = "activity_tab_transactions"),
                         ConnectedGroupOption(
                             1,
                             "Review",
@@ -233,7 +233,7 @@ fun ActivityScreen(
                 label = "activity_tab_content"
             ) { tab ->
                 when (tab) {
-                    0 -> LedgerTabContent(
+                    0 -> TransactionsTabContent(
                         state = state,
                         showFilters = showFilters,
                         onToggleFilters = { showFilters = !showFilters },
@@ -342,7 +342,7 @@ fun ActivityScreen(
     confirmDeleteTx?.let { tx ->
         ConfirmDestructiveDialog(
             title = "Delete Transaction?",
-            message = "Remove ${tx.merchant} (${MoneyFormatter.formatPaise(tx.amountPaise)}) from your ledger?",
+            message = "Remove ${tx.merchant} (${MoneyFormatter.formatPaise(tx.amountPaise)})?",
             onConfirm = {
                 viewModel.deleteTransaction(tx)
                 confirmDeleteTx = null
@@ -399,7 +399,7 @@ fun ActivityScreen(
 }
 
 @Composable
-private fun LedgerTabContent(
+private fun TransactionsTabContent(
     state: ActivityUiState,
     showFilters: Boolean,
     onToggleFilters: () -> Unit,
@@ -1297,7 +1297,7 @@ private fun EditApproveDetectionSheet(
                     .fillMaxWidth()
                     .heightIn(min = 50.dp)
             ) {
-                Text("Post to Ledger")
+                Text("Confirm & Post")
             }
         }
     }

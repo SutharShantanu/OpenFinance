@@ -185,7 +185,7 @@ class ActivityViewModel(
     ) {
         viewModelScope.launch {
             repo.approveDetection(det, accountId, creditCardId, categoryId, merchant)
-            bannerFlow.value = "Posted ${merchant.ifBlank { det.merchant }} to ledger."
+            bannerFlow.value = "Posted ${merchant.ifBlank { det.merchant }}."
         }
     }
 

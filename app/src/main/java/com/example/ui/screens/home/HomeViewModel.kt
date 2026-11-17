@@ -244,7 +244,9 @@ class HomeViewModel(
     )
 
     fun shiftMonth(offset: Int) {
-        selectedMonth.value = DateUtils.shiftMonthKey(selectedMonth.value, offset)
+        val target = DateUtils.shiftMonthKey(selectedMonth.value, offset)
+        if (offset > 0 && target > DateUtils.currentMonthKey()) return
+        selectedMonth.value = target
     }
 
     fun toggleHideBalances() {

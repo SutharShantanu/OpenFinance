@@ -17,7 +17,8 @@ enum class AccountType(val label: String) {
 enum class BalanceProvenance(val label: String) {
     CALCULATED("Calculated"),
     MANUAL("Manual"),
-    RECONCILED("Reconciled")
+    RECONCILED("Reconciled"),
+    DISCOVERED("Discovered via SIM/SMS")
 }
 
 @Serializable

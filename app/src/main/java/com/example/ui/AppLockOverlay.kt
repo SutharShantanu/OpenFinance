@@ -91,7 +91,7 @@ fun AppLockOverlay(
             Text("OpenFinance Locked", style = MaterialTheme.typography.headlineMedium)
             Spacer(Modifier.height(6.dp))
             Text(
-                "Enter your App Lock PIN to access your financial ledger.",
+                "Enter your App Lock PIN to access your financial accounts.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center

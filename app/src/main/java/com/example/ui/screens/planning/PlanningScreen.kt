@@ -298,7 +298,7 @@ fun PlanningScreen(
     deleteTarget?.let { target ->
         val (title, message) = when (target) {
             is PlanningDeleteTarget.Budget -> "Delete Budget?" to "Remove budget \"${target.item.name}\"? Underlying transactions remain untouched."
-            is PlanningDeleteTarget.Card -> "Delete Credit Card?" to "Soft-delete \"${target.item.bankName} ${target.item.nickname}\"? Historical transactions stay in your ledger."
+            is PlanningDeleteTarget.Card -> "Delete Credit Card?" to "Soft-delete \"${target.item.bankName} ${target.item.nickname}\"? Historical transactions stay in your history."
             is PlanningDeleteTarget.Loan -> "Delete Loan?" to "Soft-delete \"${target.item.name}\"? Recorded EMI transactions stay in history."
             is PlanningDeleteTarget.Salary -> "Delete Salary Record?" to "Remove salary record for ${target.item.employerName}?"
             is PlanningDeleteTarget.Goal -> "Delete Savings Goal?" to "Remove goal \"${target.item.name}\"?"
