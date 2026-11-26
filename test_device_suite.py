@@ -104,7 +104,7 @@ def record_test(category, name, passed, details=""):
 print("=== STARTING COMPREHENSIVE E2E DEVICE TEST ON", SERIAL, "===")
 
 # 0. Ensure app is running
-adb(["shell", "am", "start", "-S", "-n", "com.aistudio.paisawise.k7m9xp/com.example.MainActivity"])
+adb(["shell", "am", "start", "-S", "-n", "com.aistudio.openfinance.k7m9xp/com.example.MainActivity"])
 time.sleep(2)
 
 # -------------------------------------------------------------

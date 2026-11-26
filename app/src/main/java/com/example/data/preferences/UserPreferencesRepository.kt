@@ -12,7 +12,7 @@ import com.example.core.security.KeystoreCryptoManager
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 
-private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(name = "paisawise_prefs")
+private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(name = "openfinance_prefs")
 
 enum class ThemeMode(val label: String) {
     SYSTEM("System"),

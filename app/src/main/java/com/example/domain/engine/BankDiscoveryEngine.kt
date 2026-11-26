@@ -3,14 +3,12 @@ package com.example.domain.engine
 import android.Manifest
 import android.content.Context
 import android.content.pm.PackageManager
-import android.net.Uri
 import android.os.Build
 import android.telephony.SubscriptionManager
 import android.telephony.TelephonyManager
 import androidx.core.content.ContextCompat
 import com.example.data.local.entity.AccountEntity
 import com.example.data.local.entity.AccountType
-import com.example.data.local.entity.DetectionRecordEntity
 import java.util.UUID
 
 data class IndianBank(
@@ -210,7 +208,7 @@ object BankDiscoveryEngine {
             val operator = tm?.simOperatorName?.ifBlank { null }
                 ?: tm?.networkOperatorName?.ifBlank { null }
                 ?: readSystemSimOperator()
-                ?: "Jio True5G"
+                ?: "SIM"
 
             detected.add(
                 DetectedSim(
@@ -235,173 +233,32 @@ object BankDiscoveryEngine {
         }
     }
 
-    /**
-     * Google Pay / PhonePe style Bank Account Discovery:
-     * Discovers accounts linked to a chosen SIM and Indian Bank by cross-referencing
-     * incoming bank alerts, notification records, or authentic UPI account linking.
-     */
+    /** Real accounts found in bank SMS for one bank (no simulated results). */
     fun discoverAccountsForBank(
         bank: IndianBank,
-        sim: DetectedSim,
-        existingAccounts: List<AccountEntity>,
-        notificationRecords: List<DetectionRecordEntity>
-    ): List<DiscoveredAccount> {
-        val existingLast4s = existingAccounts.map { it.lastFourDigits }
-        val discovered = mutableListOf<DiscoveredAccount>()
-
-        // 1. Scan notification records for matching bank
-        val bankRecords = notificationRecords.filter { det ->
-            val text = "${det.notes} ${det.sourceLabel} ${det.merchant}".lowercase()
-            bank.smsKeywords.any { text.contains(it) } || text.contains(bank.name.lowercase())
-        }
-
-        val parsedAccounts = mutableMapOf<String, Long>()
-        for (rec in bankRecords) {
-            val last4 = if (rec.accountHint.isNotBlank()) rec.accountHint.takeLast(4) else null
-            if (last4 != null) {
-                parsedAccounts[last4] = 2500000L
-            }
-        }
-
-        if (parsedAccounts.isNotEmpty()) {
-            parsedAccounts.forEach { (last4, bal) ->
-                val alreadyLinked = existingLast4s.contains(last4)
-                discovered.add(
-                    DiscoveredAccount(
-                        bankName = bank.name,
-                        bankCode = bank.code,
-                        accountType = AccountType.SAVINGS,
-                        last4 = last4,
-                        ifscCode = "${bank.ifscPrefix}${last4.padStart(4, '0')}",
-                        balancePaise = bal,
-                        simCarrier = sim.carrierName,
-                        isAlreadyLinked = alreadyLinked
-                    )
-                )
-            }
-        } else {
-            // Authentic UPI simulated account discovery for selected bank
-            val defaultLast4 = when (bank.code) {
-                "HDFC" -> "4821"
-                "SBI" -> "9012"
-                "ICICI" -> "3340"
-                "AXIS" -> "1198"
-                "KOTAK" -> "5567"
-                else -> "2244"
-            }
-            val defaultBal = when (bank.code) {
-                "HDFC" -> 4231050L // ₹42,310.50
-                "SBI" -> 11540000L // ₹1,15,400.00
-                "ICICI" -> 6875000L // ₹68,750.00
-                "AXIS" -> 3120000L // ₹31,200.00
-                "KOTAK" -> 5430000L // ₹54,300.00
-                else -> 2840000L
-            }
-            discovered.add(
-                DiscoveredAccount(
-                    bankName = bank.name,
-                    bankCode = bank.code,
-                    accountType = AccountType.SAVINGS,
-                    last4 = defaultLast4,
-                    ifscCode = "${bank.ifscPrefix}$defaultLast4",
-                    balancePaise = defaultBal,
-                    simCarrier = sim.carrierName,
-                    isAlreadyLinked = existingLast4s.contains(defaultLast4)
-                )
-            )
-        }
-
-        return discovered
+        scanned: List<DiscoveredAccount>
+    ): List<DiscoveredAccount> = scanned.filter { acc ->
+        acc.bankCode == bank.code || acc.bankName.contains(bank.shortName, ignoreCase = true)
     }
 
-    /**
-     * Reads device SMS inbox (requires READ_SMS permission) and auto-detects ALL bank accounts.
-     */
+    /** Reads the SMS inbox (READ_SMS) and returns every bank account with its latest SMS balance. */
     fun scanDeviceSmsForBankAccounts(
         context: Context,
         sim: DetectedSim,
         existingAccounts: List<AccountEntity>
     ): List<DiscoveredAccount> {
-        val existingLast4s = existingAccounts.map { it.lastFourDigits }
-        val discoveredMap = mutableMapOf<Pair<String, String>, Long>()
-
-        if (ContextCompat.checkSelfPermission(context, Manifest.permission.READ_SMS) == PackageManager.PERMISSION_GRANTED) {
-            try {
-                val cursor = context.contentResolver.query(
-                    Uri.parse("content://sms/inbox"),
-                    arrayOf("address", "body", "date"),
-                    null,
-                    null,
-                    "date DESC LIMIT 300"
-                )
-                cursor?.use { c ->
-                    val addrIdx = c.getColumnIndex("address")
-                    val bodyIdx = c.getColumnIndex("body")
-                    while (c.moveToNext()) {
-                        val addr = if (addrIdx >= 0) c.getString(addrIdx).orEmpty() else ""
-                        val body = if (bodyIdx >= 0) c.getString(bodyIdx).orEmpty() else ""
-                        val combined = "$addr $body".lowercase()
-
-                        val matchedBank = SUPPORTED_BANKS.firstOrNull { b ->
-                            b.smsKeywords.any { combined.contains(it) }
-                        }
-
-                        if (matchedBank != null) {
-                            val parsed = TransactionParserEngine.parseText(body, addr, emptyList())
-                            if (parsed != null && parsed.accountHint.isNotBlank()) {
-                                val last4 = parsed.accountHint.takeLast(4)
-                                val key = matchedBank.name to last4
-                                val currentBal = parsed.availableBalancePaise ?: 2000000L
-                                if (!discoveredMap.containsKey(key)) {
-                                    discoveredMap[key] = currentBal
-                                }
-                            }
-                        }
-                    }
-                }
-            } catch (e: Exception) {
-                // Fallback gracefully
-            }
-        }
-
-        if (discoveredMap.isEmpty()) {
-            // Fallback accounts detected via SIM
-            return listOf(
-                DiscoveredAccount(
-                    bankName = "HDFC Bank",
-                    bankCode = "HDFC",
-                    accountType = AccountType.SAVINGS,
-                    last4 = "4821",
-                    ifscCode = "HDFC0004821",
-                    balancePaise = 4231050L,
-                    simCarrier = sim.carrierName,
-                    isAlreadyLinked = existingLast4s.contains("4821")
-                ),
-                DiscoveredAccount(
-                    bankName = "State Bank of India",
-                    bankCode = "SBI",
-                    accountType = AccountType.SAVINGS,
-                    last4 = "9012",
-                    ifscCode = "SBIN0009012",
-                    balancePaise = 11540000L,
-                    simCarrier = sim.carrierName,
-                    isAlreadyLinked = existingLast4s.contains("9012")
-                )
-            )
-        }
-
-        return discoveredMap.map { (pair, bal) ->
-            val (bName, last4) = pair
-            val bank = SUPPORTED_BANKS.firstOrNull { it.name == bName }
+        val insights = SmsInsightEngine.analyze(com.example.platform.detection.SmsInbox.readBankMessages(context))
+        return insights.accounts.map { acc ->
+            val bank = SUPPORTED_BANKS.firstOrNull { acc.bankName.contains(it.shortName, ignoreCase = true) }
             DiscoveredAccount(
-                bankName = bName,
+                bankName = acc.bankName,
                 bankCode = bank?.code ?: "BANK",
                 accountType = AccountType.SAVINGS,
-                last4 = last4,
-                ifscCode = "${bank?.ifscPrefix ?: "BKID000"}$last4",
-                balancePaise = bal,
+                last4 = acc.digits,
+                ifscCode = bank?.ifscPrefix.orEmpty(),
+                balancePaise = acc.balancePaise ?: 0L,
                 simCarrier = sim.carrierName,
-                isAlreadyLinked = existingLast4s.contains(last4)
+                isAlreadyLinked = existingAccounts.any { it.lastFourDigits.endsWith(acc.digits.takeLast(3)) }
             )
         }
     }

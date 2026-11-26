@@ -46,8 +46,8 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.example.data.preferences.UserPreferences
 import com.example.ui.AppLockOverlay
-import com.example.ui.PaisaWiseViewModelFactory
-import com.example.ui.navigation.PaisaWiseRoute
+import com.example.ui.OpenFinanceViewModelFactory
+import com.example.ui.navigation.OpenFinanceRoute
 import com.example.ui.navigation.TOP_LEVEL_DESTINATIONS
 import com.example.ui.screens.activity.ActivityScreen
 import com.example.ui.screens.activity.ActivityViewModel
@@ -62,14 +62,38 @@ import com.example.ui.screens.settings.SettingsViewModel
 import com.example.ui.theme.ExpressiveMotion
 import com.example.ui.theme.OpenFinanceTheme
 import kotlinx.coroutines.launch
+import androidx.lifecycle.lifecycleScope
 
 class MainActivity : ComponentActivity() {
+    private val smsPermissions = registerForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.RequestMultiplePermissions()
+    ) { granted ->
+        if (granted[android.Manifest.permission.READ_SMS] == true) {
+            lifecycleScope.launch { (application as OpenFinanceApp).container.syncSmsNow() }
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        val container = (application as OpenFinanceApp).container
+        if (com.example.platform.detection.SmsInbox.hasPermission(this)) {
+            lifecycleScope.launch { container.syncSmsNow() }
+        } else if (!smsAsked) {
+            smsAsked = true
+            smsPermissions.launch(
+                arrayOf(android.Manifest.permission.READ_SMS, android.Manifest.permission.RECEIVE_SMS)
+            )
+        }
+    }
+
+    private var smsAsked = false
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        val app = application as PaisaWiseApp
+        val app = application as OpenFinanceApp
         val container = app.container
-        val factory = PaisaWiseViewModelFactory(container)
+        val factory = OpenFinanceViewModelFactory(container)
 
         setContent {
             val prefs by container.preferencesRepository.preferences
@@ -101,13 +125,13 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable
-private fun OpenFinanceMainShell(factory: PaisaWiseViewModelFactory) {
+private fun OpenFinanceMainShell(factory: OpenFinanceViewModelFactory) {
     val navController = rememberNavController()
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentDestination = backStackEntry?.destination
     var openAiInSettings by remember { mutableStateOf(false) }
 
-    fun navigateTopLevel(route: PaisaWiseRoute) {
+    fun navigateTopLevel(route: OpenFinanceRoute) {
         navController.navigate(route) {
             popUpTo(navController.graph.findStartDestination().id) {
                 saveState = true
@@ -215,39 +239,39 @@ private fun OpenFinanceMainShell(factory: PaisaWiseViewModelFactory) {
                 Box(modifier = Modifier.weight(1f).fillMaxSize()) {
                     NavHost(
                         navController = navController,
-                        startDestination = PaisaWiseRoute.Home,
+                        startDestination = OpenFinanceRoute.Home,
                         enterTransition = { fadeIn(ExpressiveMotion.effectsDefault()) },
                         exitTransition = { fadeOut(ExpressiveMotion.effectsFast()) }
                     ) {
-                        composable<PaisaWiseRoute.Home> {
+                        composable<OpenFinanceRoute.Home> {
                             val vm: HomeViewModel = viewModel(factory = factory)
                             HomeScreen(
                                 viewModel = vm,
-                                onNavigateToActivity = { navigateTopLevel(PaisaWiseRoute.Activity) },
-                                onNavigateToInsights = { navigateTopLevel(PaisaWiseRoute.Insights) },
-                                onNavigateToPlanning = { navigateTopLevel(PaisaWiseRoute.Planning) },
-                                onNavigateToSettings = { navigateTopLevel(PaisaWiseRoute.Settings) }
+                                onNavigateToActivity = { navigateTopLevel(OpenFinanceRoute.Activity) },
+                                onNavigateToInsights = { navigateTopLevel(OpenFinanceRoute.Insights) },
+                                onNavigateToPlanning = { navigateTopLevel(OpenFinanceRoute.Planning) },
+                                onNavigateToSettings = { navigateTopLevel(OpenFinanceRoute.Settings) }
                             )
                         }
-                        composable<PaisaWiseRoute.Activity> {
+                        composable<OpenFinanceRoute.Activity> {
                             val vm: ActivityViewModel = viewModel(factory = factory)
                             ActivityScreen(viewModel = vm)
                         }
-                        composable<PaisaWiseRoute.Insights> {
+                        composable<OpenFinanceRoute.Insights> {
                             val vm: InsightsViewModel = viewModel(factory = factory)
                             InsightsScreen(
                                 viewModel = vm,
                                 onOpenAiSettings = {
                                     openAiInSettings = true
-                                    navigateTopLevel(PaisaWiseRoute.Settings)
+                                    navigateTopLevel(OpenFinanceRoute.Settings)
                                 }
                             )
                         }
-                        composable<PaisaWiseRoute.Planning> {
+                        composable<OpenFinanceRoute.Planning> {
                             val vm: PlanningViewModel = viewModel(factory = factory)
                             PlanningScreen(viewModel = vm)
                         }
-                        composable<PaisaWiseRoute.Settings> {
+                        composable<OpenFinanceRoute.Settings> {
                             val vm: SettingsViewModel = viewModel(factory = factory)
                             SettingsScreen(
                                 viewModel = vm,

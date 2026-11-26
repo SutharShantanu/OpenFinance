@@ -3,7 +3,7 @@ package com.example.data.local.entity
 import kotlinx.serialization.Serializable
 
 @Serializable
-data class PaisaWiseBackupPayload(
+data class OpenFinanceBackupPayload(
     val formatVersion: Int = 1,
     val exportedAtMillis: Long = System.currentTimeMillis(),
     val accounts: List<AccountEntity> = emptyList(),

@@ -35,8 +35,20 @@ data class SettingsUiState(
 
 class SettingsViewModel(
     private val repo: FinanceRepository,
-    private val prefsRepo: UserPreferencesRepository
+    private val prefsRepo: UserPreferencesRepository,
+    private val syncSms: suspend () -> com.example.data.repository.SmsSyncResult? = { null }
 ) : ViewModel() {
+
+    fun syncFromSms() {
+        viewModelScope.launch {
+            val r = syncSms()
+            showStatusMessage(
+                if (r == null) "Allow SMS access to detect accounts, cards and EMIs"
+                else "SMS sync: ${r.insights.accounts.size} accounts, ${r.insights.cards.size} cards, " +
+                    "${r.insights.emis.size} EMIs, ${r.transactionsDetected} new transactions"
+            )
+        }
+    }
 
     private val messageFlow = MutableStateFlow<String?>(null)
 

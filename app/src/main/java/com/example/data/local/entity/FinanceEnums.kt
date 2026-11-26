@@ -49,7 +49,8 @@ enum class TransactionSource(val label: String) {
     MANUAL("Manual"),
     NOTIFICATION("Notification"),
     CSV_IMPORT("CSV Import"),
-    SMS_PASTE("SMS Paste")
+    SMS_PASTE("SMS Paste"),
+    SMS_INBOX("SMS Inbox")
 }
 
 @Serializable

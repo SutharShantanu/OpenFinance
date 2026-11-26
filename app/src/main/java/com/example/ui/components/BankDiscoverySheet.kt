@@ -92,6 +92,8 @@ import com.example.ui.theme.ExpressiveShapes
 import com.example.ui.theme.expressivePressScale
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 private enum class DiscoveryStep {
     SELECT_BANK,
@@ -132,8 +134,9 @@ fun BankDiscoverySheet(
         scope.launch {
             currentStep = DiscoveryStep.DISCOVERING
             isSmsScanMode = true
-            delay(1200)
-            val accounts = BankDiscoveryEngine.scanDeviceSmsForBankAccounts(context, selectedSim, existingAccounts)
+            val accounts = withContext(Dispatchers.IO) {
+                BankDiscoveryEngine.scanDeviceSmsForBankAccounts(context, selectedSim, existingAccounts)
+            }
             discoveredAccounts = accounts
             currentStep = DiscoveryStep.SHOW_ACCOUNTS
         }
@@ -381,13 +384,10 @@ fun BankDiscoverySheet(
                                             selectedBank = bank
                                             currentStep = DiscoveryStep.DISCOVERING
                                             scope.launch {
-                                                delay(1400) // Simulated UPI discovery latency
-                                                discoveredAccounts = BankDiscoveryEngine.discoverAccountsForBank(
-                                                    bank = bank,
-                                                    sim = selectedSim,
-                                                    existingAccounts = existingAccounts,
-                                                    notificationRecords = notificationRecords
-                                                )
+                                                val scanned = withContext(Dispatchers.IO) {
+                                                    BankDiscoveryEngine.scanDeviceSmsForBankAccounts(context, selectedSim, existingAccounts)
+                                                }
+                                                discoveredAccounts = BankDiscoveryEngine.discoverAccountsForBank(bank, scanned)
                                                 currentStep = DiscoveryStep.SHOW_ACCOUNTS
                                             }
                                         }
@@ -455,7 +455,7 @@ fun BankDiscoverySheet(
                                         horizontalAlignment = Alignment.CenterHorizontally
                                     ) {
                                         Text(
-                                            "No accounts found for selected bank and SIM.",
+                                            "No SMS from this bank found on this phone. Allow SMS access or add the account manually.",
                                             style = MaterialTheme.typography.bodyMedium,
                                             textAlign = TextAlign.Center
                                         )

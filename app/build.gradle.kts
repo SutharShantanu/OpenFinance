@@ -14,7 +14,7 @@ android {
   compileSdk { version = release(36) { minorApiLevel = 1 } }
 
   defaultConfig {
-    applicationId = "com.aistudio.paisawise.k7m9xp"
+    applicationId = "com.aistudio.openfinance.k7m9xp"
     minSdk = 24
     targetSdk = 36
     versionCode = 1

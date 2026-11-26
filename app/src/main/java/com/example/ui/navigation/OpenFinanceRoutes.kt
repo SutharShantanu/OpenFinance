@@ -17,16 +17,16 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import kotlinx.serialization.Serializable
 
 @Serializable
-sealed interface PaisaWiseRoute {
-    @Serializable data object Home : PaisaWiseRoute
-    @Serializable data object Activity : PaisaWiseRoute
-    @Serializable data object Insights : PaisaWiseRoute
-    @Serializable data object Planning : PaisaWiseRoute
-    @Serializable data object Settings : PaisaWiseRoute
+sealed interface OpenFinanceRoute {
+    @Serializable data object Home : OpenFinanceRoute
+    @Serializable data object Activity : OpenFinanceRoute
+    @Serializable data object Insights : OpenFinanceRoute
+    @Serializable data object Planning : OpenFinanceRoute
+    @Serializable data object Settings : OpenFinanceRoute
 }
 
 data class TopLevelDestination(
-    val route: PaisaWiseRoute,
+    val route: OpenFinanceRoute,
     val label: String,
     val testTag: String,
     val selectedIcon: ImageVector,
@@ -35,35 +35,35 @@ data class TopLevelDestination(
 
 val TOP_LEVEL_DESTINATIONS = listOf(
     TopLevelDestination(
-        route = PaisaWiseRoute.Home,
+        route = OpenFinanceRoute.Home,
         label = "Home",
         testTag = "nav_home",
         selectedIcon = Icons.Filled.Home,
         unselectedIcon = Icons.Outlined.Home
     ),
     TopLevelDestination(
-        route = PaisaWiseRoute.Activity,
+        route = OpenFinanceRoute.Activity,
         label = "Activity",
         testTag = "nav_activity",
         selectedIcon = Icons.AutoMirrored.Filled.ReceiptLong,
         unselectedIcon = Icons.AutoMirrored.Outlined.ReceiptLong
     ),
     TopLevelDestination(
-        route = PaisaWiseRoute.Insights,
+        route = OpenFinanceRoute.Insights,
         label = "Insights",
         testTag = "nav_insights",
         selectedIcon = Icons.Filled.Insights,
         unselectedIcon = Icons.Outlined.Insights
     ),
     TopLevelDestination(
-        route = PaisaWiseRoute.Planning,
+        route = OpenFinanceRoute.Planning,
         label = "Planning",
         testTag = "nav_planning",
         selectedIcon = Icons.Filled.CalendarMonth,
         unselectedIcon = Icons.Outlined.CalendarMonth
     ),
     TopLevelDestination(
-        route = PaisaWiseRoute.Settings,
+        route = OpenFinanceRoute.Settings,
         label = "Settings",
         testTag = "nav_settings",
         selectedIcon = Icons.Filled.Settings,

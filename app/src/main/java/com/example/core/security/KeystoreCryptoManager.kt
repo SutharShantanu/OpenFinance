@@ -13,7 +13,7 @@ import javax.crypto.spec.GCMParameterSpec
 object KeystoreCryptoManager {
 
     private const val KEYSTORE_PROVIDER = "AndroidKeyStore"
-    private const val KEY_ALIAS = "paisawise_aes_gcm_key_v1"
+    private const val KEY_ALIAS = "openfinance_aes_gcm_key_v1"
     private const val TRANSFORMATION = "AES/GCM/NoPadding"
     private const val IV_LENGTH_BYTES = 12
     private const val TAG_LENGTH_BITS = 128
@@ -76,7 +76,7 @@ object KeystoreCryptoManager {
 
     fun hashPin(pin: String): String {
         val digest = MessageDigest.getInstance("SHA-256")
-        val bytes = digest.digest("paisawise_pin_salt_$pin".toByteArray(Charsets.UTF_8))
+        val bytes = digest.digest("openfinance_pin_salt_$pin".toByteArray(Charsets.UTF_8))
         return Base64.encodeToString(bytes, Base64.NO_WRAP)
     }
 }

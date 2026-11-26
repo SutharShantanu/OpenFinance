@@ -6,7 +6,7 @@ import android.content.Context
 import android.provider.Settings
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
-import com.example.PaisaWiseApp
+import com.example.OpenFinanceApp
 import com.example.data.local.entity.TransactionSource
 import com.example.data.preferences.DEFAULT_SUPPORTED_APPS
 import kotlinx.coroutines.CoroutineScope
@@ -16,7 +16,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
-class PaisaWiseNotificationListener : NotificationListenerService() {
+class OpenFinanceNotificationListener : NotificationListenerService() {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
@@ -32,7 +32,7 @@ class PaisaWiseNotificationListener : NotificationListenerService() {
         val combined = listOf(title, bigText.ifBlank { text }).filter { it.isNotBlank() }.joinToString(" — ")
         if (combined.length < 8) return
 
-        val app = applicationContext as? PaisaWiseApp ?: return
+        val app = applicationContext as? OpenFinanceApp ?: return
         scope.launch {
             val prefs = app.container.preferencesRepository.preferences.first()
             // Strict package-level filtering: ignore all non-enabled apps immediately
@@ -59,7 +59,7 @@ class PaisaWiseNotificationListener : NotificationListenerService() {
                 context.contentResolver,
                 "enabled_notification_listeners"
             ) ?: return false
-            val component = ComponentName(context, PaisaWiseNotificationListener::class.java)
+            val component = ComponentName(context, OpenFinanceNotificationListener::class.java)
             return flat.split(":").any {
                 ComponentName.unflattenFromString(it) == component
             }

@@ -23,8 +23,10 @@ data class ParsedTransactionResult(
 object TransactionParserEngine {
 
     private val otpOrPromoKeywords = listOf(
-        "otp", "one time password", "verification code", "do not share",
-        "login code", "apply now", "pre-approved", "win ", "offer expires"
+        "otp", "one time password", "verification code",
+        "login code", "apply now", "pre-approved", "pre-qualified", "win ", "offer expires",
+        "convert rs", "smartemi", "will be debited", "not debited", "declined", "requesting payment",
+        "mandate is successfully", "mandate created", "statement is sent", "statement generated", "total amt due"
     )
 
     private val debitKeywords = listOf(
@@ -38,20 +40,27 @@ object TransactionParserEngine {
     )
 
     private val amountRegex = Regex(
-        """(?i)(?:INR|RS\.?|₹)\s*([0-9][0-9,]*(?:\.[0-9]{1,2})?)"""
+        """(?i)(?:INR|RS\.?|₹)\s*([0-9][0-9,]*(?:\.[0-9]{1,2})?)|(?:debited|credited)\s+by\s+([0-9][0-9,]*(?:\.[0-9]{1,2})?)"""
     )
 
     private val balanceRegex = Regex(
-        """(?i)(?:Avl\.?\s*Bal|Available\s*Bal(?:ance)?|Bal(?:ance)?)\s*(?:is|:)?\s*(?:INR|RS\.?|₹)?\s*([0-9][0-9,]*(?:\.[0-9]{1,2})?)"""
+        """(?i)(?:Avl\.?\s*Bal|Available\s*Bal(?:ance)?|Updated\s*Bal(?:ance)?)\s*(?:is|:)?\s*(?:INR|RS\.?|₹)?\s*([0-9][0-9,]*(?:\.[0-9]{1,2})?)"""
     )
 
     private val accountHintRegex = Regex(
-        """(?i)(?:A/c|Acct|Account|Card|XX|x{2,4}|ending\s+(?:in\s+)?)\s*[xX*#]*([0-9]{4})"""
+        """(?i)(?:a/c|acct|account|acc|card|cc)\.?\s*(?:no\.?\s*)?(?:ending\s*(?:with|in)?\s*)?:?\s*[0-9]{0,2}[xX*#]*\s*([0-9]{3,4})\b|[xX*]{2,}([0-9]{3,4})\b"""
     )
 
-    private val merchantAtRegex = Regex(
-        """(?i)(?:to|at|towards|from|info[:\s]+UPI/[A-Z0-9]+/|VPA\s+)([A-Za-z0-9 &._-]{2,32})"""
+    // Ordered from most to least specific; first hit wins.
+    private val merchantRegexes = listOf(
+        Regex("""(?i);\s*([A-Za-z0-9][A-Za-z0-9 &._'-]{1,40}?)\s+credited"""),
+        Regex("""(?i)\btrf to\s+([A-Za-z0-9 &._'-]{2,40}?)\s+Ref"""),
+        Regex("""(?i)\bat\s+([A-Za-z0-9*@][A-Za-z0-9 &._@*'-]{1,40}?)(?:\s+(?:on|by|via|ref|avl|limit)\b|\.\s|\.$|$)"""),
+        Regex("""(?i)\bon\s+([A-Za-z*@][A-Za-z0-9 &._@*'-]{1,40}?)(?:\s+(?:on|by|via|ref|avl|limit)\b|\.\s|\.$|$)"""),
+        Regex("""(?i)\b(?:to|towards)\s+([A-Za-z0-9][A-Za-z0-9 &._@'-]{1,40}?)(?:\s+(?:on|upi|ref|via)\b|\.\s|\.$|$)"""),
+        Regex("""(?i)\b(?:from|by)\s+([A-Za-z][A-Za-z0-9 &._'-]{1,40}?)(?:\s+(?:on|upi|ref|via|in)\b|\.\s|\.|$)""")
     )
+    private val merchantStopWords = Regex("""(?i)^(your|you|a/c|acct|account|card|hdfc bank|icici bank|sbi|rs|inr|upi|the|date)\b""")
 
     fun parseText(
         rawText: String,
@@ -66,7 +75,8 @@ object TransactionParserEngine {
         if (otpOrPromoKeywords.any { lower.contains(it) }) return null
 
         val amountMatch = amountRegex.find(normalized) ?: return null
-        val amountPaise = MoneyFormatter.parseRupeesToPaise(amountMatch.groupValues[1]) ?: return null
+        val amountText = amountMatch.groupValues[1].ifBlank { amountMatch.groupValues[2] }
+        val amountPaise = MoneyFormatter.parseRupeesToPaise(amountText) ?: return null
         if (amountPaise <= 0L) return null
 
         val hasDebit = debitKeywords.any { lower.contains(it) }
@@ -81,16 +91,18 @@ object TransactionParserEngine {
             else -> DetectionDirection.DEBIT
         }
 
-        val accountHint = accountHintRegex.find(normalized)?.groupValues?.getOrNull(1)
+        val accountHint = accountHintRegex.find(normalized)
+            ?.let { m -> m.groupValues[1].ifBlank { m.groupValues[2] } }
+            ?.takeIf { it.isNotBlank() }
             ?.let { "XX$it" } ?: ""
 
         val availableBal = balanceRegex.find(normalized)?.groupValues?.getOrNull(1)
             ?.let { MoneyFormatter.parseRupeesToPaise(it) }
 
-        val rawMerchant = merchantAtRegex.find(normalized)?.groupValues?.getOrNull(1)
-            ?.trim()
-            ?.replace(Regex("""\s+"""), " ")
-            ?.trimEnd('.', ',', '-', ' ')
+        val rawMerchant = merchantRegexes.asSequence()
+            .flatMap { r -> r.findAll(normalized).map { it.groupValues[1] } }
+            .map { it.trim().replace(Regex("""\s+"""), " ").trimStart('*').trimEnd('.', ',', '-', ' ') }
+            .firstOrNull { it.length >= 2 && !merchantStopWords.containsMatchIn(it) && !it.first().isDigit() }
             ?: sourceLabel
         val merchant = rawMerchant.ifBlank { sourceLabel }
 

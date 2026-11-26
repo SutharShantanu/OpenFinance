@@ -14,7 +14,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
-import com.example.data.local.PaisaWiseDatabase
+import com.example.data.local.OpenFinanceDatabase
 import com.example.data.local.entity.AccountEntity
 import com.example.data.local.entity.CreditCardEntity
 import com.example.data.local.entity.LoanEntity
@@ -52,14 +52,14 @@ class ExampleRobolectricTest {
     @get:Rule
     val composeTestRule = createComposeRule()
 
-    private lateinit var db: PaisaWiseDatabase
+    private lateinit var db: OpenFinanceDatabase
     private lateinit var repo: FinanceRepository
     private lateinit var prefsRepo: UserPreferencesRepository
 
     @Before
     fun setup() {
         val context = ApplicationProvider.getApplicationContext<Context>()
-        db = Room.inMemoryDatabaseBuilder(context, PaisaWiseDatabase::class.java)
+        db = Room.inMemoryDatabaseBuilder(context, OpenFinanceDatabase::class.java)
             .allowMainThreadQueries()
             .build()
         prefsRepo = UserPreferencesRepository(context)

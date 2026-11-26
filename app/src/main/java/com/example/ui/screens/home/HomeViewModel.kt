@@ -75,8 +75,16 @@ data class HomeUiState(
 
 class HomeViewModel(
     private val repo: FinanceRepository,
-    private val prefsRepo: UserPreferencesRepository
+    private val prefsRepo: UserPreferencesRepository,
+    val smsSyncStatus: kotlinx.coroutines.flow.StateFlow<com.example.SmsSyncStatus> =
+        kotlinx.coroutines.flow.MutableStateFlow(com.example.SmsSyncStatus()),
+    private val syncSms: suspend () -> com.example.data.repository.SmsSyncResult? = { null }
 ) : ViewModel() {
+
+    fun syncFromSms() {
+        viewModelScope.launch { syncSms() }
+    }
+
 
     private val selectedMonth = MutableStateFlow(DateUtils.currentMonthKey())
 

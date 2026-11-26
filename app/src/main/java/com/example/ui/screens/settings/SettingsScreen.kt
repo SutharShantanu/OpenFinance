@@ -104,7 +104,7 @@ import com.example.data.preferences.DEFAULT_SUPPORTED_APPS
 import com.example.data.preferences.ThemeMode
 import com.example.domain.engine.AccountBalanceSummary
 import com.example.domain.engine.ParsedTransactionResult
-import com.example.platform.detection.PaisaWiseNotificationListener
+import com.example.platform.detection.OpenFinanceNotificationListener
 import com.example.ui.components.AmountText
 import com.example.ui.components.BankDiscoverySheet
 import com.example.ui.components.ConfirmDestructiveDialog
@@ -262,7 +262,7 @@ fun SettingsScreen(
     }
 
     val listenerConnected = remember(state.prefs.enabledNotificationPackages) {
-        PaisaWiseNotificationListener.isNotificationAccessEnabled(context)
+        OpenFinanceNotificationListener.isNotificationAccessEnabled(context)
     }
 
     Scaffold(

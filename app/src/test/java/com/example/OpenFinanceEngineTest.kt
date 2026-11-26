@@ -22,7 +22,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-class PaisaWiseEngineTest {
+class OpenFinanceEngineTest {
 
     @Test
     fun `money formatter parses and formats Indian numbering accurately in paise`() {

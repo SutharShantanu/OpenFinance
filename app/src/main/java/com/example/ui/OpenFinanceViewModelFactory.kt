@@ -9,7 +9,7 @@ import com.example.ui.screens.insights.InsightsViewModel
 import com.example.ui.screens.planning.PlanningViewModel
 import com.example.ui.screens.settings.SettingsViewModel
 
-class PaisaWiseViewModelFactory(
+class OpenFinanceViewModelFactory(
     private val container: AppContainer
 ) : ViewModelProvider.Factory {
 
@@ -18,7 +18,9 @@ class PaisaWiseViewModelFactory(
         return when {
             modelClass.isAssignableFrom(HomeViewModel::class.java) -> HomeViewModel(
                 repo = container.financeRepository,
-                prefsRepo = container.preferencesRepository
+                prefsRepo = container.preferencesRepository,
+                smsSyncStatus = container.smsSyncStatus,
+                syncSms = container::syncSmsNow
             ) as T
             modelClass.isAssignableFrom(ActivityViewModel::class.java) -> ActivityViewModel(
                 repo = container.financeRepository,
@@ -35,7 +37,8 @@ class PaisaWiseViewModelFactory(
             ) as T
             modelClass.isAssignableFrom(SettingsViewModel::class.java) -> SettingsViewModel(
                 repo = container.financeRepository,
-                prefsRepo = container.preferencesRepository
+                prefsRepo = container.preferencesRepository,
+                syncSms = container::syncSmsNow
             ) as T
             else -> throw IllegalArgumentException("Unknown ViewModel class: ${modelClass.name}")
         }

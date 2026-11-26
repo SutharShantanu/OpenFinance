@@ -37,12 +37,12 @@ import com.example.data.local.entity.TransactionEntity
     version = 2,
     exportSchema = false
 )
-abstract class PaisaWiseDatabase : RoomDatabase() {
-    abstract fun dao(): PaisaWiseDao
+abstract class OpenFinanceDatabase : RoomDatabase() {
+    abstract fun dao(): OpenFinanceDao
 
     companion object {
         @Volatile
-        private var INSTANCE: PaisaWiseDatabase? = null
+        private var INSTANCE: OpenFinanceDatabase? = null
 
         val MIGRATION_1_2 = object : Migration(1, 2) {
             override fun migrate(db: SupportSQLiteDatabase) {
@@ -55,12 +55,12 @@ abstract class PaisaWiseDatabase : RoomDatabase() {
             }
         }
 
-        fun getInstance(context: Context): PaisaWiseDatabase {
+        fun getInstance(context: Context): OpenFinanceDatabase {
             return INSTANCE ?: synchronized(this) {
                 INSTANCE ?: Room.databaseBuilder(
                     context.applicationContext,
-                    PaisaWiseDatabase::class.java,
-                    "paisawise_finance.db"
+                    OpenFinanceDatabase::class.java,
+                    "openfinance_finance.db"
                 )
                     .addMigrations(MIGRATION_1_2)
                     .build()

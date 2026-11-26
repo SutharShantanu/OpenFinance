@@ -6,7 +6,7 @@ import androidx.work.ExistingPeriodicWorkPolicy
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
-import com.example.PaisaWiseApp
+import com.example.OpenFinanceApp
 import com.example.core.util.DateUtils
 import com.example.core.util.MoneyFormatter
 import com.example.data.local.entity.TransactionStatus
@@ -21,7 +21,7 @@ class AlertWorker(
 ) : CoroutineWorker(appContext, params) {
 
     override suspend fun doWork(): Result {
-        val app = applicationContext as? PaisaWiseApp ?: return Result.success()
+        val app = applicationContext as? OpenFinanceApp ?: return Result.success()
         val container = app.container
         val prefs = container.preferencesRepository.preferences.first()
         val repo = container.financeRepository
@@ -138,7 +138,7 @@ class AlertWorker(
     }
 
     companion object {
-        private const val WORK_NAME = "paisawise_daily_alerts"
+        private const val WORK_NAME = "openfinance_daily_alerts"
 
         fun schedule(context: Context) {
             val manager = runCatching {

@@ -19,7 +19,7 @@ import com.example.data.local.entity.TransactionEntity
 import kotlinx.coroutines.flow.Flow
 
 @Dao
-interface PaisaWiseDao {
+interface OpenFinanceDao {
 
     // Accounts
     @Query("SELECT * FROM accounts WHERE isDeleted = 0 ORDER BY isArchived ASC, createdAt ASC")

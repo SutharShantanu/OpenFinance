@@ -1,6 +1,6 @@
-# PaisaWise — Personal Finance Manager (Android)
+# OpenFinance — Personal Finance Manager (Android)
 
-PaisaWise is an offline-first, privacy-focused personal finance manager for Android tailored for an India-first financial workflow in INR. It unifies manual ledger accounting, Play-safe automated transaction detection, credit card and EMI management, salary tracking, budgeting, financial health analytics, and optional BYOK AI insights inside a bright, modern Material 3 experience.
+OpenFinance is an offline-first, privacy-focused personal finance manager for Android tailored for an India-first financial workflow in INR. It unifies manual ledger accounting, Play-safe automated transaction detection, credit card and EMI management, salary tracking, budgeting, financial health analytics, and optional BYOK AI insights inside a bright, modern Material 3 experience.
 
 ## User Review & Critical Decisions
 
@@ -8,7 +8,7 @@ PaisaWise is an offline-first, privacy-focused personal finance manager for Andr
 > All Phase 1 preferences have been locked into this blueprint. Review the scope and architectural trade-offs below before approving execution.
 
 - **Confirmed Release Scope**: Full **V1 Core + V2 Automation + V3 Financial Intelligence** delivered together in a cohesive app.
-- **Confirmed Brand & Aesthetic**: **PaisaWise** — Bright Modern Material 3 with Dynamic Color support, light/dark/system modes, and selectable accent palettes.
+- **Confirmed Brand & Aesthetic**: **OpenFinance** — Bright Modern Material 3 with Dynamic Color support, light/dark/system modes, and selectable accent palettes.
 - **Confirmed Detection Strategy (Play-Safe)**: **NotificationListenerService + CSV/Statement Import + SMS/Alert Paste Parser** (no `READ_SMS` or broad storage permissions requested).
 - **Confirmed First-Launch Experience**: Clean empty state with a prominent **one-tap "Load Realistic INR Demo Data"** toggle alongside immediate manual account/transaction creation.
 - **Architectural Note (Single `:app` Module with Clean Layer Packages)**: Instead of splitting into 20+ Gradle subprojects, Clean Architecture layers (`core`, `domain`, `data`, `ui/feature`) will be structured as strict packages with constructor-injected repositories and use cases to keep builds fast and deterministic while preserving full modularity.
@@ -130,7 +130,7 @@ PaisaWise is an offline-first, privacy-focused personal finance manager for Andr
 
 ### Interactive Component & State Mapping
 
-- **Bottom Nav / Rail Shell (`PaisaWiseApp`)**: Manages `@Serializable` Navigation Compose destinations across the 5 primary hubs + sub-screens, global privacy masking state, and theme/dynamic-color preferences.
+- **Bottom Nav / Rail Shell (`OpenFinanceApp`)**: Manages `@Serializable` Navigation Compose destinations across the 5 primary hubs + sub-screens, global privacy masking state, and theme/dynamic-color preferences.
 - **Dashboard (`HomeScreen`)**: Combines reactive `Flow` streams for selected month metrics, upcoming 14-day obligations (EMIs + CC bills + recurring bills), top budget progress bars, savings goal snapshot, alert banners, and one-tap Demo Data seeding/clearing.
 - **Activity & Review Queue (`ActivityScreen`)**: Hosts live search, filter chips, sort toggle, transaction detail/edit sheets, Category CRUD manager, and the Pending Detection Review Queue (Approve, Edit & Approve, Link as Duplicate, Dismiss).
 - **Insights & Optional AI (`InsightsScreen`)**: Tabs for *Overview*, *Categories*, *Net Worth & Forecast*, *Health Score*, and *Reports / AI Assistant* (strictly gated behind user opt-in consent and Keystore-stored BYOK key).

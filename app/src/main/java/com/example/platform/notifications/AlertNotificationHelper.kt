@@ -16,7 +16,7 @@ import com.example.R
 
 object AlertNotificationHelper {
 
-    const val CHANNEL_ID = "paisawise_financial_alerts"
+    const val CHANNEL_ID = "openfinance_financial_alerts"
 
     fun ensureChannel(context: Context) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
