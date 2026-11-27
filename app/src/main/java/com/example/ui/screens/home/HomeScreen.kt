@@ -176,12 +176,8 @@ fun HomeScreen(
                                 badgeCount = state.alerts.size,
                                 testTag = "home_notification_button",
                                 onClick = { showAlertsSheet = true }
-                            ),
-                            MenuAction(
-                                icon = Icons.Filled.Settings,
-                                label = "Settings",
-                                onClick = onNavigateToSettings
                             )
+                            // Settings lives in the navigation bar; no duplicate action here.
                         )
                     )
                 },
