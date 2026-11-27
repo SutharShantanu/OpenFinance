@@ -196,12 +196,20 @@ fun PlanningScreen(viewModel: PlanningViewModel) {
                 onToggleHideBalances = { viewModel.toggleHideBalances() }
             )
 
-            ExpressiveConnectedButtonGroup(
-                options = PlanningSection.entries.mapIndexed { idx, s -> ConnectedGroupOption(idx, s.title) },
-                selected = activeSection,
-                onSelect = { activeSection = it },
-                scrollable = true
-            )
+            // Six sections within one page: tabs, not a connected button group.
+            androidx.compose.material3.PrimaryScrollableTabRow(
+                selectedTabIndex = activeSection,
+                containerColor = MaterialTheme.colorScheme.background,
+                edgePadding = 0.dp
+            ) {
+                PlanningSection.entries.forEachIndexed { idx, section ->
+                    androidx.compose.material3.Tab(
+                        selected = activeSection == idx,
+                        onClick = { activeSection = idx },
+                        text = { Text(section.title) }
+                    )
+                }
+            }
 
             SlidingTabContent(
                 targetState = activeSection,
