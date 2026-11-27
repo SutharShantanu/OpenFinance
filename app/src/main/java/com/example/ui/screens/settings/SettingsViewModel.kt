@@ -152,17 +152,63 @@ class SettingsViewModel(
 
     fun setDriveBackupEnabled(on: Boolean) { viewModelScope.launch { prefsRepo.setDriveBackupEnabled(on) } }
 
-    /** Salary and variable pay that actually reached the bank, per month (latest 6), from categorised credits. */
-    data class ReceivedMonth(val monthLabel: String, val salaryPaise: Long, val variablePaise: Long)
 
-    val salaryReceived: StateFlow<List<ReceivedMonth>> = combine(repo.transactions, repo.salaryRecords) { txs, recs ->
-        val expected = recs.filter { !it.isDeleted }.maxByOrNull { it.effectiveDateMillis }?.actualInHandPaise ?: 0L
-        receivedByMonth(txs, expected)
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val pfWithdrawals: StateFlow<List<com.example.data.local.entity.TransactionEntity>> = repo.transactions.map { txs ->
         txs.filter { !it.isDeleted && it.categoryId == "cat_pf" }.sortedByDescending { it.timestampMillis }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    private val slipsFlow = MutableStateFlow<List<com.example.platform.drive.SalarySlip>>(emptyList())
+    val slipsLoading = MutableStateFlow(false)
+    /** True when Drive read access hasn't been granted yet: the sync button asks for it. */
+    val slipsNeedConsent = MutableStateFlow(false)
+
+    /** One row per pay month: its payslip, the salary credit for it (paid next month) and variable pay. */
+    val payMonths: StateFlow<List<PayMonth>> = combine(slipsFlow, repo.transactions, repo.salaryRecords) { slips, txs, recs ->
+        val expected = recs.filter { !it.isDeleted }.maxByOrNull { it.effectiveDateMillis }?.actualInHandPaise ?: 0L
+        payMonths(txs, expected, slips)
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    fun loadCachedSlips(context: android.content.Context) {
+        if (slipsFlow.value.isNotEmpty()) return
+        viewModelScope.launch {
+            slipsFlow.value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                com.example.platform.drive.SalarySlips.cached(context.applicationContext)
+            }
+        }
+    }
+
+    /** Pulls new payslips without asking, when Drive access was granted before. */
+    fun autoSyncSlips(context: android.content.Context) {
+        viewModelScope.launch {
+            val token = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                com.example.platform.drive.SalarySlips.silentToken(context.applicationContext)
+            }
+            slipsNeedConsent.value = token == null
+            if (token != null) fetchSalarySlips(context, token, quiet = true)
+        }
+    }
+
+    fun fetchSalarySlips(context: android.content.Context, token: String?, quiet: Boolean = false) {
+        if (token == null) { showStatusMessage("Google Drive access wasn't granted."); return }
+        slipsNeedConsent.value = false
+        if (slipsLoading.value) return
+        viewModelScope.launch {
+            slipsLoading.value = true
+            runCatching {
+                val passwords = prefsRepo.getStatementIdentity()?.let { (name, dob) ->
+                    com.example.domain.engine.StatementTextParser.passwordCandidates(name, dob, emptyList())
+                }.orEmpty()
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    com.example.platform.drive.SalarySlips.fetch(context.applicationContext, token, passwords)
+                }
+            }.onSuccess {
+                slipsFlow.value = it
+                if (!quiet) showStatusMessage(if (it.isEmpty()) "No payslips found in a Drive folder named like \"Salary Slips\"." else "Payslips up to date (${it.size}).")
+            }.onFailure { if (!quiet) showStatusMessage("Couldn't read payslips: ${it.message}") }
+            slipsLoading.value = false
+        }
+    }
 
     private val aiService = com.example.data.ai.ByokAiService()
 
@@ -424,40 +470,47 @@ class SettingsViewModel(
 const val SALARY_PAY_DAY = 3
 private const val PAY_DAY_WINDOW = 3 // ponytail: fixed pay day, make it a setting if employers differ
 
-private fun isPayDay(millis: Long): Boolean {
+internal fun isPayDay(millis: Long): Boolean {
     val day = java.util.Calendar.getInstance().apply { timeInMillis = millis }.get(java.util.Calendar.DAY_OF_MONTH)
     return kotlin.math.abs(day - SALARY_PAY_DAY) <= PAY_DAY_WINDOW
 }
 
+data class PayMonth(
+    /** The month worked (yyyy-MM); its salary arrives around the 3rd of the next month. */
+    val monthKey: String,
+    val slip: com.example.platform.drive.SalarySlip?,
+    val salaryPaise: Long?,
+    val salaryAtMillis: Long?,
+    /** Variable pay / bonus credits (amount to credited-at), attributed to the month before they arrived. */
+    val variable: List<Pair<Long, Long>>
+)
+
 /**
- * Salary = credit filed under Salary on the pay day (or an unfiled credit there within 20% of the
- * expected in-hand). Salary-category credits on other days and Bonus & Side Income are variable pay.
+ * Salary = credit on the pay day filed under Salary, or unfiled and within 20% of the expected
+ * in-hand / that month's slip net. Salary-category credits on other days and Bonus & Side Income
+ * are variable pay. Credits belong to the month before they arrive.
  */
-internal fun receivedByMonth(
+internal fun payMonths(
     txs: List<com.example.data.local.entity.TransactionEntity>,
-    expectedInHandPaise: Long
-): List<SettingsViewModel.ReceivedMonth> {
-    val fmt = java.text.SimpleDateFormat("MMM yyyy", java.util.Locale.getDefault())
+    expectedInHandPaise: Long,
+    slips: List<com.example.platform.drive.SalarySlip>
+): List<PayMonth> {
     val key = java.text.SimpleDateFormat("yyyy-MM", java.util.Locale.ROOT)
-    fun looksLikeSalary(paise: Long) =
-        expectedInHandPaise > 0 && kotlin.math.abs(paise - expectedInHandPaise) <= expectedInHandPaise / 5
+    fun workedMonth(millis: Long) = java.util.Calendar.getInstance().apply { timeInMillis = millis; add(java.util.Calendar.MONTH, -1) }
+        .let { key.format(it.time) }
+    val slipByMonth = slips.associateBy { it.monthKey }
+    fun near(paise: Long, target: Long?) = target != null && target > 0 && kotlin.math.abs(paise - target) <= target / 5
     val credits = txs.filter { !it.isDeleted && it.type == com.example.data.local.entity.TransactionType.INCOME.name }
     val salary = credits.filter {
-        isPayDay(it.timestampMillis) &&
-            (it.categoryId == "cat_salary" || (it.categoryId.isNullOrBlank() && looksLikeSalary(it.amountPaise)))
-    }
+        isPayDay(it.timestampMillis) && (it.categoryId == "cat_salary" || (it.categoryId.isNullOrBlank() &&
+            (near(it.amountPaise, expectedInHandPaise) || near(it.amountPaise, slipByMonth[workedMonth(it.timestampMillis)]?.netPaise))))
+    }.groupBy { workedMonth(it.timestampMillis) }
     val variable = credits.filter {
         it.categoryId == "cat_freelance" || (it.categoryId == "cat_salary" && !isPayDay(it.timestampMillis))
+    }.groupBy { workedMonth(it.timestampMillis) }
+    return (slipByMonth.keys + salary.keys + variable.keys).sortedDescending().map { m ->
+        val slip = slipByMonth[m]
+        val credit = salary[m]?.minByOrNull { kotlin.math.abs(it.amountPaise - (slip?.netPaise ?: expectedInHandPaise)) }
+        PayMonth(m, slip, credit?.amountPaise, credit?.timestampMillis, variable[m].orEmpty().map { it.amountPaise to it.timestampMillis })
     }
-    val salaryIds = salary.map { it.id }.toSet()
-    return (salary + variable).groupBy { key.format(java.util.Date(it.timestampMillis)) }
-        .toSortedMap(compareByDescending { it })
-        .entries.take(6)
-        .map { (_, list) ->
-            SettingsViewModel.ReceivedMonth(
-                fmt.format(java.util.Date(list.first().timestampMillis)),
-                list.filter { it.id in salaryIds }.sumOf { it.amountPaise },
-                list.filter { it.id !in salaryIds }.sumOf { it.amountPaise }
-            )
-        }
 }

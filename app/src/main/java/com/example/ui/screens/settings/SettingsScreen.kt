@@ -56,6 +56,7 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Work
 import androidx.compose.material.icons.filled.Savings
+import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Email
@@ -114,6 +115,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.unit.dp
 import androidx.core.app.NotificationManagerCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -1126,43 +1129,7 @@ private fun SettingsDetailPane(
                                 }
                             }
                         }
-                        // What actually reached the bank: salary vs variable, against the expected in-hand.
-                        val received by viewModel.salaryReceived.collectAsStateWithLifecycle()
-                        Column(modifier = Modifier.padding(top = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            SectionHeader(
-                                title = "Received in bank",
-                                subtitle = "Salary credited around the ${SALARY_PAY_DAY}rd; other credits count as variable pay" +
-                                    (latest?.let { " · expected in-hand ${com.example.core.util.MoneyFormatter.formatPaise(it.actualInHandPaise, masked = false)}/mo" } ?: "")
-                            )
-                            if (received.isEmpty()) {
-                                Text(
-                                    "No salary credits found yet. File your salary credit under \"Salary\" (and bonuses under \"Bonus & Side Income\") in Activity once; later ones from the same employer are filed automatically.",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            } else {
-                                Column(verticalArrangement = Arrangement.spacedBy(ListStyle.Segmented.gap)) {
-                                    received.forEachIndexed { i, m ->
-                                        val expected = latest?.actualInHandPaise ?: 0L
-                                        val gap = m.salaryPaise - expected
-                                        ExpressiveSegmentedItem(
-                                            index = i, count = received.size,
-                                            headline = m.monthLabel,
-                                            supporting = buildString {
-                                                append("Salary ${com.example.core.util.MoneyFormatter.formatPaise(m.salaryPaise, masked = false)}")
-                                                if (m.variablePaise > 0) append(" · Variable ${com.example.core.util.MoneyFormatter.formatPaise(m.variablePaise, masked = false)}")
-                                                if (expected > 0 && m.salaryPaise > 0 && kotlin.math.abs(gap) >= 100_00) {
-                                                    append(if (gap < 0) " · ${com.example.core.util.MoneyFormatter.formatPaise(-gap, masked = false)} less than expected" else " · ${com.example.core.util.MoneyFormatter.formatPaise(gap, masked = false)} more than expected")
-                                                }
-                                            },
-                                            trailing = {
-                                                AmountText(paise = m.salaryPaise + m.variablePaise, masked = false, style = MaterialTheme.typography.titleSmallEmphasized)
-                                            }
-                                        )
-                                    }
-                                }
-                            }
-                        }
+                        MonthlyPaySection(viewModel, expectedInHandPaise = latest?.actualInHandPaise ?: 0L)
                         }
                         if (creating) {
                             com.example.ui.screens.planning.CreateSalarySheet(
@@ -1883,6 +1850,167 @@ private fun PfPanel(monthlyPfPaise: Long, withdrawals: List<com.example.data.loc
                         supporting = tx.merchant.ifBlank { "PF withdrawal" },
                         trailing = { AmountText(paise = tx.amountPaise, masked = false, style = MaterialTheme.typography.titleSmallEmphasized) }
                     )
+                }
+            }
+        }
+    }
+}
+
+/**
+ * One list per pay month: the payslip from Google Drive (auto-synced; folders shared with this
+ * account count), the salary credit for it and variable pay. Tapping a month opens its slip.
+ */
+@Composable
+private fun MonthlyPaySection(viewModel: SettingsViewModel, expectedInHandPaise: Long) {
+    val context = LocalContext.current
+    val months by viewModel.payMonths.collectAsStateWithLifecycle()
+    val loading by viewModel.slipsLoading.collectAsStateWithLifecycle()
+    val needConsent by viewModel.slipsNeedConsent.collectAsStateWithLifecycle()
+    val money = { paise: Long -> com.example.core.util.MoneyFormatter.formatPaise(paise, masked = false) }
+    val keyFmt = remember { java.text.SimpleDateFormat("yyyy-MM", java.util.Locale.ROOT) }
+    val monthFmt = remember { java.text.SimpleDateFormat("MMMM", java.util.Locale.getDefault()) }
+    val dayFmt = remember { java.text.SimpleDateFormat("d MMM", java.util.Locale.getDefault()) }
+    val client = remember { com.google.android.gms.auth.api.identity.Identity.getAuthorizationClient(context) }
+    var viewing by remember { mutableStateOf<com.example.platform.drive.SalarySlip?>(null) }
+    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { res ->
+        val token = if (res.resultCode == android.app.Activity.RESULT_OK) runCatching {
+            client.getAuthorizationResultFromIntent(res.data).accessToken
+        }.getOrNull() else null
+        viewModel.fetchSalarySlips(context, token)
+    }
+    fun sync() {
+        client.authorize(com.example.platform.drive.SalarySlips.authorizationRequest())
+            .addOnSuccessListener { r ->
+                val pi = r.pendingIntent
+                if (r.hasResolution() && pi != null) {
+                    launcher.launch(androidx.activity.result.IntentSenderRequest.Builder(pi.intentSender).build())
+                } else viewModel.fetchSalarySlips(context, r.accessToken)
+            }
+            .addOnFailureListener { viewModel.showStatusMessage("Google Drive sign-in failed: ${it.message}") }
+    }
+    androidx.compose.runtime.LaunchedEffect(Unit) {
+        viewModel.loadCachedSlips(context)
+        viewModel.autoSyncSlips(context)
+    }
+    viewing?.let { slip -> SlipViewer(slip, onDismiss = { viewing = null }) }
+
+    Column(modifier = Modifier.padding(top = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            SectionHeader(
+                title = "Monthly pay",
+                subtitle = when {
+                    needConsent -> "Tap sync to read your salary slips from Google Drive"
+                    else -> "Slip, salary credit (around the ${SALARY_PAY_DAY}rd of next month) and variable pay"
+                },
+                modifier = Modifier.weight(1f)
+            )
+            if (loading) {
+                androidx.compose.material3.CircularProgressIndicator(modifier = Modifier.size(24.dp).padding(2.dp), strokeWidth = 2.dp)
+            } else {
+                IconButton(onClick = ::sync, shapes = appIconButtonShapes()) {
+                    Icon(Icons.Filled.Sync, contentDescription = "Sync salary slips")
+                }
+            }
+        }
+        if (months.isEmpty()) {
+            Text(
+                "Nothing yet. Salary credits appear once filed under \"Salary\" in Activity, and slips once Drive is synced.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+        months.groupBy { it.monthKey.take(4) }.forEach { (year, yearMonths) ->
+            Text(year, style = ExpressiveTextStyles.eyebrow, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(top = 8.dp, start = 4.dp))
+            Column(verticalArrangement = Arrangement.spacedBy(ListStyle.Segmented.gap)) {
+                yearMonths.forEachIndexed { i, m ->
+                    val slip = m.slip
+                    val net = slip?.netPaise
+                    val lines = buildList {
+                        val bank = m.salaryPaise
+                        add(
+                            when {
+                                bank == null && slip != null -> "Salary not credited yet"
+                                bank == null -> "No salary credit"
+                                net == null -> "Credited ${money(bank)} on ${dayFmt.format(java.util.Date(m.salaryAtMillis!!))}"
+                                bank == net -> "Credited on ${dayFmt.format(java.util.Date(m.salaryAtMillis!!))} · matches slip"
+                                else -> "Credited ${money(bank)} on ${dayFmt.format(java.util.Date(m.salaryAtMillis!!))} · ${money(kotlin.math.abs(bank - net))} ${if (bank < net) "less" else "more"} than slip"
+                            }
+                        )
+                        m.variable.forEach { (p, at) -> add("Variable ${money(p)} on ${dayFmt.format(java.util.Date(at))}") }
+                        when {
+                            slip == null -> add("No slip in Drive")
+                            slip.locked -> add("Slip is password-protected")
+                            else -> listOfNotNull(slip.grossPaise?.let { "Gross ${money(it)}" }, slip.pfPaise?.let { "PF ${money(it)}" })
+                                .takeIf { it.isNotEmpty() }?.let { add(it.joinToString(" · ")) }
+                        }
+                    }
+                    ExpressiveSegmentedItem(
+                        index = i, count = yearMonths.size,
+                        headline = runCatching { monthFmt.format(keyFmt.parse(m.monthKey)!!) }.getOrDefault(m.monthKey),
+                        supporting = lines.joinToString("\n"),
+                        onClick = slip?.let { { viewing = it } },
+                        leading = { Icon(if (slip != null) Icons.Filled.Description else Icons.Filled.Work, contentDescription = null) },
+                        trailing = {
+                            (net ?: m.salaryPaise)?.let { AmountText(paise = it + m.variable.sumOf { v -> v.first }, masked = false, style = MaterialTheme.typography.titleSmallEmphasized) }
+                        }
+                    )
+                }
+            }
+        }
+    }
+}
+
+/** Full-screen view of a saved payslip PDF, rendered with the platform PdfRenderer. */
+@Composable
+private fun SlipViewer(slip: com.example.platform.drive.SalarySlip, onDismiss: () -> Unit) {
+    val context = LocalContext.current
+    val widthPx = with(androidx.compose.ui.platform.LocalDensity.current) {
+        androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp.dp.roundToPx()
+    }
+    val pages by androidx.compose.runtime.produceState<List<android.graphics.Bitmap>?>(null, slip.fileId) {
+        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            runCatching {
+                val file = com.example.platform.drive.SalarySlips.pdfFile(context, slip.fileId) ?: return@runCatching emptyList()
+                android.os.ParcelFileDescriptor.open(file, android.os.ParcelFileDescriptor.MODE_READ_ONLY).use { fd ->
+                    android.graphics.pdf.PdfRenderer(fd).use { r ->
+                        (0 until r.pageCount).map { i ->
+                            r.openPage(i).use { page ->
+                                val bmp = android.graphics.Bitmap.createBitmap(widthPx, widthPx * page.height / page.width, android.graphics.Bitmap.Config.ARGB_8888)
+                                bmp.eraseColor(android.graphics.Color.WHITE)
+                                page.render(bmp, null, null, android.graphics.pdf.PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+                                bmp
+                            }
+                        }
+                    }
+                }
+            }.getOrDefault(emptyList())
+        }
+    }
+    androidx.compose.ui.window.Dialog(
+        onDismissRequest = onDismiss,
+        properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+            Column {
+                TopAppBar(
+                    title = { Text(slip.fileName.removeSuffix(".pdf"), maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                    navigationIcon = { RoundBackButton(onClick = onDismiss) }
+                )
+                when {
+                    pages == null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { androidx.compose.material3.CircularProgressIndicator() }
+                    pages!!.isEmpty() -> Box(Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
+                        Text("This slip isn't saved on the phone yet. Tap Refresh payslips, then open it again.", textAlign = TextAlign.Center)
+                    }
+                    else -> LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        items(pages!!.size) { i ->
+                            androidx.compose.foundation.Image(
+                                bitmap = pages!![i].asImageBitmap(),
+                                contentDescription = "Page ${i + 1} of ${slip.fileName}",
+                                modifier = Modifier.fillMaxWidth(),
+                                contentScale = androidx.compose.ui.layout.ContentScale.FillWidth
+                            )
+                        }
+                    }
                 }
             }
         }
