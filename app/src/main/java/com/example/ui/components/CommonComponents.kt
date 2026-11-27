@@ -303,34 +303,6 @@ fun MonthSelectorBar(
                 }
             }
 
-            TooltipBox(
-                positionProvider = TooltipDefaults.rememberTooltipPositionProvider(TooltipAnchorPosition.Above),
-                tooltip = { PlainTooltip { Text(if (hideBalances) "Show amounts" else "Hide amounts") } },
-                state = rememberTooltipState()
-            ) {
-                FilledTonalIconToggleButton(
-                    checked = hideBalances,
-                    onCheckedChange = {
-                        haptic(ExpressiveHaptic.Tap)
-                        onToggleHideBalances(it)
-                    },
-                    shapes = appIconToggleShapes(),
-                    colors = IconButtonDefaults.filledTonalIconToggleButtonColors(
-                        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                        checkedContainerColor = MaterialTheme.colorScheme.tertiaryContainer,
-                        checkedContentColor = MaterialTheme.colorScheme.onTertiaryContainer
-                    ),
-                    modifier = Modifier
-                        .size(40.dp)
-                        .testTag("toggle_hide_balances")
-                ) {
-                    Icon(
-                        imageVector = if (hideBalances) Icons.Filled.VisibilityOff else Icons.Filled.Visibility,
-                        contentDescription = if (hideBalances) "Show balances" else "Hide balances",
-                        modifier = Modifier.size(18.dp)
-                    )
-                }
-            }
         }
     }
 }

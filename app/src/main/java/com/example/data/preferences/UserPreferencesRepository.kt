@@ -29,8 +29,13 @@ enum class AccentPalette(val label: String) {
 }
 
 enum class AiProviderType(val label: String, val defaultModel: String, val defaultBaseUrl: String) {
+    // Default models are only a fallback: the setup sheet loads the provider's live model list and picks the newest.
     GEMINI("Google Gemini", "gemini-2.5-flash", "https://generativelanguage.googleapis.com/"),
-    OPENAI_COMPATIBLE("OpenAI-Compatible", "gpt-4o-mini", "https://api.openai.com/")
+    OPENAI("OpenAI", "gpt-4o-mini", "https://api.openai.com/"),
+    ANTHROPIC("Anthropic Claude", "claude-sonnet-5-5", "https://api.anthropic.com/"),
+    OPENROUTER("OpenRouter", "openrouter/auto", "https://openrouter.ai/api/"),
+    GROQ("Groq", "llama-3.3-70b-versatile", "https://api.groq.com/openai/"),
+    OPENAI_COMPATIBLE("Custom (OpenAI-compatible)", "gpt-4o-mini", "https://api.openai.com/")
 }
 
 data class SupportedNotificationApp(
@@ -87,6 +92,12 @@ data class UserPreferences(
     val statementBanksSeen: Set<String> = emptySet(),
     /** Keys "CODE_CARD" / "CODE_ACCOUNT" that have a custom password recipe. */
     val statementTemplateKeys: Set<String> = emptySet(),
+    val googleName: String = "",
+    val googleEmail: String = "",
+    val googlePhotoUrl: String = "",
+    val biometricEnabled: Boolean = false,
+    val driveBackupEnabled: Boolean = false,
+    val lastDriveBackup: String = "",
     val amoledBlackEnabled: Boolean = false,
     val appFontChoice: String = "default",
     val reduceMotionOverride: Boolean = false,
@@ -126,6 +137,13 @@ class UserPreferencesRepository(private val context: Context) {
         val STATEMENT_IDENTITY_ENC = stringPreferencesKey("statement_identity_enc")
         val LOCKED_STATEMENT_BANKS = stringSetPreferencesKey("locked_statement_banks")
         val STATEMENT_BANKS_SEEN = stringSetPreferencesKey("statement_banks_seen")
+        val MERCHANT_RULES = stringPreferencesKey("merchant_category_rules")
+        val GOOGLE_NAME = stringPreferencesKey("google_name")
+        val GOOGLE_EMAIL = stringPreferencesKey("google_email")
+        val GOOGLE_PHOTO = stringPreferencesKey("google_photo")
+        val BIOMETRIC = booleanPreferencesKey("biometric_unlock")
+        val DRIVE_BACKUP = booleanPreferencesKey("drive_backup_enabled")
+        val LAST_DRIVE_BACKUP = stringPreferencesKey("last_drive_backup")
         val AMOLED_BLACK = booleanPreferencesKey("amoled_black")
         val APP_FONT_CHOICE = stringPreferencesKey("app_font_choice")
         val REDUCE_MOTION_OVERRIDE = booleanPreferencesKey("reduce_motion_override")
@@ -146,8 +164,8 @@ class UserPreferencesRepository(private val context: Context) {
             accentPalette = prefs[Keys.ACCENT_PALETTE]?.let {
                 runCatching { AccentPalette.valueOf(it) }.getOrNull()
             } ?: AccentPalette.EMERALD_TEAL,
-            hideBalances = prefs[Keys.HIDE_BALANCES] ?: false,
-            autoPostHighConfidence = prefs[Keys.AUTO_POST_HIGH_CONF] ?: false,
+            hideBalances = false, // balance hiding removed app-wide
+            autoPostHighConfidence = true, // confident bank alerts always post; unclear ones wait in Review
             enabledNotificationPackages = prefs[Keys.ENABLED_NOTIF_APPS]
                 ?: DEFAULT_SUPPORTED_APPS.map { it.packageName }.toSet(),
             notifyBudgetAlerts = prefs[Keys.NOTIFY_BUDGET] ?: true,
@@ -176,9 +194,15 @@ class UserPreferencesRepository(private val context: Context) {
             statementBanksSeen = prefs[Keys.STATEMENT_BANKS_SEEN] ?: emptySet(),
             statementTemplateKeys = prefs.asMap().keys.map { it.name }
                 .filter { it.startsWith(Keys.STATEMENT_TPL_PREFIX) }.map { it.removePrefix(Keys.STATEMENT_TPL_PREFIX) }.toSet(),
-            amoledBlackEnabled = prefs[Keys.AMOLED_BLACK] ?: false,
+            googleName = prefs[Keys.GOOGLE_NAME].orEmpty(),
+            googleEmail = prefs[Keys.GOOGLE_EMAIL].orEmpty(),
+            googlePhotoUrl = prefs[Keys.GOOGLE_PHOTO].orEmpty(),
+            biometricEnabled = prefs[Keys.BIOMETRIC] ?: false,
+            driveBackupEnabled = prefs[Keys.DRIVE_BACKUP] ?: false,
+            lastDriveBackup = prefs[Keys.LAST_DRIVE_BACKUP].orEmpty(),
+            amoledBlackEnabled = false, // removed from UI; always standard dark
             appFontChoice = prefs[Keys.APP_FONT_CHOICE]?.takeIf { it.isNotBlank() } ?: "default",
-            reduceMotionOverride = prefs[Keys.REDUCE_MOTION_OVERRIDE] ?: false,
+            reduceMotionOverride = false, // removed from UI; system animator scale still respected
             hapticsEnabled = prefs[Keys.HAPTICS_ENABLED] ?: true
         )
     }
@@ -347,6 +371,39 @@ class UserPreferencesRepository(private val context: Context) {
             val tpl = runCatching { KeystoreCryptoManager.decrypt(v as String) }.getOrNull() ?: return@mapNotNull null
             k.name.removePrefix(Keys.STATEMENT_TPL_PREFIX) to tpl
         }.toMap()
+
+    /** Merchant key to category id, learned from the user's own categorisations. */
+    suspend fun getMerchantRules(): Map<String, String> {
+        val raw = context.dataStore.data.first()[Keys.MERCHANT_RULES].orEmpty()
+        if (raw.isBlank()) return emptyMap()
+        return runCatching {
+            val o = org.json.JSONObject(raw)
+            o.keys().asSequence().associateWith { o.getString(it) }
+        }.getOrDefault(emptyMap())
+    }
+
+    suspend fun putMerchantRule(merchantKey: String, categoryId: String) {
+        val rules = getMerchantRules() + (merchantKey to categoryId)
+        context.dataStore.edit { it[Keys.MERCHANT_RULES] = org.json.JSONObject(rules).toString() }
+    }
+
+    suspend fun setGoogleProfile(name: String, email: String, photoUrl: String?) {
+        context.dataStore.edit {
+            it[Keys.GOOGLE_NAME] = name
+            it[Keys.GOOGLE_EMAIL] = email
+            if (photoUrl.isNullOrBlank()) it.remove(Keys.GOOGLE_PHOTO) else it[Keys.GOOGLE_PHOTO] = photoUrl
+        }
+    }
+
+    suspend fun clearGoogleProfile() {
+        context.dataStore.edit {
+            it.remove(Keys.GOOGLE_NAME); it.remove(Keys.GOOGLE_EMAIL); it.remove(Keys.GOOGLE_PHOTO)
+        }
+    }
+
+    suspend fun setBiometricEnabled(on: Boolean) { context.dataStore.edit { it[Keys.BIOMETRIC] = on } }
+    suspend fun setDriveBackupEnabled(on: Boolean) { context.dataStore.edit { it[Keys.DRIVE_BACKUP] = on } }
+    suspend fun setLastDriveBackup(stamp: String) { context.dataStore.edit { it[Keys.LAST_DRIVE_BACKUP] = stamp } }
 
     suspend fun setSyncOutboxEnabled(enabled: Boolean) {
         context.dataStore.edit { it[Keys.SYNC_OUTBOX_ENABLED] = enabled }

@@ -46,7 +46,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SmallExtendedFloatingActionButton
-import androidx.compose.material3.MediumFlexibleTopAppBar
+import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
@@ -149,15 +149,8 @@ fun PlanningScreen(viewModel: PlanningViewModel) {
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {
-            MediumFlexibleTopAppBar(
-                title = { Text("Planning", style = MaterialTheme.typography.headlineMediumEmphasized) },
-                subtitle = {
-                    Text(
-                        text = "${section.title.uppercase()} · ${DateUtils.formatMonthLabel(state.selectedMonthKey).uppercase()}",
-                        style = ExpressiveTextStyles.eyebrow,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                },
+            TopAppBar(
+                title = { Text("Planning", style = MaterialTheme.typography.headlineSmallEmphasized) },
                 colors = TopAppBarDefaults.topAppBarColors(
                     containerColor = MaterialTheme.colorScheme.background,
                     scrolledContainerColor = MaterialTheme.colorScheme.surfaceContainerLow
@@ -534,7 +527,7 @@ private fun CardsTab(
                                 paise = cs.currentOutstandingPaise,
                                 masked = state.prefs.hideBalances,
                                 color = onContainer,
-                                style = MaterialTheme.typography.headlineMediumEmphasized
+                                style = MaterialTheme.typography.headlineSmallEmphasized
                             )
                         }
 

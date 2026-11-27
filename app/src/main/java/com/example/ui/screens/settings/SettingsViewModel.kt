@@ -22,6 +22,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
@@ -84,6 +85,92 @@ class SettingsViewModel(
             syncSms()
             showStatusMessage("Gmail disconnected and cached statements removed.")
         }
+    }
+
+    /** Cards as detected from SMS / statements, with live outstanding for the Accounts section. */
+    val cardSummaries: StateFlow<List<com.example.domain.engine.CreditCardSummary>> =
+        combine(repo.creditCards, repo.transactions) { cards, txs ->
+            cards.filter { !it.isDeleted }.map { AccountingEngine.computeCreditCardSummary(it, txs) }
+        }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    fun archiveCard(card: com.example.data.local.entity.CreditCardEntity) {
+        viewModelScope.launch { repo.deleteCreditCardSoft(card) }
+    }
+
+    fun onGoogleAuthorized(accessToken: String?) {
+        viewModelScope.launch {
+            val profile = accessToken?.let {
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { com.example.platform.auth.GoogleAccount.fetchProfile(it) }
+            }
+            if (profile == null) {
+                showStatusMessage("Google sign-in failed. Check your connection and try again.")
+                return@launch
+            }
+            prefsRepo.setGoogleProfile(profile.name, profile.email, profile.photoUrl)
+            showStatusMessage("Signed in as ${profile.email}")
+        }
+    }
+
+    fun signOutGoogle() {
+        viewModelScope.launch {
+            prefsRepo.clearGoogleProfile()
+            showStatusMessage("Signed out of Google. Gmail statements stay connected until you disconnect them.")
+        }
+    }
+
+    fun setBiometricEnabled(on: Boolean) { viewModelScope.launch { prefsRepo.setBiometricEnabled(on) } }
+
+    /** Uploads the full local backup to Drive (hidden app folder) and turns on daily auto-backup. */
+    fun backupToDrive(token: String?) {
+        if (token == null) { showStatusMessage("Google Drive access was not granted."); return }
+        viewModelScope.launch {
+            runCatching {
+                val json = repo.exportJsonBackupString()
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { com.example.platform.backup.DriveBackup.upload(token, json) }
+            }.onSuccess { stamp ->
+                prefsRepo.setDriveBackupEnabled(true)
+                prefsRepo.setLastDriveBackup(stamp)
+                showStatusMessage("Backed up to Google Drive. Daily backups are on.")
+            }.onFailure { showStatusMessage("Drive backup failed: ${it.message}") }
+        }
+    }
+
+    fun restoreFromDrive(token: String?) {
+        if (token == null) { showStatusMessage("Google Drive access was not granted."); return }
+        viewModelScope.launch {
+            runCatching {
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { com.example.platform.backup.DriveBackup.download(token) }
+            }.onSuccess { json ->
+                if (json == null) showStatusMessage("No OpenFinance backup in this Google account yet.")
+                else {
+                    repo.restoreFromJsonPayload(json)
+                    showStatusMessage("Restored your data from Google Drive.")
+                }
+            }.onFailure { showStatusMessage("Drive restore failed: ${it.message}") }
+        }
+    }
+
+    fun setDriveBackupEnabled(on: Boolean) { viewModelScope.launch { prefsRepo.setDriveBackupEnabled(on) } }
+
+    /** Salary and variable pay that actually reached the bank, per month (latest 6), from categorised credits. */
+    data class ReceivedMonth(val monthLabel: String, val salaryPaise: Long, val variablePaise: Long)
+
+    val salaryReceived: StateFlow<List<ReceivedMonth>> = combine(repo.transactions, repo.salaryRecords) { txs, recs ->
+        val expected = recs.filter { !it.isDeleted }.maxByOrNull { it.effectiveDateMillis }?.actualInHandPaise ?: 0L
+        receivedByMonth(txs, expected)
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val pfWithdrawals: StateFlow<List<com.example.data.local.entity.TransactionEntity>> = repo.transactions.map { txs ->
+        txs.filter { !it.isDeleted && it.categoryId == "cat_pf" }.sortedByDescending { it.timestampMillis }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    private val aiService = com.example.data.ai.ByokAiService()
+
+    /** Live model list for the chosen provider; uses the stored key when no new key was typed. */
+    suspend fun loadAiModels(provider: AiProviderType, baseUrl: String, typedKey: String): List<String> {
+        val key = typedKey.trim().ifBlank { prefsRepo.getDecryptedAiKey() }
+        require(key.isNotBlank()) { "Enter your API key first" }
+        return aiService.listModels(provider, baseUrl.ifBlank { provider.defaultBaseUrl }, key)
     }
 
     // Salary lives in Settings: it is a baseline (drives Health & income), not a monthly plan.
@@ -331,4 +418,46 @@ class SettingsViewModel(
     fun clearMessage() {
         messageFlow.value = null
     }
+}
+
+/** Salary is credited around this day of the month; credits outside the window are variable pay. */
+const val SALARY_PAY_DAY = 3
+private const val PAY_DAY_WINDOW = 3 // ponytail: fixed pay day, make it a setting if employers differ
+
+private fun isPayDay(millis: Long): Boolean {
+    val day = java.util.Calendar.getInstance().apply { timeInMillis = millis }.get(java.util.Calendar.DAY_OF_MONTH)
+    return kotlin.math.abs(day - SALARY_PAY_DAY) <= PAY_DAY_WINDOW
+}
+
+/**
+ * Salary = credit filed under Salary on the pay day (or an unfiled credit there within 20% of the
+ * expected in-hand). Salary-category credits on other days and Bonus & Side Income are variable pay.
+ */
+internal fun receivedByMonth(
+    txs: List<com.example.data.local.entity.TransactionEntity>,
+    expectedInHandPaise: Long
+): List<SettingsViewModel.ReceivedMonth> {
+    val fmt = java.text.SimpleDateFormat("MMM yyyy", java.util.Locale.getDefault())
+    val key = java.text.SimpleDateFormat("yyyy-MM", java.util.Locale.ROOT)
+    fun looksLikeSalary(paise: Long) =
+        expectedInHandPaise > 0 && kotlin.math.abs(paise - expectedInHandPaise) <= expectedInHandPaise / 5
+    val credits = txs.filter { !it.isDeleted && it.type == com.example.data.local.entity.TransactionType.INCOME.name }
+    val salary = credits.filter {
+        isPayDay(it.timestampMillis) &&
+            (it.categoryId == "cat_salary" || (it.categoryId.isNullOrBlank() && looksLikeSalary(it.amountPaise)))
+    }
+    val variable = credits.filter {
+        it.categoryId == "cat_freelance" || (it.categoryId == "cat_salary" && !isPayDay(it.timestampMillis))
+    }
+    val salaryIds = salary.map { it.id }.toSet()
+    return (salary + variable).groupBy { key.format(java.util.Date(it.timestampMillis)) }
+        .toSortedMap(compareByDescending { it })
+        .entries.take(6)
+        .map { (_, list) ->
+            SettingsViewModel.ReceivedMonth(
+                fmt.format(java.util.Date(list.first().timestampMillis)),
+                list.filter { it.id in salaryIds }.sumOf { it.amountPaise },
+                list.filter { it.id !in salaryIds }.sumOf { it.amountPaise }
+            )
+        }
 }

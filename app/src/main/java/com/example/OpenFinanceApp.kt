@@ -114,6 +114,7 @@ class OpenFinanceApp : Application() {
         AlertNotificationHelper.ensureChannel(this)
         AlertWorker.schedule(this)
         GmailStatementWorker.schedule(this)
+        com.example.platform.backup.DriveBackupWorker.schedule(this)
         appScope.launch {
             container.financeRepository.ensureDefaultCategories()
             container.syncSmsNow()

@@ -43,6 +43,16 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.serialization.json.Json
 
+/**
+ * Stable key for a merchant name ("PAANS KING Dlf" -> "paans king dlf"). Null for generic bank labels,
+ * which cover many unrelated payments and must never become a rule.
+ */
+fun merchantKey(merchant: String): String? {
+    val k = merchant.lowercase().replace(Regex("[^a-z0-9 ]"), " ").replace(Regex("\\s+"), " ").trim()
+    if (k.length < 3 || Regex("""\bbank\b|^upi\b|^transaction$""").containsMatchIn(k)) return null
+    return k
+}
+
 /** Notes marker on a transaction already used to pay an EMI / bill / card. */
 const val LINKED_PAYMENT_PREFIX = "Paid: "
 
@@ -264,6 +274,44 @@ class FinanceRepository(
                 payment.copy(lastPaidMillis = paidWith.timestampMillis, nextDueDateMillis = nextDueMillis, isConfirmed = true)
             )
         }
+    }
+
+    /**
+     * Remembers "this merchant goes in this category" from a user's pick, and files every other
+     * uncategorised transaction from the same merchant. Returns how many extra were filed.
+     */
+    suspend fun learnMerchantCategory(merchant: String, categoryId: String): Int {
+        val key = merchantKey(merchant) ?: return 0
+        prefsRepo.putMerchantRule(key, categoryId)
+        return applyMerchantRules()
+    }
+
+    /** Files uncategorised, unreviewed income/expense transactions whose merchant has a learned rule. */
+    suspend fun applyMerchantRules(): Int {
+        val cats = dao.getCategoriesOnce().associateBy { it.id }
+        val all = dao.getTransactionsOnce()
+        // Past choices the user made by hand count as rules too (latest pick per merchant wins);
+        // explicit rules from learnMerchantCategory override them.
+        val implicit = all.filter {
+            !it.isDeleted && it.isReviewed && it.categoryId != null &&
+                cats[it.categoryId]?.accountingRole != com.example.data.local.entity.CategoryAccountingRole.TRANSFER.name
+        }.sortedBy { it.updatedAt }.mapNotNull { t -> merchantKey(t.merchant)?.let { it to t.categoryId!! } }.toMap()
+        val rules = implicit + prefsRepo.getMerchantRules()
+        val updates = all.mapNotNull { tx ->
+            if (tx.isDeleted || tx.categoryId != null) return@mapNotNull null
+            if (tx.type != TransactionType.EXPENSE.name && tx.type != TransactionType.INCOME.name) return@mapNotNull null
+            val cat = merchantKey(tx.merchant)?.let(rules::get)?.let(cats::get)
+                ?: TransactionParserEngine.suggestCategoryForText(
+                    tx.merchant, tx.merchant.lowercase(), tx.type == TransactionType.INCOME.name, cats.values.toList()
+                )
+                ?: return@mapNotNull null
+            // Only file into a category of the same direction (expense vs income).
+            val catIsIncome = cat.type == com.example.data.local.entity.CategoryType.INCOME.name
+            if (catIsIncome != (tx.type == TransactionType.INCOME.name)) return@mapNotNull null
+            tx.copy(categoryId = cat.id, updatedAt = System.currentTimeMillis(), revision = tx.revision + 1)
+        }
+        if (updates.isNotEmpty()) dao.upsertTransactions(updates)
+        return updates.size
     }
 
     private fun linkNote(existing: String, what: String) =
@@ -758,6 +806,7 @@ class FinanceRepository(
             }
         }
         if (toPost.isNotEmpty()) mirrorEntities()
+        applyMerchantRules()
 
         return SmsSyncResult(accountsTouched, cardsTouched, emisTouched, detectionsAdded, insights)
     }

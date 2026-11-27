@@ -121,4 +121,11 @@ class StatementTextParserTest {
             println("${f.name.take(16)} CARD ${StatementTextParser.parse(t)} ACCT ${StatementTextParser.parseAccount(t)}")
         }
     }
+
+    @Test
+    fun merchantKeysAreStableAndSkipGenericBankLabels() {
+        assertEquals("paans king dlf", com.example.data.repository.merchantKey("PAANS KING Dlf"))
+        assertEquals(com.example.data.repository.merchantKey("Paans King DLF "), com.example.data.repository.merchantKey("PAANS  KING-Dlf"))
+        assertEquals(null, com.example.data.repository.merchantKey("ICICI Bank"))
+    }
 }

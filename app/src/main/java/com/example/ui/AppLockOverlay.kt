@@ -41,6 +41,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
@@ -55,6 +56,77 @@ import com.example.ui.theme.appButtonShapes
 import com.example.ui.theme.rememberHaptics
 import com.example.ui.theme.statePulse
 
+const val PIN_LENGTH = 4
+
+/**
+ * Standard PIN entry: [PIN_LENGTH] dots plus a 3x4 number pad. Calls [onComplete] as soon as the
+ * last digit is typed; the caller clears [pin] to retry.
+ */
+@Composable
+fun PinPad(
+    pin: String,
+    onPinChange: (String) -> Unit,
+    onComplete: (String) -> Unit,
+    isError: Boolean = false,
+    modifier: Modifier = Modifier
+) {
+    val haptic = rememberHaptics()
+    fun type(d: String) {
+        if (pin.length >= PIN_LENGTH) return
+        haptic(ExpressiveHaptic.Tap)
+        val next = pin + d
+        onPinChange(next)
+        if (next.length == PIN_LENGTH) onComplete(next)
+    }
+    Column(
+        modifier = modifier.widthIn(max = 288.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier
+                .padding(bottom = 14.dp)
+                .testTag("app_lock_pin_input")
+                .semantics { contentDescription = "${pin.length} of $PIN_LENGTH digits entered" }
+        ) {
+            repeat(PIN_LENGTH) { index ->
+                val filled = index < pin.length
+                Surface(
+                    shape = CircleShape,
+                    color = when {
+                        isError -> MaterialTheme.colorScheme.error
+                        filled -> MaterialTheme.colorScheme.primary
+                        else -> MaterialTheme.colorScheme.surfaceContainerHighest
+                    },
+                    modifier = Modifier.size(if (filled) 16.dp else 14.dp)
+                ) {}
+            }
+        }
+        listOf(listOf("1", "2", "3"), listOf("4", "5", "6"), listOf("7", "8", "9"), listOf("", "0", "<")).forEach { rowKeys ->
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                rowKeys.forEach { k ->
+                    val keyModifier = Modifier.weight(1f).height(58.dp)
+                    when (k) {
+                        "" -> Spacer(keyModifier)
+                        "<" -> FilledTonalButton(
+                            onClick = {
+                                if (pin.isNotEmpty()) { haptic(ExpressiveHaptic.Tick); onPinChange(pin.dropLast(1)) }
+                            },
+                            shapes = appButtonShapes(),
+                            modifier = keyModifier
+                        ) { Icon(Icons.AutoMirrored.Filled.Backspace, contentDescription = "Delete digit") }
+                        else -> FilledTonalButton(onClick = { type(k) }, shapes = appButtonShapes(), modifier = keyModifier) {
+                            Text(k, style = ExpressiveTextStyles.numeralMedium)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
 @Composable
 fun AppLockOverlay(
     onVerifyPin: (String, onResult: (Boolean) -> Unit) -> Unit
@@ -64,27 +136,11 @@ fun AppLockOverlay(
     var errorPulse by remember { mutableStateOf(0) }
     val haptic = rememberHaptics()
 
-    val submitUnlock = {
-        if (pinInput.length >= 4) {
-            onVerifyPin(pinInput) { matched ->
-                if (matched) {
-                    haptic(ExpressiveHaptic.Confirm)
-                } else {
-                    haptic(ExpressiveHaptic.Reject)
-                    errorMsg = "Incorrect PIN. Try again."
-                    errorPulse++
-                    pinInput = ""
-                }
-            }
-        }
-    }
-
     Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .verticalScroll(rememberScrollState())
-                .imePadding()
                 .padding(28.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center
@@ -96,160 +152,36 @@ fun AppLockOverlay(
                 size = 84.dp,
                 modifier = Modifier.statePulse(errorPulse, squash = 0.9f)
             ) {
-                Icon(
-                    imageVector = Icons.Filled.Lock,
-                    contentDescription = null,
-                    modifier = Modifier.size(36.dp)
-                )
+                Icon(imageVector = Icons.Filled.Lock, contentDescription = null, modifier = Modifier.size(36.dp))
             }
             Spacer(Modifier.height(18.dp))
-            Text("VAULT LOCKED", style = ExpressiveTextStyles.eyebrow, color = MaterialTheme.colorScheme.primary)
-            Spacer(Modifier.height(6.dp))
-            Text("OpenFinance", style = MaterialTheme.typography.headlineMediumEmphasized)
+            Text("OpenFinance is locked", style = MaterialTheme.typography.headlineSmallEmphasized)
             Spacer(Modifier.height(6.dp))
             Text(
-                "Enter your App Lock PIN to access your accounts and statements.",
+                errorMsg ?: "Enter your PIN",
                 style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                textAlign = TextAlign.Center
+                color = if (errorMsg != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Assertive }
             )
-            Spacer(Modifier.height(22.dp))
-
-            // Tactile dot strip showing entered PIN length (minimum 4)
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                val dotCount = maxOf(4, pinInput.length)
-                repeat(dotCount.coerceAtMost(6)) { index ->
-                    val filled = index < pinInput.length
-                    Surface(
-                        shape = CircleShape,
-                        color = when {
-                            errorMsg != null -> MaterialTheme.colorScheme.error
-                            filled -> MaterialTheme.colorScheme.primary
-                            else -> MaterialTheme.colorScheme.surfaceContainerHighest
-                        },
-                        modifier = Modifier.size(if (filled) 14.dp else 12.dp)
-                    ) {}
-                }
-            }
-
-            Spacer(Modifier.height(18.dp))
-
-            OutlinedTextField(
-                value = pinInput,
-                onValueChange = {
-                    if (it.length <= 6 && it.all(Char::isDigit)) {
-                        pinInput = it
-                        errorMsg = null
-                    }
-                },
-                label = { Text("App PIN") },
+            Spacer(Modifier.height(24.dp))
+            PinPad(
+                pin = pinInput,
+                onPinChange = { pinInput = it; errorMsg = null },
                 isError = errorMsg != null,
-                supportingText = errorMsg?.let { msg ->
-                    {
-                        Text(
-                            text = msg,
-                            color = MaterialTheme.colorScheme.error,
-                            modifier = Modifier.semantics { liveRegion = LiveRegionMode.Assertive }
-                        )
-                    }
-                },
-                shape = ExpressiveShapes.CardLarge,
-                visualTransformation = PasswordVisualTransformation(),
-                keyboardOptions = KeyboardOptions(
-                    keyboardType = KeyboardType.NumberPassword,
-                    imeAction = ImeAction.Done
-                ),
-                keyboardActions = KeyboardActions(onDone = { submitUnlock() }),
-                singleLine = true,
-                modifier = Modifier
-                    .widthIn(max = 320.dp)
-                    .fillMaxWidth()
-                    .testTag("app_lock_pin_input")
-            )
-            Spacer(Modifier.height(14.dp))
-
-            // Expressive tactile digit pad for one-handed unlock without relying only on keyboard
-            Column(
-                modifier = Modifier.widthIn(max = 288.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                listOf(
-                    listOf("1", "2", "3"),
-                    listOf("4", "5", "6"),
-                    listOf("7", "8", "9")
-                ).forEach { rowDigits ->
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        rowDigits.forEach { d ->
-                            FilledTonalButton(
-                                onClick = {
-                                    if (pinInput.length < 6) {
-                                        haptic(ExpressiveHaptic.Tap)
-                                        pinInput += d
-                                        errorMsg = null
-                                    }
-                                },
-                                shapes = appButtonShapes(),
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .height(54.dp)
-                            ) {
-                                Text(d, style = ExpressiveTextStyles.numeralMedium)
-                            }
+                onComplete = { entered ->
+                    onVerifyPin(entered) { matched ->
+                        if (matched) {
+                            haptic(ExpressiveHaptic.Confirm)
+                        } else {
+                            haptic(ExpressiveHaptic.Reject)
+                            errorMsg = "Wrong PIN. Try again."
+                            errorPulse++
+                            pinInput = ""
                         }
                     }
                 }
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    FilledTonalButton(
-                        onClick = {
-                            if (pinInput.isNotEmpty()) {
-                                haptic(ExpressiveHaptic.Tick)
-                                pinInput = pinInput.dropLast(1)
-                            }
-                        },
-                        shapes = appButtonShapes(),
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(54.dp)
-                    ) {
-                        Icon(Icons.AutoMirrored.Filled.Backspace, contentDescription = "Backspace")
-                    }
-                    FilledTonalButton(
-                        onClick = {
-                            if (pinInput.length < 6) {
-                                haptic(ExpressiveHaptic.Tap)
-                                pinInput += "0"
-                                errorMsg = null
-                            }
-                        },
-                        shapes = appButtonShapes(),
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(54.dp)
-                    ) {
-                        Text("0", style = ExpressiveTextStyles.numeralMedium)
-                    }
-                    Button(
-                        onClick = submitUnlock,
-                        enabled = pinInput.length >= 4,
-                        shapes = appButtonShapes(),
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(54.dp)
-                            .testTag("app_lock_unlock_button")
-                    ) {
-                        Icon(Icons.Filled.LockOpen, contentDescription = "Unlock")
-                    }
-                }
-            }
+            )
         }
     }
 }

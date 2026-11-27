@@ -42,6 +42,8 @@ object DemoDataSeeder {
         CategoryEntity(id = "cat_lent", name = "Money Lent", type = CategoryType.EXPENSE.name, iconName = "volunteer_activism", colorHex = 0xFF00897B, isDefault = true, accountingRole = CategoryAccountingRole.TRANSFER.name, sortOrder = 30),
         CategoryEntity(id = "cat_borrowed", name = "Money Borrowed", type = CategoryType.EXPENSE.name, iconName = "handshake", colorHex = 0xFF8D6E63, isDefault = true, accountingRole = CategoryAccountingRole.TRANSFER.name, sortOrder = 31),
         CategoryEntity(id = "cat_settlement", name = "Settlement", type = CategoryType.EXPENSE.name, iconName = "task_alt", colorHex = 0xFF5C6BC0, isDefault = true, accountingRole = CategoryAccountingRole.TRANSFER.name, sortOrder = 32),
+        // Own savings coming back, not income.
+        CategoryEntity(id = "cat_pf", name = "PF Withdrawal", type = CategoryType.INCOME.name, iconName = "savings", colorHex = 0xFF2E7D32, isDefault = true, accountingRole = CategoryAccountingRole.TRANSFER.name, sortOrder = 33),
         CategoryEntity(id = "cat_emi", name = "Loan & EMI", type = CategoryType.EXPENSE.name, iconName = "account_balance", colorHex = 0xFF455A64, isDefault = true, accountingRole = CategoryAccountingRole.DEBT_SERVICE.name, sortOrder = 8),
         CategoryEntity(id = "cat_entertainment", name = "Entertainment", type = CategoryType.EXPENSE.name, iconName = "movie", colorHex = 0xFFEF6C00, isDefault = true, accountingRole = CategoryAccountingRole.EXPENSE.name, sortOrder = 9),
         CategoryEntity(id = "cat_education", name = "Education", type = CategoryType.EXPENSE.name, iconName = "school", colorHex = 0xFF283593, isDefault = true, accountingRole = CategoryAccountingRole.EXPENSE.name, sortOrder = 10),

@@ -66,7 +66,7 @@ import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.MediumFlexibleTopAppBar
+import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -211,19 +211,11 @@ fun ActivityScreen(viewModel: ActivityViewModel) {
                         }
                     }
                 } else {
-                    MediumFlexibleTopAppBar(
+                    TopAppBar(
                         title = {
                             Text(
                                 text = "Activity",
-                                style = MaterialTheme.typography.headlineMediumEmphasized
-                            )
-                        },
-                        subtitle = {
-                            val pendingTotal = state.pendingDetections.size + state.filteredPending.size + state.needsCategorization.size
-                            Text(
-                                text = "${state.filteredConfirmed.size} ENTRIES · $pendingTotal REVIEW",
-                                style = ExpressiveTextStyles.eyebrow,
-                                color = if (pendingTotal > 0) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                                style = MaterialTheme.typography.headlineSmallEmphasized
                             )
                         },
                         actions = {

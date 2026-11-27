@@ -36,7 +36,7 @@ class OpenFinanceNotificationListener : NotificationListenerService() {
         scope.launch {
             val prefs = app.container.preferencesRepository.preferences.first()
             // Strict package-level filtering: ignore all non-enabled apps immediately
-            if (pkg !in prefs.enabledNotificationPackages) return@launch
+            if (com.example.data.preferences.DEFAULT_SUPPORTED_APPS.none { it.packageName == pkg }) return@launch // every supported payment app is read
 
             val label = DEFAULT_SUPPORTED_APPS.firstOrNull { it.packageName == pkg }?.appName ?: pkg
             app.container.financeRepository.ingestRawTextDetection(

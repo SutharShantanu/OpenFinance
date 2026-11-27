@@ -39,6 +39,15 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ImportExport
+import androidx.compose.material.icons.filled.Fingerprint
+import androidx.compose.material.icons.filled.CloudDownload
+import androidx.compose.material.icons.filled.CloudUpload
+import androidx.compose.material.icons.filled.FileDownload
+import androidx.compose.material.icons.filled.FileUpload
+import androidx.compose.material.icons.filled.CalendarMonth
+import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.CreditCard
 import androidx.compose.material.icons.filled.AccountBalance
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AutoAwesome
@@ -46,6 +55,7 @@ import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Work
+import androidx.compose.material.icons.filled.Savings
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Email
@@ -74,7 +84,7 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.MediumFlexibleTopAppBar
+import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
@@ -90,6 +100,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -151,13 +162,16 @@ private enum class SettingsSection(
     val subtitle: String,
     val icon: ImageVector
 ) {
-    ACCOUNTS("Accounts & SIM Discovery", "Bank accounts, reconciliation & SMS sync", Icons.Filled.AccountBalance),
+    ACCOUNTS("Accounts & Cards", "Bank accounts and credit cards found from SMS", Icons.Filled.AccountBalance),
     SALARY("Salary & Income", "CTC, fixed/variable split & PF: the base for Health", Icons.Filled.Work),
     STATEMENTS("Gmail Statements", "Automated credit-card PDF parsing & passwords", Icons.Filled.Email),
     APPEARANCE("Appearance & Motion", "Theme, palettes, typography, AMOLED & haptics", Icons.Filled.Palette),
-    DETECTION("Detection, CSV & AI Lab", "Notification listener, auto-post, BYOK AI", Icons.Filled.AutoAwesome),
-    SECURITY("Security & Backups", "Hide balances, App Lock PIN & .pwbackup vault", Icons.Filled.Security),
-    ALERTS("Reminders & Sync", "Alert notifications & local outbox", Icons.Filled.Notifications)
+    DETECTION("AI Assistant", "Optional private AI with your own key", Icons.Filled.AutoAwesome),
+    IMPORT_EXPORT("Import & Export", "CSV import, CSV / JSON export", Icons.Filled.ImportExport),
+    SECURITY("Security & Backups", "App lock, fingerprint & Google Drive backup", Icons.Filled.Security),
+    ALERTS("Reminders", "Bill, EMI, budget and goal alerts", Icons.Filled.Notifications),
+    PERMISSIONS("Permissions", "SMS, notifications & Gmail access", Icons.Filled.Lock),
+    ABOUT("About", "Version, privacy & where your data lives", Icons.Filled.Info)
 }
 
 @Composable
@@ -168,6 +182,7 @@ fun SettingsScreen(
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val salaryRecordsForOverview by viewModel.salaryRecords.collectAsStateWithLifecycle()
+    var accountsTab by remember { mutableStateOf(0) }
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val haptic = rememberHaptics()
@@ -208,6 +223,28 @@ fun SettingsScreen(
         else viewModel.showStatusMessage("Gmail not connected.")
     }
 
+    val googleAuthLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartIntentSenderForResult()
+    ) { res ->
+        if (res.resultCode == android.app.Activity.RESULT_OK) {
+            val token = runCatching {
+                com.google.android.gms.auth.api.identity.Identity.getAuthorizationClient(context)
+                    .getAuthorizationResultFromIntent(res.data).accessToken
+            }.getOrNull()
+            viewModel.onGoogleAuthorized(token)
+        } else viewModel.showStatusMessage("Google sign-in cancelled.")
+    }
+    val googleSignIn: () -> Unit = {
+        com.google.android.gms.auth.api.identity.Identity.getAuthorizationClient(context)
+            .authorize(com.example.platform.auth.GoogleAccount.authorizationRequest())
+            .addOnSuccessListener { r ->
+                val pending = r.pendingIntent
+                if (r.hasResolution() && pending != null) {
+                    googleAuthLauncher.launch(androidx.activity.result.IntentSenderRequest.Builder(pending.intentSender).build())
+                } else viewModel.onGoogleAuthorized(r.accessToken)
+            }
+            .addOnFailureListener { viewModel.showStatusMessage("Google sign-in failed: ${it.message}") }
+    }
     val connectGmail: () -> Unit = {
         Identity.getAuthorizationClient(context)
             .authorize(GmailStatements.authorizationRequest())
@@ -324,6 +361,8 @@ fun SettingsScreen(
                 Row(modifier = Modifier.fillMaxSize()) {
                     SettingsOverviewPane(
                         salaryRecords = salaryRecordsForOverview,
+                        onGoogleSignIn = googleSignIn,
+                        onGoogleSignOut = viewModel::signOutGoogle,
                         state = state,
                         searchQuery = searchQuery,
                         selectedSection = detailSection,
@@ -341,6 +380,8 @@ fun SettingsScreen(
                         showBack = false,
                         onBack = {},
                         onOpenDiscovery = { viewModel.syncFromSms() },
+                        accountsTab = accountsTab,
+                        onAccountsTabChange = { accountsTab = it },
                         onDeleteAccount = { deleteAccountTarget = it },
                         onConnectGmail = connectGmail,
                         onOpenStatementIdentity = { showStatementIdentity = true },
@@ -375,6 +416,8 @@ fun SettingsScreen(
                     if (section == null) {
                         SettingsOverviewPane(
                         salaryRecords = salaryRecordsForOverview,
+                        onGoogleSignIn = googleSignIn,
+                        onGoogleSignOut = viewModel::signOutGoogle,
                             state = state,
                             searchQuery = searchQuery,
                             selectedSection = null,
@@ -394,6 +437,8 @@ fun SettingsScreen(
                             showBack = true,
                             onBack = { activeSection = null },
                             onOpenDiscovery = { viewModel.syncFromSms() },
+                        accountsTab = accountsTab,
+                        onAccountsTabChange = { accountsTab = it },
                             onDeleteAccount = { deleteAccountTarget = it },
                             onConnectGmail = connectGmail,
                             onOpenStatementIdentity = { showStatementIdentity = true },
@@ -447,7 +492,8 @@ fun SettingsScreen(
                 viewModel.disconnectAi()
                 showAiConfig = false
             },
-            onDismiss = { showAiConfig = false }
+            onDismiss = { showAiConfig = false },
+            loadModels = viewModel::loadAiModels
         )
     }
 
@@ -529,19 +575,42 @@ fun SettingsScreen(
                             .fillMaxWidth()
                             .testTag("field_statement_name")
                     )
-                    OutlinedTextField(
-                        value = dob,
-                        onValueChange = { v -> dob = v.filter(Char::isDigit).take(8) },
-                        label = { Text("Date of birth (DDMMYYYY)") },
-                        singleLine = true,
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
-                        visualTransformation = PasswordVisualTransformation(),
-                        isError = dob.isNotEmpty() && !dobOk,
-                        shape = ExpressiveShapes.CardCompact,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("field_statement_dob")
-                    )
+                    // Real date picker; stored as DDMMYYYY for the password recipes.
+                    var pickingDob by remember { mutableStateOf(false) }
+                    OutlinedButton(
+                        onClick = { pickingDob = true },
+                        shapes = appButtonShapes(),
+                        modifier = Modifier.fillMaxWidth().testTag("field_statement_dob")
+                    ) {
+                        Icon(Icons.Filled.CalendarMonth, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            if (dobOk) "Date of birth: ${dob.substring(0, 2)}/${dob.substring(2, 4)}/${dob.substring(4)}"
+                            else "Pick date of birth"
+                        )
+                    }
+                    if (pickingDob) {
+                        val pickerState = androidx.compose.material3.rememberDatePickerState(
+                            initialDisplayMode = androidx.compose.material3.DisplayMode.Input
+                        )
+                        androidx.compose.material3.DatePickerDialog(
+                            onDismissRequest = { pickingDob = false },
+                            confirmButton = {
+                                TextButton(onClick = {
+                                    pickerState.selectedDateMillis?.let { ms ->
+                                        val c = java.util.Calendar.getInstance(java.util.TimeZone.getTimeZone("UTC")).apply { timeInMillis = ms }
+                                        dob = "%02d%02d%04d".format(
+                                            c.get(java.util.Calendar.DAY_OF_MONTH), c.get(java.util.Calendar.MONTH) + 1, c.get(java.util.Calendar.YEAR)
+                                        )
+                                    }
+                                    pickingDob = false
+                                }) { Text("OK") }
+                            },
+                            dismissButton = { TextButton(onClick = { pickingDob = false }) { Text("Cancel") } }
+                        ) {
+                            androidx.compose.material3.DatePicker(state = pickerState, title = { Text("Date of birth", modifier = Modifier.padding(start = 24.dp, top = 16.dp)) })
+                        }
+                    }
                 }
             },
             confirmButton = {
@@ -667,7 +736,9 @@ private fun SettingsOverviewPane(
     onSelectSection: (SettingsSection) -> Unit,
     onOpenDiscovery: () -> Unit,
     modifier: Modifier = Modifier,
-    salaryRecords: List<com.example.data.local.entity.SalaryRecordEntity> = emptyList()
+    salaryRecords: List<com.example.data.local.entity.SalaryRecordEntity> = emptyList(),
+    onGoogleSignIn: () -> Unit = {},
+    onGoogleSignOut: () -> Unit = {}
 ) {
     val p = state.prefs
     val activeAccounts = remember(state.accountSummaries) { state.accountSummaries.filter { !it.account.isArchived } }
@@ -680,15 +751,8 @@ private fun SettingsOverviewPane(
     }
 
     Column(modifier = modifier) {
-        MediumFlexibleTopAppBar(
-            title = { Text("Settings", style = MaterialTheme.typography.headlineMediumEmphasized) },
-            subtitle = {
-                Text(
-                    "LOCAL-FIRST VAULT · ${activeAccounts.size} ACCOUNTS",
-                    style = ExpressiveTextStyles.eyebrow,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            },
+        TopAppBar(
+            title = { Text("Settings", style = MaterialTheme.typography.headlineSmallEmphasized) },
             colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background)
         )
 
@@ -724,6 +788,7 @@ private fun SettingsOverviewPane(
 
             if (searchQuery.isBlank()) {
                 item {
+                    // Account card: who is signed in, or one tap to sign in with Google.
                     Card(
                         shape = ExpressiveShapes.CardLarge,
                         colors = CardDefaults.cardColors(
@@ -731,39 +796,48 @@ private fun SettingsOverviewPane(
                             contentColor = MaterialTheme.colorScheme.onPrimaryContainer
                         )
                     ) {
-                        Column(
-                            modifier = Modifier.padding(18.dp),
-                            verticalArrangement = Arrangement.spacedBy(12.dp)
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(16.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(14.dp)
                         ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(12.dp)
-                            ) {
-                                ExpressiveShapeSeat(
-                                    seed = "vault_shield",
-                                    containerColor = MaterialTheme.colorScheme.surface,
-                                    contentColor = MaterialTheme.colorScheme.primary,
-                                    size = 48.dp
-                                ) {
-                                    Icon(Icons.Filled.Shield, contentDescription = null, modifier = Modifier.size(24.dp))
-                                }
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text("On-Device Financial Vault", style = MaterialTheme.typography.titleMediumEmphasized)
-                                    Text(
-                                        "Zero cloud uploads. Encrypted PIN, Keystore AI key & local statement PDF parsing.",
-                                        style = MaterialTheme.typography.bodySmall
-                                    )
+                            val signedIn = p.googleEmail.isNotBlank()
+                            if (signedIn && p.googlePhotoUrl.isNotBlank()) {
+                                coil.compose.AsyncImage(
+                                    model = p.googlePhotoUrl,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(52.dp).clip(CircleShape)
+                                )
+                            } else {
+                                Surface(shape = CircleShape, color = MaterialTheme.colorScheme.primary, modifier = Modifier.size(52.dp)) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Text(
+                                            p.googleName.take(1).ifBlank { "G" },
+                                            style = MaterialTheme.typography.titleLarge,
+                                            color = MaterialTheme.colorScheme.onPrimary
+                                        )
+                                    }
                                 }
                             }
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Button(
-                                    onClick = onOpenDiscovery,
-                                    shapes = appButtonShapes(),
-                                    modifier = Modifier.weight(1f)
-                                ) {
-                                    Icon(Icons.Filled.Sms, contentDescription = null, modifier = Modifier.size(16.dp))
-                                    Spacer(Modifier.width(6.dp))
-                                    Text("SIM Sync", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    if (signedIn) p.googleName.ifBlank { "Google account" } else "Sign in with Google",
+                                    style = MaterialTheme.typography.titleMediumEmphasized,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    if (signedIn) p.googleEmail else "Your data stays on this phone either way.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            if (signedIn) {
+                                OutlinedButton(onClick = onGoogleSignOut, shapes = appButtonShapes()) { Text("Sign out") }
+                            } else {
+                                Button(onClick = onGoogleSignIn, shapes = appButtonShapes(), modifier = Modifier.testTag("btn_google_sign_in")) {
+                                    Text("Sign in")
                                 }
                             }
                         }
@@ -775,7 +849,7 @@ private fun SettingsOverviewPane(
                 Column(verticalArrangement = Arrangement.spacedBy(ListStyle.Segmented.gap)) {
                     filteredSections.forEachIndexed { idx, section ->
                         val dynamicSubtitle = when (section) {
-                            SettingsSection.ACCOUNTS -> "${activeAccounts.size} active accounts · SIM/SMS discovery"
+                            SettingsSection.ACCOUNTS -> "${activeAccounts.size} accounts · cards · from bank SMS"
                             SettingsSection.SALARY -> salaryRecords.firstOrNull()?.let {
                                 "In-hand ${com.example.core.util.MoneyFormatter.formatCompactPaise(it.actualInHandPaise, p.hideBalances)}/mo · CTC ${com.example.core.util.MoneyFormatter.formatCompactPaise(it.annualCtcPaise, p.hideBalances)}"
                             } ?: "Add your CTC so Health uses salary, not all credits"
@@ -784,10 +858,13 @@ private fun SettingsOverviewPane(
                             } else {
                                 "Connect Gmail for e-statements"
                             }
-                            SettingsSection.APPEARANCE -> "${p.themeMode.label} · ${if (p.dynamicColorEnabled) "Wallpaper" else p.accentPalette.label}${if (p.amoledBlackEnabled) " · AMOLED" else ""}"
-                            SettingsSection.DETECTION -> if (p.aiEnabled && p.hasAiKey) "Listener, parser & ${p.aiProvider.label}" else "SMS listener, CSV import & BYOK AI"
-                            SettingsSection.SECURITY -> if (p.appLockEnabled) "PIN Lock active · Vault backup" else "Balance privacy, PIN & .pwbackup"
-                            SettingsSection.ALERTS -> "Reminders & sync outbox"
+                            SettingsSection.APPEARANCE -> "${p.themeMode.label} · ${if (p.dynamicColorEnabled) "Wallpaper" else p.accentPalette.label}"
+                            SettingsSection.DETECTION -> if (p.aiEnabled && p.hasAiKey) "${p.aiProvider.label} · on" else "Optional · bring your own key"
+                            SettingsSection.IMPORT_EXPORT -> "Bring in CSVs or take your data out"
+                            SettingsSection.SECURITY -> listOfNotNull(if (p.hasAppPin) "App lock on" else "App lock off", if (p.driveBackupEnabled) "Drive backup on" else null).joinToString(" · ")
+                            SettingsSection.ALERTS -> listOf(p.notifyCardReminders, p.notifyEmiReminders, p.notifyRecurringReminders, p.notifyBudgetAlerts, p.notifySalaryReminders, p.notifyGoalMilestones).count { it }.let { "$it of 6 reminders on" }
+                            SettingsSection.PERMISSIONS -> "Check what OpenFinance can read"
+                            SettingsSection.ABOUT -> "OpenFinance · on-device"
                         }
                         ExpressiveSegmentedItem(
                             index = idx,
@@ -827,6 +904,8 @@ private fun SettingsDetailPane(
     onOpenDiscovery: () -> Unit,
     onDeleteAccount: (AccountEntity) -> Unit,
     onConnectGmail: () -> Unit,
+    accountsTab: Int = 0,
+    onAccountsTabChange: (Int) -> Unit = {},
     onOpenStatementIdentity: () -> Unit,
     onEditStatementPassword: (String) -> Unit,
     onOpenAiConfig: () -> Unit,
@@ -850,7 +929,7 @@ private fun SettingsDetailPane(
     }
 
     Column(modifier = modifier.background(MaterialTheme.colorScheme.background)) {
-        MediumFlexibleTopAppBar(
+        TopAppBar(
             title = { Text(section.title, style = MaterialTheme.typography.headlineSmallEmphasized) },
             navigationIcon = {
                 if (showBack) RoundBackButton(onClick = onBack)
@@ -886,50 +965,119 @@ private fun SettingsDetailPane(
                         }
                     }
 
-                    val active = state.accountSummaries.filter { !it.account.isArchived }
-                    if (active.isEmpty()) {
+                    item {
+                        ExpressiveConnectedButtonGroup(
+                            options = listOf(ConnectedGroupOption(0, "Bank accounts"), ConnectedGroupOption(1, "Credit cards")),
+                            selected = accountsTab,
+                            onSelect = onAccountsTabChange
+                        )
+                    }
+                    if (accountsTab == 1) {
                         item {
-                            EmptyStateCard(
-                                icon = Icons.Filled.AccountBalance,
-                                title = "No linked accounts",
-                                subtitle = "Allow SMS access, then scan: accounts appear as soon as your bank sends a balance or transaction SMS.",
-                                primaryActionLabel = "Scan bank SMS",
-                                onPrimaryAction = onOpenDiscovery,
-                                modifier = Modifier.testTag("btn_empty_link_sim")
-                            )
-                        }
-                    } else {
-                        item {
-                            Column(verticalArrangement = Arrangement.spacedBy(ListStyle.Segmented.gap)) {
-                                active.forEachIndexed { idx, summary ->
-                                    ExpressiveSegmentedItem(
-                                        index = idx,
-                                        count = active.size,
-                                        headline = summary.account.name,
-                                        supporting = "${summary.account.institution.ifBlank { summary.account.type }} · ••${summary.account.lastFourDigits.ifBlank { "—" }} · " +
-                                            when (summary.account.balanceProvenance) {
-                                                BalanceProvenance.DISCOVERED.name -> "from bank SMS"
-                                                BalanceProvenance.RECONCILED.name -> "set earlier, updates on next bank SMS"
-                                                else -> summary.account.balanceProvenance.lowercase()
+                            val cards by viewModel.cardSummaries.collectAsStateWithLifecycle()
+                            if (cards.isEmpty()) {
+                                EmptyStateCard(
+                                    icon = Icons.Filled.CreditCard,
+                                    title = "No credit cards yet",
+                                    subtitle = "Cards appear from card SMS (spends, payments, statements) and e-mailed card statements.",
+                                    primaryActionLabel = "Scan bank SMS",
+                                    onPrimaryAction = onOpenDiscovery
+                                )
+                            } else {
+                                val syncCards = { if (p.gmailConnected) viewModel.syncEmailStatements() else viewModel.syncFromSms() }
+                                FilledTonalButton(onClick = syncCards, shapes = appButtonShapes(), modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp)) {
+                                    Icon(Icons.Filled.Sync, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.width(6.dp))
+                                    Text(if (p.gmailConnected) "Sync all cards (SMS + statements)" else "Sync all cards from SMS")
+                                }
+                                Column(verticalArrangement = Arrangement.spacedBy(ListStyle.Segmented.gap)) {
+                                    cards.forEachIndexed { idx, cs ->
+                                        ExpressiveSegmentedItem(
+                                            index = idx,
+                                            count = cards.size,
+                                            headline = "${cs.card.bankName} ••${cs.card.lastFourDigits}",
+                                            supporting = buildString {
+                                                append("Due ${com.example.core.util.DateUtils.formatDayMonth(cs.nextDueDateMillis)}")
+                                                if (cs.card.creditLimitPaise > 0) append(" · ${cs.utilizationPercent}% of ${com.example.core.util.MoneyFormatter.formatCompactPaise(cs.card.creditLimitPaise, p.hideBalances)} limit")
+                                                append(" · from SMS & statements")
                                             },
-                                        trailing = {
-                                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                                AmountText(
-                                                    paise = summary.balancePaise,
-                                                    masked = p.hideBalances,
-                                                    style = MaterialTheme.typography.titleSmallEmphasized
-                                                )
-                                                IconButton(onClick = { onDeleteAccount(summary.account) }, shapes = appIconButtonShapes()) {
-                                                    Icon(Icons.Filled.Delete, contentDescription = "Archive account")
+                                            leading = { Icon(Icons.Filled.CreditCard, contentDescription = null) },
+                                            trailing = {
+                                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                                    AmountText(
+                                                        paise = cs.currentOutstandingPaise,
+                                                        masked = p.hideBalances,
+                                                        style = MaterialTheme.typography.titleSmallEmphasized
+                                                    )
+                                                    IconButton(onClick = syncCards, shapes = appIconButtonShapes()) {
+                                                        Icon(Icons.Filled.Sync, contentDescription = "Sync card ${cs.card.lastFourDigits}")
+                                                    }
+                                                    IconButton(onClick = { viewModel.archiveCard(cs.card) }, shapes = appIconButtonShapes()) {
+                                                        Icon(Icons.Filled.Delete, contentDescription = "Remove card ${cs.card.lastFourDigits}")
+                                                    }
                                                 }
                                             }
-                                        }
-                                    )
+                                        )
+                                    }
                                 }
                             }
                         }
+                    } else {
+                        val active = state.accountSummaries.filter { !it.account.isArchived }
+                        if (active.isEmpty()) {
+                            item {
+                                EmptyStateCard(
+                                    icon = Icons.Filled.AccountBalance,
+                                    title = "No linked accounts",
+                                    subtitle = "Allow SMS access, then scan: accounts appear as soon as your bank sends a balance or transaction SMS.",
+                                    primaryActionLabel = "Scan bank SMS",
+                                    onPrimaryAction = onOpenDiscovery,
+                                    modifier = Modifier.testTag("btn_empty_link_sim")
+                                )
+                            }
+                        } else {
+                            item {
+                                Column(verticalArrangement = Arrangement.spacedBy(ListStyle.Segmented.gap)) {
+                                    active.forEachIndexed { idx, summary ->
+                                        ExpressiveSegmentedItem(
+                                            index = idx,
+                                            count = active.size,
+                                            headline = summary.account.name,
+                                            supporting = "${summary.account.institution.ifBlank { summary.account.type }} · ••${summary.account.lastFourDigits.ifBlank { "—" }} · " +
+                                                when (summary.account.balanceProvenance) {
+                                                    BalanceProvenance.DISCOVERED.name -> "from bank SMS"
+                                                    BalanceProvenance.RECONCILED.name -> "set earlier, updates on next bank SMS"
+                                                    else -> summary.account.balanceProvenance.lowercase()
+                                                },
+                                            trailing = {
+                                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                                    AmountText(
+                                                        paise = summary.balancePaise,
+                                                        masked = p.hideBalances,
+                                                        style = MaterialTheme.typography.titleSmallEmphasized
+                                                    )
+                                                    IconButton(onClick = {
+                                                        val number = balanceEnquiryNumber(summary.account.institution.ifBlank { summary.account.name })
+                                                        if (number != null) {
+                                                            context.startActivity(Intent(Intent.ACTION_DIAL, android.net.Uri.parse("tel:$number")))
+                                                            viewModel.showStatusMessage("Give the missed call; the bank's balance SMS updates this account automatically.")
+                                                        } else viewModel.syncFromSms()
+                                                    }, shapes = appIconButtonShapes()) {
+                                                        Icon(Icons.Filled.Sync, contentDescription = "Refresh balance for ${summary.account.name}")
+                                                    }
+                                                    IconButton(onClick = { onDeleteAccount(summary.account) }, shapes = appIconButtonShapes()) {
+                                                        Icon(Icons.Filled.Delete, contentDescription = "Archive account")
+                                                    }
+                                                }
+                                            }
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                
                     }
-                }
+}
 
                 SettingsSection.SALARY -> {
                     item {
@@ -938,6 +1086,17 @@ private fun SettingsDetailPane(
                         var creating by remember { mutableStateOf(false) }
                         var deleting by remember { mutableStateOf<com.example.data.local.entity.SalaryRecordEntity?>(null) }
                         val latest = salaries.firstOrNull()
+                        var salaryTab by rememberSaveable { mutableStateOf(0) }
+                        ExpressiveConnectedButtonGroup(
+                            options = listOf(ConnectedGroupOption(0, "Salary"), ConnectedGroupOption(1, "PF")),
+                            selected = salaryTab,
+                            onSelect = { salaryTab = it },
+                            modifier = Modifier.padding(bottom = 12.dp)
+                        )
+                        if (salaryTab == 1) {
+                            val withdrawals by viewModel.pfWithdrawals.collectAsStateWithLifecycle()
+                            PfPanel(monthlyPfPaise = latest?.pfContributionPaise ?: 0L, withdrawals = withdrawals)
+                        } else {
                         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                             Button(
                                 onClick = { creating = true },
@@ -966,6 +1125,44 @@ private fun SettingsDetailPane(
                                     )
                                 }
                             }
+                        }
+                        // What actually reached the bank: salary vs variable, against the expected in-hand.
+                        val received by viewModel.salaryReceived.collectAsStateWithLifecycle()
+                        Column(modifier = Modifier.padding(top = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            SectionHeader(
+                                title = "Received in bank",
+                                subtitle = "Salary credited around the ${SALARY_PAY_DAY}rd; other credits count as variable pay" +
+                                    (latest?.let { " · expected in-hand ${com.example.core.util.MoneyFormatter.formatPaise(it.actualInHandPaise, masked = false)}/mo" } ?: "")
+                            )
+                            if (received.isEmpty()) {
+                                Text(
+                                    "No salary credits found yet. File your salary credit under \"Salary\" (and bonuses under \"Bonus & Side Income\") in Activity once; later ones from the same employer are filed automatically.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            } else {
+                                Column(verticalArrangement = Arrangement.spacedBy(ListStyle.Segmented.gap)) {
+                                    received.forEachIndexed { i, m ->
+                                        val expected = latest?.actualInHandPaise ?: 0L
+                                        val gap = m.salaryPaise - expected
+                                        ExpressiveSegmentedItem(
+                                            index = i, count = received.size,
+                                            headline = m.monthLabel,
+                                            supporting = buildString {
+                                                append("Salary ${com.example.core.util.MoneyFormatter.formatPaise(m.salaryPaise, masked = false)}")
+                                                if (m.variablePaise > 0) append(" · Variable ${com.example.core.util.MoneyFormatter.formatPaise(m.variablePaise, masked = false)}")
+                                                if (expected > 0 && m.salaryPaise > 0 && kotlin.math.abs(gap) >= 100_00) {
+                                                    append(if (gap < 0) " · ${com.example.core.util.MoneyFormatter.formatPaise(-gap, masked = false)} less than expected" else " · ${com.example.core.util.MoneyFormatter.formatPaise(gap, masked = false)} more than expected")
+                                                }
+                                            },
+                                            trailing = {
+                                                AmountText(paise = m.salaryPaise + m.variablePaise, masked = false, style = MaterialTheme.typography.titleSmallEmphasized)
+                                            }
+                                        )
+                                    }
+                                }
+                            }
+                        }
                         }
                         if (creating) {
                             com.example.ui.screens.planning.CreateSalarySheet(
@@ -1087,7 +1284,7 @@ private fun SettingsDetailPane(
                         Column(verticalArrangement = Arrangement.spacedBy(ListStyle.Segmented.gap)) {
                             ExpressiveSegmentedItem(
                                 index = 0,
-                                count = 4,
+                                count = 2,
                                 headline = "Dynamic Wallpaper Colors",
                                 supporting = "Derives Material You + Nothing OS wallpaper palette",
                                 trailing = {
@@ -1096,29 +1293,11 @@ private fun SettingsDetailPane(
                             )
                             ExpressiveSegmentedItem(
                                 index = 1,
-                                count = 4,
-                                headline = "AMOLED Pure Black",
-                                supporting = "True #000000 surfaces in dark theme",
-                                trailing = {
-                                    ExpressiveSwitch(checked = p.amoledBlackEnabled, onCheckedChange = viewModel::setAmoledBlack)
-                                }
-                            )
-                            ExpressiveSegmentedItem(
-                                index = 2,
-                                count = 4,
+                                count = 2,
                                 headline = "Expressive Haptics",
                                 supporting = "Tactile ticks & confirmations on controls",
                                 trailing = {
                                     ExpressiveSwitch(checked = p.hapticsEnabled, onCheckedChange = viewModel::setHapticsEnabled)
-                                }
-                            )
-                            ExpressiveSegmentedItem(
-                                index = 3,
-                                count = 4,
-                                headline = "Reduce Motion",
-                                supporting = "Replaces spring physics & wavy curves with instant transitions",
-                                trailing = {
-                                    ExpressiveSwitch(checked = p.reduceMotionOverride, onCheckedChange = viewModel::setReduceMotion)
                                 }
                             )
                         }
@@ -1186,182 +1365,340 @@ private fun SettingsDetailPane(
 
                 SettingsSection.DETECTION -> {
                     item {
-                        val listenerConnected = remember(context) {
-                            NotificationManagerCompat.getEnabledListenerPackages(context).contains(context.packageName)
-                        }
-                        Column(verticalArrangement = Arrangement.spacedBy(ListStyle.Segmented.gap)) {
+                        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Text(
+                                "Bank SMS and payment-app alerts are read automatically. Confident ones are added straight away; anything unclear waits in Activity → Review.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
                             ExpressiveSegmentedItem(
                                 index = 0,
-                                count = 5,
-                                headline = "Notification Listener",
-                                supporting = if (listenerConnected) "Connected for UPI & card alerts" else "Tap to grant Android notification access",
-                                onClick = onOpenNotificationListener,
-                                trailing = { ProvenanceBadge(if (listenerConnected) "Active" else "Enable") }
-                            )
-                            ExpressiveSegmentedItem(
-                                index = 1,
-                                count = 5,
-                                headline = "Auto-Post High Confidence",
-                                supporting = "Skip review queue when bank & amount confidence >= 90%",
-                                trailing = {
-                                    ExpressiveSwitch(checked = p.autoPostHighConfidence, onCheckedChange = viewModel::setAutoPostHighConfidence)
-                                }
-                            )
-                            ExpressiveSegmentedItem(
-                                index = 2,
-                                count = 5,
-                                headline = "Bank SMS Parser Test Bench",
-                                supporting = "Preview how OpenFinance extracts fields & balances",
-                                onClick = onOpenParserBench,
-                                leading = { Icon(Icons.Filled.Science, contentDescription = null) },
-                                trailing = { Icon(Icons.Filled.ChevronRight, contentDescription = null) }
-                            )
-                            ExpressiveSegmentedItem(
-                                index = 3,
-                                count = 5,
-                                headline = "Import Bank Statement CSV",
-                                supporting = "Import CSV rows into Activity > Review",
-                                onClick = onImportCsv,
-                                leading = { Icon(Icons.Filled.UploadFile, contentDescription = null) },
-                                trailing = { Icon(Icons.Filled.ChevronRight, contentDescription = null) }
-                            )
-                            ExpressiveSegmentedItem(
-                                index = 4,
-                                count = 5,
-                                headline = "Private AI (BYOK)",
-                                supporting = if (p.aiEnabled && p.hasAiKey) "${p.aiProvider.label} · ${p.aiModelName}" else "Optional Gemini / OpenAI key stored in Keystore",
+                                count = 1,
+                                headline = "Private AI (bring your own key)",
+                                supporting = if (p.aiEnabled && p.hasAiKey) "${p.aiProvider.label} · ${p.aiModelName}" else "Optional: ask questions about your money with your own API key",
                                 onClick = onOpenAiConfig,
                                 leading = { Icon(Icons.Filled.AutoAwesome, contentDescription = null) },
-                                trailing = { Icon(Icons.Filled.ChevronRight, contentDescription = null) }
+                                trailing = { ProvenanceBadge(if (p.aiEnabled && p.hasAiKey) "On" else "Set up") }
                             )
                         }
                     }
+                }
 
-                    item {
-                        SectionHeader(title = "Monitored Payment Apps")
-                    }
+                SettingsSection.IMPORT_EXPORT -> {
                     item {
                         Column(verticalArrangement = Arrangement.spacedBy(ListStyle.Segmented.gap)) {
-                            DEFAULT_SUPPORTED_APPS.forEachIndexed { idx, app ->
-                                val enabled = app.packageName in p.enabledNotificationPackages
-                                ExpressiveSegmentedItem(
-                                    index = idx,
-                                    count = DEFAULT_SUPPORTED_APPS.size,
-                                    headline = app.appName,
-                                    supporting = app.packageName,
-                                    trailing = {
-                                        ExpressiveSwitch(
-                                            checked = enabled,
-                                            onCheckedChange = { viewModel.toggleNotificationApp(app.packageName, it) }
-                                        )
-                                    }
-                                )
-                            }
+                            ExpressiveSegmentedItem(
+                                index = 0, count = 3,
+                                headline = "Import bank statement CSV",
+                                supporting = "Add past transactions from a CSV your bank lets you download",
+                                onClick = onImportCsv,
+                                leading = { Icon(Icons.Filled.FileUpload, contentDescription = null) }
+                            )
+                            ExpressiveSegmentedItem(
+                                index = 1, count = 3,
+                                headline = "Export transactions (CSV)",
+                                supporting = "Opens in Excel / Google Sheets. Not encrypted.",
+                                onClick = onExportCsv,
+                                leading = { Icon(Icons.Filled.FileDownload, contentDescription = null) }
+                            )
+                            ExpressiveSegmentedItem(
+                                index = 2, count = 3,
+                                headline = "Export everything (JSON)",
+                                supporting = "Full machine-readable copy. Not encrypted.",
+                                onClick = onExportJson,
+                                leading = { Icon(Icons.Filled.FileDownload, contentDescription = null) }
+                            )
                         }
                     }
                 }
 
                 SettingsSection.SECURITY -> {
                     item {
-                        Column(verticalArrangement = Arrangement.spacedBy(ListStyle.Segmented.gap)) {
-                            ExpressiveSegmentedItem(
-                                index = 0,
-                                count = 5,
-                                headline = "Hide Balances by Default",
-                                supporting = "Mask rupee totals on launch",
-                                trailing = {
-                                    ExpressiveSwitch(checked = p.hideBalances, onCheckedChange = viewModel::setHideBalances)
+                        var pendingDrive by remember { mutableStateOf<String?>(null) } // "backup" | "restore"
+                        val driveResult = rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { res ->
+                            val token = if (res.resultCode == android.app.Activity.RESULT_OK) runCatching {
+                                com.google.android.gms.auth.api.identity.Identity.getAuthorizationClient(context)
+                                    .getAuthorizationResultFromIntent(res.data).accessToken
+                            }.getOrNull() else null
+                            if (pendingDrive == "restore") viewModel.restoreFromDrive(token) else viewModel.backupToDrive(token)
+                        }
+                        fun withDrive(action: String) {
+                            pendingDrive = action
+                            com.google.android.gms.auth.api.identity.Identity.getAuthorizationClient(context)
+                                .authorize(com.example.platform.backup.DriveBackup.authorizationRequest())
+                                .addOnSuccessListener { r ->
+                                    val pi = r.pendingIntent
+                                    if (r.hasResolution() && pi != null) {
+                                        driveResult.launch(androidx.activity.result.IntentSenderRequest.Builder(pi.intentSender).build())
+                                    } else if (action == "restore") viewModel.restoreFromDrive(r.accessToken) else viewModel.backupToDrive(r.accessToken)
                                 }
+                                .addOnFailureListener { viewModel.showStatusMessage("Google Drive sign-in failed: ${it.message}") }
+                        }
+                        val biometricAvailable = Build.VERSION.SDK_INT >= Build.VERSION_CODES.P &&
+                            (context.getSystemService(android.hardware.biometrics.BiometricManager::class.java)
+                                ?.canAuthenticate(android.hardware.biometrics.BiometricManager.Authenticators.BIOMETRIC_STRONG) ==
+                                android.hardware.biometrics.BiometricManager.BIOMETRIC_SUCCESS)
+                        Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                            SectionHeader(title = "App lock")
+                            Column(verticalArrangement = Arrangement.spacedBy(ListStyle.Segmented.gap)) {
+                                ExpressiveSegmentedItem(
+                                    index = 0, count = 2,
+                                    headline = if (p.hasAppPin) "App lock PIN" else "Set an app lock PIN",
+                                    supporting = if (p.hasAppPin) "On · asked every time the app opens" else "Locks OpenFinance with a PIN",
+                                    onClick = onOpenSetPin,
+                                    leading = { Icon(Icons.Filled.Lock, contentDescription = null) },
+                                    trailing = { ProvenanceBadge(if (p.hasAppPin) "On" else "Off") }
+                                )
+                                ExpressiveSegmentedItem(
+                                    index = 1, count = 2,
+                                    headline = "Unlock with fingerprint",
+                                    supporting = when {
+                                        !biometricAvailable -> "No fingerprint enrolled on this phone"
+                                        !p.hasAppPin -> "Set an app lock PIN first (used as fallback)"
+                                        else -> "Fingerprint first, PIN as fallback"
+                                    },
+                                    leading = { Icon(Icons.Filled.Fingerprint, contentDescription = null) },
+                                    trailing = {
+                                        ExpressiveSwitch(
+                                            checked = p.biometricEnabled && p.hasAppPin,
+                                            onCheckedChange = { on -> if (biometricAvailable && p.hasAppPin) viewModel.setBiometricEnabled(on) },
+                                            enabled = biometricAvailable && p.hasAppPin
+                                        )
+                                    }
+                                )
+                            }
+
+                            SectionHeader(
+                                title = "Google Drive backup",
+                                subtitle = "Restores everything on a new phone after you sign in with the same Google account"
                             )
-                            ExpressiveSegmentedItem(
-                                index = 1,
-                                count = 5,
-                                headline = if (p.hasAppPin) "Change / Disable App PIN" else "Set App Lock PIN",
-                                supporting = if (p.appLockEnabled) "Vault asks for PIN on open" else "Protect financial vault with a PIN",
-                                onClick = onOpenSetPin,
-                                leading = { Icon(Icons.Filled.Key, contentDescription = null) },
-                                trailing = { ProvenanceBadge(if (p.appLockEnabled) "Locked" else "Off") }
+                            Column(verticalArrangement = Arrangement.spacedBy(ListStyle.Segmented.gap)) {
+                                ExpressiveSegmentedItem(
+                                    index = 0, count = 3,
+                                    headline = "Back up now",
+                                    supporting = if (p.lastDriveBackup.isNotBlank()) "Last backup ${p.lastDriveBackup.take(16).replace('T', ' ')} UTC" else "Saved in a hidden folder only OpenFinance can read",
+                                    onClick = { withDrive("backup") },
+                                    leading = { Icon(Icons.Filled.CloudUpload, contentDescription = null) }
+                                )
+                                ExpressiveSegmentedItem(
+                                    index = 1, count = 3,
+                                    headline = "Daily automatic backup",
+                                    supporting = "On Wi-Fi, once a day",
+                                    leading = { Icon(Icons.Filled.Sync, contentDescription = null) },
+                                    trailing = {
+                                        ExpressiveSwitch(checked = p.driveBackupEnabled, onCheckedChange = { on ->
+                                            if (on) withDrive("backup") else viewModel.setDriveBackupEnabled(false)
+                                        })
+                                    }
+                                )
+                                ExpressiveSegmentedItem(
+                                    index = 2, count = 3,
+                                    headline = "Restore from Google Drive",
+                                    supporting = "Replaces data on this phone with your last Drive backup",
+                                    onClick = { withDrive("restore") },
+                                    leading = { Icon(Icons.Filled.CloudDownload, contentDescription = null) }
+                                )
+                            }
+
+                            SectionHeader(title = "Offline backup file")
+                            Column(verticalArrangement = Arrangement.spacedBy(ListStyle.Segmented.gap)) {
+                                ExpressiveSegmentedItem(
+                                    index = 0, count = 2,
+                                    headline = "Export encrypted backup (.pwbackup)",
+                                    supporting = "Password-protected file you keep yourself",
+                                    onClick = onExportEncrypted,
+                                    leading = { Icon(Icons.Filled.FileDownload, contentDescription = null) }
+                                )
+                                ExpressiveSegmentedItem(
+                                    index = 1, count = 2,
+                                    headline = "Restore encrypted backup",
+                                    supporting = "From a .pwbackup file",
+                                    onClick = onRestoreEncrypted,
+                                    leading = { Icon(Icons.Filled.FileUpload, contentDescription = null) }
+                                )
+                            }
+                        }
+                    }
+                }
+
+                SettingsSection.PERMISSIONS -> {
+                    item {
+                        // Re-check every time the user comes back from system settings.
+                        var resumeTick by remember { mutableStateOf(0) }
+                        androidx.lifecycle.compose.LifecycleResumeEffect(Unit) {
+                            resumeTick++
+                            onPauseOrDispose { }
+                        }
+                        fun granted(perm: String) = androidx.core.content.ContextCompat.checkSelfPermission(context, perm) ==
+                            android.content.pm.PackageManager.PERMISSION_GRANTED
+                        val smsGranted = remember(resumeTick) { granted(android.Manifest.permission.READ_SMS) && granted(android.Manifest.permission.RECEIVE_SMS) }
+                        val notifGranted = remember(resumeTick) {
+                            Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU || granted(android.Manifest.permission.POST_NOTIFICATIONS)
+                        }
+                        val listenerOn = remember(resumeTick) {
+                            androidx.core.app.NotificationManagerCompat.getEnabledListenerPackages(context).contains(context.packageName)
+                        }
+                        val smsLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+                            resumeTick++
+                            if (it.values.all { ok -> ok }) viewModel.syncFromSms()
+                        }
+                        val openAppSettings = {
+                            context.startActivity(
+                                Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, android.net.Uri.fromParts("package", context.packageName, null))
                             )
-                            ExpressiveSegmentedItem(
-                                index = 2,
-                                count = 5,
-                                headline = "Export Encrypted Backup (.pwbackup)",
-                                supporting = "AES-GCM passphrase-protected vault snapshot",
-                                onClick = onExportEncrypted,
-                                leading = { Icon(Icons.Filled.Lock, contentDescription = null) },
-                                trailing = { Icon(Icons.Filled.ChevronRight, contentDescription = null) }
-                            )
-                            ExpressiveSegmentedItem(
-                                index = 3,
-                                count = 5,
-                                headline = "Restore Encrypted Backup",
-                                supporting = "Decrypt and import a .pwbackup file",
-                                onClick = onRestoreEncrypted,
-                                trailing = { Icon(Icons.Filled.ChevronRight, contentDescription = null) }
-                            )
-                            ExpressiveSegmentedItem(
-                                index = 4,
-                                count = 5,
-                                headline = "Plain CSV / JSON Exports",
-                                supporting = "Unencrypted ledger CSV or full JSON snapshot",
-                                trailing = {
-                                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                        OutlinedButton(onClick = onExportCsv, shapes = appButtonShapes()) { Text("CSV") }
-                                        OutlinedButton(onClick = onExportJson, shapes = appButtonShapes()) { Text("JSON") }
+                        }
+                        data class PermRow(val icon: ImageVector, val title: String, val why: String, val ok: Boolean, val action: () -> Unit)
+                        val rows = listOf(
+                            PermRow(Icons.Filled.Sms, "SMS", if (smsGranted) "Reading bank SMS for accounts, balances, card bills and EMIs" else "Needed: without it no accounts or transactions appear", smsGranted) {
+                                smsLauncher.launch(arrayOf(android.Manifest.permission.READ_SMS, android.Manifest.permission.RECEIVE_SMS))
+                            },
+                            PermRow(Icons.Filled.Notifications, "Notifications", if (notifGranted) "Bill, EMI and budget reminders can show" else "Off: you won't get bill or EMI reminders", notifGranted, onRequestNotifPermission),
+                            PermRow(Icons.Filled.Notifications, "Payment-app notifications", if (listenerOn) "Reading GPay, PhonePe, Paytm and other payment alerts" else "Optional: catches UPI payments that have no bank SMS", listenerOn, onOpenNotificationListener),
+                            PermRow(Icons.Filled.Email, "Gmail (read-only)", if (p.gmailConnected) "Reading card and bank statement PDFs" else "Optional: exact card bills from e-mailed statements", p.gmailConnected, onConnectGmail)
+                        )
+                        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Column(verticalArrangement = Arrangement.spacedBy(ListStyle.Segmented.gap)) {
+                                rows.forEachIndexed { i, r ->
+                                    ExpressiveSegmentedItem(
+                                        index = i,
+                                        count = rows.size,
+                                        headline = r.title,
+                                        supporting = r.why,
+                                        leading = { Icon(r.icon, contentDescription = null) },
+                                        onClick = { if (r.ok) openAppSettings() else r.action() },
+                                        trailing = {
+                                            // On = allowed. Turning on asks Android; turning off opens app settings (apps can't revoke themselves).
+                                            ExpressiveSwitch(checked = r.ok, onCheckedChange = { on -> if (on) r.action() else openAppSettings() })
+                                        }
+                                    )
+                                }
+                            }
+                            TextButton(onClick = openAppSettings) { Text("Open Android app settings") }
+                        }
+                    }
+                }
+
+                SettingsSection.ABOUT -> {
+                    item {
+                        val version = remember {
+                            runCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionName }.getOrNull() ?: "-"
+                        }
+                        val rows = listOf(
+                            "Version" to version,
+                            "Your data" to "Stored only on this phone, in app-private storage. There is no OpenFinance server.",
+                            "What is read" to "Bank SMS on this phone and, if connected, statement e-mails in Gmail (read-only).",
+                            "AI (optional)" to "Only when you add your own Gemini key; you choose what is shared.",
+                            "Backups" to "Encrypted .pwbackup files you export yourself (Security & Backups)."
+                        )
+                        var releases by remember { mutableStateOf<List<com.example.platform.update.Release>?>(null) }
+                        var releaseError by remember { mutableStateOf<String?>(null) }
+                        var checkTick by remember { mutableStateOf(0) }
+                        LaunchedEffect(checkTick) {
+                            releaseError = null
+                            runCatching { kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { com.example.platform.update.GitHubReleases.fetch() } }
+                                .onSuccess { releases = it }
+                                .onFailure { releaseError = it.message ?: "Couldn't reach GitHub" }
+                        }
+                        val newest = releases?.firstOrNull()
+                        val hasUpdate = newest != null && com.example.platform.update.GitHubReleases.isNewer(newest.tag, version)
+                        Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                            // Update status
+                            Surface(
+                                shape = ExpressiveShapes.CardLarge,
+                                color = if (hasUpdate) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainer,
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Text(
+                                        when {
+                                            hasUpdate -> "Update available: ${newest!!.name}"
+                                            releaseError != null -> "Can't check for updates"
+                                            releases == null -> "Checking for updates…"
+                                            else -> "You're on the latest version ($version)"
+                                        },
+                                        style = MaterialTheme.typography.titleMediumEmphasized
+                                    )
+                                    releaseError?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        if (hasUpdate) {
+                                            Button(onClick = {
+                                                context.startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(newest!!.apkUrl ?: newest.pageUrl)))
+                                            }, shapes = appButtonShapes()) { Text(if (newest!!.apkUrl != null) "Download update" else "Open release") }
+                                        }
+                                        OutlinedButton(onClick = { checkTick++ }, shapes = appButtonShapes()) { Text("Check again") }
+                                        TextButton(onClick = {
+                                            context.startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(com.example.platform.update.GitHubReleases.REPO_URL)))
+                                        }) { Text("GitHub") }
                                     }
                                 }
-                            )
+                            }
+                            Column(verticalArrangement = Arrangement.spacedBy(ListStyle.Segmented.gap)) {
+                                rows.forEachIndexed { i, (k, v) ->
+                                    ExpressiveSegmentedItem(index = i, count = rows.size, headline = k, supporting = v)
+                                }
+                            }
+                            if (!releases.isNullOrEmpty()) {
+                                SectionHeader(title = "What's new")
+                                Column(verticalArrangement = Arrangement.spacedBy(ListStyle.Segmented.gap)) {
+                                    releases!!.forEachIndexed { i, r ->
+                                        ExpressiveSegmentedItem(
+                                            index = i, count = releases!!.size,
+                                            overline = r.publishedAt,
+                                            headline = r.name,
+                                            supporting = r.notes.lines().filter { it.isNotBlank() }.take(6).joinToString("\n").ifBlank { "No notes" },
+                                            onClick = { context.startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(r.pageUrl))) }
+                                        )
+                                    }
+                                }
+                            }
                         }
                     }
                 }
 
                 SettingsSection.ALERTS -> {
                     item {
-                        Column(verticalArrangement = Arrangement.spacedBy(ListStyle.Segmented.gap)) {
-                            ExpressiveSegmentedItem(
-                                index = 0,
-                                count = 5,
-                                headline = "Budget Alerts",
-                                supporting = "Warn at 50%, 75%, 90% and 100%",
-                                trailing = {
-                                    ExpressiveSwitch(checked = p.notifyBudgetAlerts, onCheckedChange = { viewModel.updateNotificationCategory(budget = it) })
+                        val notifAllowed = Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
+                            androidx.core.content.ContextCompat.checkSelfPermission(context, android.Manifest.permission.POST_NOTIFICATIONS) ==
+                            android.content.pm.PackageManager.PERMISSION_GRANTED
+                        data class Rem(val title: String, val why: String, val on: Boolean, val set: (Boolean) -> Unit)
+                        val rems = listOf(
+                            Rem("Card bill due", "2 days before each card's due date", p.notifyCardReminders) { viewModel.updateNotificationCategory(card = it) },
+                            Rem("EMI due", "Before each loan EMI date", p.notifyEmiReminders) { viewModel.updateNotificationCategory(emi = it) },
+                            Rem("Recurring bills", "Rent, subscriptions and other bills", p.notifyRecurringReminders) { viewModel.updateNotificationCategory(recurring = it) },
+                            Rem("Budget limits", "At 50%, 75%, 90% and 100% of a budget", p.notifyBudgetAlerts) { viewModel.updateNotificationCategory(budget = it) },
+                            Rem("Salary credit", "When salary is expected but not seen yet", p.notifySalaryReminders) { viewModel.updateNotificationCategory(salary = it) },
+                            Rem("Goal milestones", "When a savings goal crosses 25 / 50 / 75 / 100%", p.notifyGoalMilestones) { viewModel.updateNotificationCategory(goal = it) }
+                        )
+                        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                            if (!notifAllowed) {
+                                Surface(shape = ExpressiveShapes.CardCompact, color = MaterialTheme.colorScheme.errorContainer) {
+                                    Text(
+                                        "Notifications are blocked, so no reminder can show. Allow them in Settings → Permissions.",
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = MaterialTheme.colorScheme.onErrorContainer,
+                                        modifier = Modifier.padding(14.dp)
+                                    )
                                 }
-                            )
-                            ExpressiveSegmentedItem(
-                                index = 1,
-                                count = 5,
-                                headline = "Loan EMI Reminders",
-                                supporting = "Notify before monthly EMI due dates",
-                                trailing = {
-                                    ExpressiveSwitch(checked = p.notifyEmiReminders, onCheckedChange = { viewModel.updateNotificationCategory(emi = it) })
+                            }
+                            Column(verticalArrangement = Arrangement.spacedBy(ListStyle.Segmented.gap)) {
+                                rems.forEachIndexed { idx, r ->
+                                    ExpressiveSegmentedItem(
+                                        index = idx, count = rems.size,
+                                        headline = r.title, supporting = r.why,
+                                        trailing = { ExpressiveSwitch(checked = r.on, onCheckedChange = r.set, enabled = notifAllowed) }
+                                    )
                                 }
-                            )
-                            ExpressiveSegmentedItem(
-                                index = 2,
-                                count = 5,
-                                headline = "Credit Card Bill Due Dates",
-                                supporting = "Remind before card payment deadline",
-                                trailing = {
-                                    ExpressiveSwitch(checked = p.notifyCardReminders, onCheckedChange = { viewModel.updateNotificationCategory(card = it) })
-                                }
-                            )
-                            ExpressiveSegmentedItem(
-                                index = 3,
-                                count = 5,
-                                headline = "Recurring Bills",
-                                supporting = "SIPs, rent & utility reminders",
-                                trailing = {
-                                    ExpressiveSwitch(checked = p.notifyRecurringReminders, onCheckedChange = { viewModel.updateNotificationCategory(recurring = it) })
-                                }
-                            )
-                            ExpressiveSegmentedItem(
-                                index = 4,
-                                count = 5,
-                                headline = "Notification Permission",
-                                supporting = "Android system alert access",
-                                onClick = onRequestNotifPermission,
-                                trailing = { ProvenanceBadge("Check") }
-                            )
+                            }
+                            OutlinedButton(
+                                onClick = {
+                                    com.example.platform.notifications.AlertNotificationHelper.showReminderNotification(
+                                        context, 9001, "Test reminder", "Reminders are working. You'll get bill and EMI alerts like this."
+                                    )
+                                },
+                                enabled = notifAllowed,
+                                shapes = appButtonShapes(),
+                                modifier = Modifier.fillMaxWidth()
+                            ) { Text("Send a test reminder") }
                         }
                     }
                 }
@@ -1431,4 +1768,123 @@ private fun ParserTestBenchDialog(
             }
         }
     )
+}
+
+/**
+ * Bank balance-enquiry missed-call numbers: the bank replies with a balance SMS, which the app reads.
+ * ponytail: hard-coded public numbers for major banks; unknown banks fall back to an SMS re-scan.
+ */
+private fun balanceEnquiryNumber(bank: String): String? {
+    val b = bank.lowercase()
+    return when {
+        "state bank" in b || b.startsWith("sbi") -> "09223766666"
+        "hdfc" in b -> "18002703333"
+        "icici" in b -> "9594612612"
+        "axis" in b -> "18004195959"
+        "kotak" in b -> "18002740110"
+        "yes bank" in b -> "09223920000"
+        "punjab national" in b || "pnb" in b -> "18001802223"
+        "baroda" in b -> "8468001111"
+        "idfc" in b -> "18002700720"
+        "indusind" in b -> "9212299955"
+        else -> null
+    }
+}
+
+/**
+ * PF: EPFO balance (missed-call SMS reply), monthly contributions EPFO texted, and withdrawals
+ * (credits filed under PF Withdrawal).
+ */
+@Composable
+private fun PfPanel(monthlyPfPaise: Long, withdrawals: List<com.example.data.local.entity.TransactionEntity>) {
+    val context = LocalContext.current
+    val money = { paise: Long -> com.example.core.util.MoneyFormatter.formatPaise(paise, masked = false) }
+    val dateFmt = remember { java.text.SimpleDateFormat("d MMM yyyy", java.util.Locale.getDefault()) }
+    val monthFmt = remember { java.text.SimpleDateFormat("MMM yyyy", java.util.Locale.getDefault()) }
+    val keyFmt = remember { java.text.SimpleDateFormat("yyyy-MM", java.util.Locale.ROOT) }
+    val scope = rememberCoroutineScope()
+    var pf by remember { mutableStateOf(com.example.platform.detection.PfSnapshot(null, null, emptyList())) }
+    // Re-read on every return to the app: EPFO's reply SMS lands a minute after the missed call.
+    androidx.lifecycle.compose.LifecycleResumeEffect(Unit) {
+        val job = scope.launch(kotlinx.coroutines.Dispatchers.IO) { pf = com.example.platform.detection.EpfoSms.read(context) }
+        onPauseOrDispose { job.cancel() }
+    }
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(ListStyle.Segmented.gap)) {
+            ExpressiveSegmentedItem(
+                index = 0, count = 3,
+                headline = "PF balance",
+                supporting = pf.balanceAtMillis?.let { "EPFO SMS · ${dateFmt.format(java.util.Date(it))}" }
+                    ?: "Tap sync to give EPFO a missed call from your UAN mobile",
+                leading = { Icon(Icons.Filled.Savings, contentDescription = null) },
+                trailing = {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        pf.balancePaise?.let { AmountText(paise = it, masked = false, style = MaterialTheme.typography.titleSmallEmphasized) }
+                        IconButton(onClick = {
+                            context.startActivity(Intent(Intent.ACTION_DIAL, android.net.Uri.parse("tel:${com.example.platform.detection.EpfoSms.MISSED_CALL_NUMBER}")))
+                        }, shapes = appIconButtonShapes()) {
+                            Icon(Icons.Filled.Sync, contentDescription = "Check PF balance")
+                        }
+                    }
+                }
+            )
+            ExpressiveSegmentedItem(
+                index = 1, count = 3,
+                headline = "Monthly contribution",
+                supporting = if (monthlyPfPaise > 0) "${money(monthlyPfPaise * 12)} a year, from your salary record" else "Set PF / mo in your salary record",
+                leading = { Icon(Icons.Filled.Work, contentDescription = null) },
+                trailing = { AmountText(paise = monthlyPfPaise, masked = false, style = MaterialTheme.typography.titleSmallEmphasized) }
+            )
+            ExpressiveSegmentedItem(
+                index = 2, count = 3,
+                headline = "Withdrawn",
+                supporting = "${withdrawals.size} withdrawal${if (withdrawals.size == 1) "" else "s"}",
+                leading = { Icon(Icons.Filled.AccountBalance, contentDescription = null) },
+                trailing = { AmountText(paise = withdrawals.sumOf { it.amountPaise }, masked = false, style = MaterialTheme.typography.titleSmallEmphasized) }
+            )
+        }
+
+        SectionHeader(title = "Contributions", subtitle = "Each month EPFO confirms by SMS")
+        if (pf.contributions.isEmpty()) {
+            Text(
+                "No EPFO contribution SMS yet. EPFO texts your UAN mobile when your employer deposits a month's PF; those show up here.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        } else {
+            Column(verticalArrangement = Arrangement.spacedBy(ListStyle.Segmented.gap)) {
+                pf.contributions.forEachIndexed { i, c ->
+                    val month = runCatching { monthFmt.format(keyFmt.parse(c.monthKey)!!) }.getOrDefault(c.monthKey)
+                    val gap = c.amountPaise - monthlyPfPaise
+                    ExpressiveSegmentedItem(
+                        index = i, count = pf.contributions.size,
+                        headline = month,
+                        supporting = "Credited ${dateFmt.format(java.util.Date(c.atMillis))}" +
+                            if (monthlyPfPaise > 0 && gap != 0L) " · ${money(kotlin.math.abs(gap))} ${if (gap < 0) "less" else "more"} than expected" else "",
+                        trailing = { AmountText(paise = c.amountPaise, masked = false, style = MaterialTheme.typography.titleSmallEmphasized) }
+                    )
+                }
+            }
+        }
+
+        SectionHeader(title = "Withdrawals", subtitle = "Credits filed under PF Withdrawal in Activity")
+        if (withdrawals.isEmpty()) {
+            Text(
+                "No PF withdrawals yet. EPFO credits are filed here automatically.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        } else {
+            Column(verticalArrangement = Arrangement.spacedBy(ListStyle.Segmented.gap)) {
+                withdrawals.forEachIndexed { i, tx ->
+                    ExpressiveSegmentedItem(
+                        index = i, count = withdrawals.size,
+                        headline = dateFmt.format(java.util.Date(tx.timestampMillis)),
+                        supporting = tx.merchant.ifBlank { "PF withdrawal" },
+                        trailing = { AmountText(paise = tx.amountPaise, masked = false, style = MaterialTheme.typography.titleSmallEmphasized) }
+                    )
+                }
+            }
+        }
+    }
 }

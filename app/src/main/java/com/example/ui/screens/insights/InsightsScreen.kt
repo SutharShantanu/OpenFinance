@@ -43,7 +43,7 @@ import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.MediumFlexibleTopAppBar
+import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
@@ -162,15 +162,8 @@ fun InsightsScreen(
         containerColor = MaterialTheme.colorScheme.background,
         snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
-            MediumFlexibleTopAppBar(
-                title = { Text("Insights", style = MaterialTheme.typography.headlineMediumEmphasized) },
-                subtitle = {
-                    Text(
-                        text = DateUtils.formatMonthLabel(state.selectedMonthKey).uppercase(),
-                        style = ExpressiveTextStyles.eyebrow,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                },
+            TopAppBar(
+                title = { Text("Insights", style = MaterialTheme.typography.headlineSmallEmphasized) },
                 actions = {
                     HeaderButtonGroup(
                         actions = listOf(

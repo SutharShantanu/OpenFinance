@@ -38,6 +38,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import kotlinx.coroutines.launch
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -75,9 +76,13 @@ fun ByokAiConfigSheet(
     prefs: UserPreferences,
     onSave: (Boolean, AiProviderType, String, String, String?, Boolean, Boolean, Boolean, Boolean) -> Unit,
     onDisconnect: () -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    loadModels: suspend (AiProviderType, String, String) -> List<String> = { _, _, _ -> emptyList() }
 ) {
     var enabled by remember { mutableStateOf(prefs.aiEnabled) }
+    var models by remember { mutableStateOf<List<String>>(emptyList()) }
+    var loadingModels by remember { mutableStateOf(false) }
+    val modelScope = androidx.compose.runtime.rememberCoroutineScope()
     var provider by remember { mutableStateOf(prefs.aiProvider) }
     var modelName by remember { mutableStateOf(prefs.aiModelName) }
     var baseUrl by remember { mutableStateOf(prefs.aiBaseUrl) }
@@ -110,7 +115,14 @@ fun ByokAiConfigSheet(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text("BYOK AI Configuration", style = MaterialTheme.typography.titleLarge)
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("Private AI", style = MaterialTheme.typography.titleLarge)
+                    Text(
+                        "Use your own API key. Requests go straight from this phone to the provider.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
                 IconButton(
                     onClick = onDismiss,
                     modifier = Modifier.minimumInteractiveComponentSize()
@@ -142,6 +154,7 @@ fun ByokAiConfigSheet(
                             provider = p
                             modelName = p.defaultModel
                             baseUrl = p.defaultBaseUrl
+                            models = emptyList()
                             errorMsg = null
                         },
                         label = { Text(p.label) }
@@ -149,20 +162,15 @@ fun ByokAiConfigSheet(
                 }
             }
 
-            OutlinedTextField(
-                value = modelName,
-                onValueChange = { modelName = it; errorMsg = null },
-                label = { Text("Model ID") },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth()
-            )
-            OutlinedTextField(
-                value = baseUrl,
-                onValueChange = { baseUrl = it; errorMsg = null },
-                label = { Text("Base URL") },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth()
-            )
+            if (provider == AiProviderType.OPENAI_COMPATIBLE) {
+                OutlinedTextField(
+                    value = baseUrl,
+                    onValueChange = { baseUrl = it; errorMsg = null },
+                    label = { Text("Base URL (OpenAI-compatible)") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
             OutlinedTextField(
                 value = apiKeyInput,
                 onValueChange = { apiKeyInput = it; errorMsg = null },
@@ -179,6 +187,47 @@ fun ByokAiConfigSheet(
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth()
             )
+
+            // Model: load the provider's live list with this key and preselect the newest.
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(
+                    enabled = !loadingModels && (apiKeyInput.isNotBlank() || prefs.hasAiKey),
+                    onClick = {
+                        loadingModels = true
+                        errorMsg = null
+                        modelScope.launch {
+                            runCatching { loadModels(provider, baseUrl, apiKeyInput) }
+                                .onSuccess { list ->
+                                    models = list.take(12)
+                                    list.firstOrNull()?.let { modelName = it }
+                                    if (list.isEmpty()) errorMsg = "No chat models returned for this key."
+                                }
+                                .onFailure { errorMsg = it.message ?: "Couldn't load models" }
+                            loadingModels = false
+                        }
+                    }
+                ) { Text(if (loadingModels) "Loading…" else "Load models") }
+                Text(
+                    "Model: $modelName",
+                    style = MaterialTheme.typography.bodySmall,
+                    maxLines = 1,
+                    modifier = Modifier.weight(1f)
+                )
+            }
+            if (models.isNotEmpty()) {
+                Row(
+                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    models.forEachIndexed { idx, m ->
+                        FilterChip(
+                            selected = modelName == m,
+                            onClick = { modelName = m },
+                            label = { Text(if (idx == 0) "$m · newest" else m) }
+                        )
+                    }
+                }
+            }
 
             Row(
                 modifier = Modifier
@@ -357,82 +406,43 @@ fun SetPinDialog(
     onSetPin: (String?) -> Unit,
     onDismiss: () -> Unit
 ) {
+    var first by remember { mutableStateOf<String?>(null) }
     var pin by remember { mutableStateOf("") }
-    var confirmPin by remember { mutableStateOf("") }
-    var pinVisible by remember { mutableStateOf(false) }
     var errorMsg by remember { mutableStateOf<String?>(null) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
         shape = ExpressiveShapes.CardLarge,
-        title = { Text("App Lock PIN") },
+        title = { Text(if (first == null) "Choose a ${com.example.ui.PIN_LENGTH}-digit PIN" else "Confirm your PIN") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(
-                    value = pin,
-                    onValueChange = { if (it.length <= 6 && it.all(Char::isDigit)) { pin = it; errorMsg = null } },
-                    label = { Text("4-6 Digit PIN") },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
-                    visualTransformation = if (pinVisible) VisualTransformation.None else PasswordVisualTransformation(),
-                    trailingIcon = {
-                        IconButton(onClick = { pinVisible = !pinVisible }) {
-                            Icon(
-                                if (pinVisible) Icons.Filled.VisibilityOff else Icons.Filled.Visibility,
-                                contentDescription = if (pinVisible) "Hide PIN" else "Show PIN"
-                            )
+            Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(
+                    errorMsg ?: if (first == null) "You'll enter it to open OpenFinance." else "Enter the same PIN again.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = if (errorMsg != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                com.example.ui.PinPad(
+                    pin = pin,
+                    onPinChange = { pin = it; errorMsg = null },
+                    isError = errorMsg != null,
+                    onComplete = { entered ->
+                        val chosen = first
+                        when {
+                            chosen == null -> { first = entered; pin = "" }
+                            chosen == entered -> { onSetPin(entered); onDismiss() }
+                            else -> { first = null; pin = ""; errorMsg = "PINs didn't match. Start again." }
                         }
-                    },
-                    isError = errorMsg != null,
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                OutlinedTextField(
-                    value = confirmPin,
-                    onValueChange = { if (it.length <= 6 && it.all(Char::isDigit)) { confirmPin = it; errorMsg = null } },
-                    label = { Text("Confirm PIN") },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
-                    visualTransformation = if (pinVisible) VisualTransformation.None else PasswordVisualTransformation(),
-                    isError = errorMsg != null,
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                DialogErrorText(errorMsg)
-                if (hasExistingPin) {
-                    OutlinedButton(
-                        onClick = { onSetPin(null); onDismiss() },
-                        shape = CircleShape,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = 48.dp)
-                    ) {
-                        Text("Disable App Lock")
                     }
-                }
+                )
             }
         },
         confirmButton = {
-            Button(
-                onClick = {
-                    if (pin.length !in 4..6) {
-                        errorMsg = "PIN must be 4 to 6 digits."
-                        return@Button
-                    }
-                    if (pin != confirmPin) {
-                        errorMsg = "PINs do not match."
-                        return@Button
-                    }
-                    onSetPin(pin)
-                    onDismiss()
-                },
-                shape = CircleShape,
-                modifier = Modifier.heightIn(min = 48.dp)
-            ) { Text("Save PIN") }
+            if (hasExistingPin) {
+                TextButton(onClick = { onSetPin(null); onDismiss() }) { Text("Turn off app lock") }
+            }
         },
         dismissButton = {
-            TextButton(
-                onClick = onDismiss,
-                modifier = Modifier.minimumInteractiveComponentSize()
-            ) { Text("Cancel") }
+            TextButton(onClick = onDismiss, modifier = Modifier.minimumInteractiveComponentSize()) { Text("Cancel") }
         }
     )
 }

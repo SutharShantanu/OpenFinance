@@ -218,6 +218,8 @@ object TransactionParserEngine {
         val text = "$merchant $fullLower".lowercase()
         if (isCredit) {
             return when {
+                text.contains("epfo") || text.contains("provident fund") ->
+                    active.firstOrNull { it.id == "cat_pf" }
                 text.contains("salary") || text.contains("payroll") || text.contains("stipend") ->
                     active.firstOrNull { it.id == "cat_salary" || it.name.contains("Salary", true) }
                 text.contains("refund") || text.contains("cashback") || text.contains("reversed") || text.contains("reversal") ->
@@ -230,7 +232,7 @@ object TransactionParserEngine {
         val keywordMap = listOf(
             listOf("blinkit", "zepto", "bigbasket", "instamart", "dmart", "grocer", "supermarket", "dairy") to "Groceries",
             listOf("swiggy", "zomato", "restaurant", "cafe", "bistro", "eatsure", "eatclub", "bakery", "dominos", "pizza", "burger", "kfc", "mcdonald", "starbucks", "food") to "Food",
-            listOf("uber", "ola", "rapido", "metro", "irctc", "petrol", "fuel", "shell", "hpcl", "bpcl", "iocl", "fastag", "parking", "toll") to "Transport",
+            listOf("uber", "ola", "rapido", "metro", "dmrc", "irctc", "petrol", "fuel", "shell", "hpcl", "bpcl", "iocl", "fastag", "parking", "toll") to "Transport",
             listOf("amazon", "flipkart", "myntra", "ajio", "nykaa", "meesho", "tatacliq", "mall", "decathlon") to "Shopping",
             listOf("airtel", "jio", "vodafone", "bsnl", "bescom", "electricity", "broadband", "netflix", "spotify", "youtube", "hotstar", "recharge", "bill", "gas", "water") to "Bills",
             listOf("rent", "landlord", "nobroker", "society", "maintenance") to "Housing",

@@ -140,6 +140,24 @@ class MainActivity : ComponentActivity() {
                 haptics = prefs.hapticsEnabled
             ) {
                 if (prefs.appLockEnabled && prefs.hasAppPin && !unlockedSession) {
+                    // Fingerprint first (Android 9+); the PIN pad below stays as fallback.
+                    if (prefs.biometricEnabled && android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.P) {
+                        androidx.compose.runtime.LaunchedEffect(Unit) {
+                            android.hardware.biometrics.BiometricPrompt.Builder(this@MainActivity)
+                                .setTitle("Unlock OpenFinance")
+                                .setNegativeButton("Use PIN", mainExecutor) { _, _ -> }
+                                .build()
+                                .authenticate(
+                                    android.os.CancellationSignal(),
+                                    mainExecutor,
+                                    object : android.hardware.biometrics.BiometricPrompt.AuthenticationCallback() {
+                                        override fun onAuthenticationSucceeded(result: android.hardware.biometrics.BiometricPrompt.AuthenticationResult?) {
+                                            unlockedSession = true
+                                        }
+                                    }
+                                )
+                        }
+                    }
                     AppLockOverlay(
                         onVerifyPin = { pin, onResult ->
                             lifecycleScope.launch {

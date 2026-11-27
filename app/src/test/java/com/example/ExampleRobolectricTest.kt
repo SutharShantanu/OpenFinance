@@ -8,6 +8,7 @@ import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.isSelected
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -301,7 +302,7 @@ class ExampleRobolectricTest {
     }
 
     @Test
-    fun `settings screen opens appearance subpage with amoled switch`(): Unit = runBlocking {
+    fun `settings screen opens appearance subpage with haptics switch`(): Unit = runBlocking {
         repo.ensureDefaultCategories()
         val settingsVm = SettingsViewModel(repo, prefsRepo)
 
@@ -314,7 +315,7 @@ class ExampleRobolectricTest {
         composeTestRule.onNodeWithTag("settings_screen").assertIsDisplayed()
         composeTestRule.onNodeWithText("Appearance & Motion").performScrollTo().performClick()
         composeTestRule.waitForIdle()
-        composeTestRule.onNodeWithText("AMOLED Pure Black").performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithText("Expressive Haptics").performScrollTo().assertIsDisplayed()
     }
 
     @Test
@@ -325,6 +326,6 @@ class ExampleRobolectricTest {
             }
         }
         composeTestRule.onNodeWithTag("app_lock_pin_input").performScrollTo().assertIsDisplayed()
-        composeTestRule.onNodeWithTag("app_lock_unlock_button").performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithContentDescription("Delete digit").performScrollTo().assertIsDisplayed()
     }
 }

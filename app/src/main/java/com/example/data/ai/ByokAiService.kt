@@ -99,7 +99,7 @@ class ByokAiService {
                 systemInstruction = systemInstruction,
                 userPrompt = userPrompt
             )
-            AiProviderType.OPENAI_COMPATIBLE -> callOpenAiCompatible(
+            else -> callOpenAiCompatible(
                 baseUrl = prefs.aiBaseUrl,
                 model = prefs.aiModelName,
                 apiKey = apiKey,
@@ -255,6 +255,49 @@ class ByokAiService {
                 ?.optJSONObject("message")
                 ?.optString("content")
         }
+    }
+
+    /**
+     * The provider's live model list for this key, newest first (chat models only), so the user
+     * always gets the latest model instead of a hard-coded name.
+     */
+    suspend fun listModels(provider: AiProviderType, baseUrl: String, apiKey: String): List<String> = withContext(Dispatchers.IO) {
+        val base = baseUrl.trimEnd('/')
+        val ids: List<String> = if (provider == AiProviderType.GEMINI) {
+            val req = Request.Builder().url("$base/v1beta/models?pageSize=200&key=$apiKey").build()
+            client.newCall(req).execute().use { r ->
+                check(r.isSuccessful) { "Provider returned ${r.code}: check the key" }
+                val arr = JSONObject(r.body?.string().orEmpty()).optJSONArray("models") ?: JSONArray()
+                (0 until arr.length()).map { arr.getJSONObject(it) }
+                    .filter { m -> m.optJSONArray("supportedGenerationMethods")?.toString()?.contains("generateContent") == true }
+                    .map { it.optString("name").removePrefix("models/") }
+            }
+        } else {
+            val req = Request.Builder().url("$base/v1/models")
+                .addHeader("Authorization", "Bearer $apiKey")
+                .addHeader("x-api-key", apiKey)
+                .addHeader("anthropic-version", "2023-06-01")
+                .build()
+            client.newCall(req).execute().use { r ->
+                check(r.isSuccessful) { "Provider returned ${r.code}: check the key" }
+                val arr = JSONObject(r.body?.string().orEmpty()).optJSONArray("data") ?: JSONArray()
+                (0 until arr.length()).map { arr.getJSONObject(it).optString("id") }
+            }
+        }
+        val notChat = Regex("""(?i)embed|tts|whisper|dall-e|moderation|image|audio|realtime|transcribe|search|aqa|imagen|veo|learnlm""")
+        // Version = the number right after the model family ("gemini-2.5-flash" 2.5, "claude-opus-5-5" 5.5, "gpt-4o" 4).
+        fun version(id: String): Double {
+            val m = Regex("""(?i)^[a-z]+-(?:[a-z]+-)?(\d{1,2})(?:[.-](\d)(?!\d))?""").find(id.substringAfterLast('/')) ?: return 0.0
+            return "${m.groupValues[1]}.${m.groupValues[2].ifBlank { "0" }}".toDouble()
+        }
+        val unstable = Regex("""(?i)preview|exp|beta|alpha""")
+        ids.filter { it.isNotBlank() && !notChat.containsMatchIn(it) }
+            .distinct()
+            .sortedWith(
+                compareBy<String> { unstable.containsMatchIn(it) } // stable models first
+                    .thenByDescending { version(it) }
+                    .thenBy { it.length }
+            )
     }
 
     private fun executeAndParse(
