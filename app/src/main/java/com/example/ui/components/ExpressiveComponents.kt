@@ -113,6 +113,7 @@ import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
@@ -746,11 +747,10 @@ fun ExpressiveContextualTopBar(
     actions: @Composable RowScope.() -> Unit
 ) {
     val haptic = rememberHaptics()
+    // Contextual top bar: flat, straight corners, no shadow (M3 bars).
     Surface(
-        shape = ExpressiveShapes.CardMedium,
         color = MaterialTheme.colorScheme.secondaryContainer,
         contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
-        tonalElevation = 2.dp,
         modifier = modifier.fillMaxWidth()
     ) {
         TopAppBar(
@@ -1046,7 +1046,14 @@ fun SwipeToRevealRow(
         onHintShown()
     }
 
-    BoxWithConstraints(modifier.clip(MaterialTheme.shapes.large)) {
+    // Swipe has a TalkBack alternative: a "Delete" custom action on the row.
+    BoxWithConstraints(
+        modifier
+            .clip(MaterialTheme.shapes.large)
+            .semantics {
+                customActions = listOf(androidx.compose.ui.semantics.CustomAccessibilityAction("Delete") { onDelete(); true })
+            }
+    ) {
         val width = constraints.maxWidth.toFloat().coerceAtLeast(1f)
         val x = if (dragging) dragX else offset.value
         if (x < -1f) {
