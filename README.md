@@ -1,22 +1,145 @@
 <div align="center">
-<img width="1200" height="475" alt="GHBanner" src="https://ai.google.dev/static/site-assets/images/share-ais-513315318.png" />
+
+# OpenFinance
+
+**Private, on-device personal finance for Android. Your bank SMS, card statements and payslips, tracked for you.**
+
+OpenFinance reads the bank and card messages already on your phone, the e-statements in your Gmail
+and the payslips in your Google Drive, and turns them into balances, card bills, EMIs, salary and PF
+tracking. Nothing is sent to a server we run, because there isn't one.
+
+[![Build](https://github.com/SutharShantanu/OpenFinance/actions/workflows/android.yml/badge.svg?branch=master)](https://github.com/SutharShantanu/OpenFinance/actions/workflows/android.yml)
+[![Latest release](https://img.shields.io/github/v/release/SutharShantanu/OpenFinance?label=release)](https://github.com/SutharShantanu/OpenFinance/releases/latest)
+![Android 7.0+](https://img.shields.io/badge/Android-7.0%2B-3DDC84?logo=android&logoColor=white)
+![Kotlin](https://img.shields.io/badge/Kotlin-2.2-7F52FF?logo=kotlin&logoColor=white)
+![Material 3](https://img.shields.io/badge/Material-3%20Expressive-6750A4)
+
+**[Download latest APK](https://github.com/SutharShantanu/OpenFinance/releases/latest)** &nbsp;·&nbsp;
+[Nightly build](https://github.com/SutharShantanu/OpenFinance/releases/download/nightly/OpenFinance.apk) &nbsp;·&nbsp;
+[All releases](https://github.com/SutharShantanu/OpenFinance/releases)
+
 </div>
 
-# Run and deploy your AI Studio app
+---
 
-This contains everything you need to run your app locally.
+## Install
 
-View your app in AI Studio: https://ai.studio/apps/e099a059-88e4-4f91-972e-2ab19ea09caf
+1. Download `OpenFinance-vX.Y.Z.apk` from the **[latest release](https://github.com/SutharShantanu/OpenFinance/releases/latest)**.
+2. Open it on your phone and allow installs from your browser when prompted.
+3. Grant SMS access when asked. Everything else (Gmail, Drive, notifications) is optional and can be
+   turned on later under **Settings → Permissions**.
 
-## Run Locally
+Or from a computer with `adb`:
 
-**Prerequisites:**  [Android Studio](https://developer.android.com/studio)
+```bash
+adb install -r OpenFinance-vX.Y.Z.apk
+```
 
+## Features
 
-1. Open Android Studio
-2. Select **Open** and choose the directory containing this project
-3. Allow Android Studio to fix any incompatibilities as it imports the project.
-4. Create a file named `.env` in the project directory and set `GEMINI_API_KEY` in that file to your Gemini API key (see `.env.example` for an example)
-5. Remove this line from the app's `build.gradle.kts` file: `signingConfig = signingConfigs.getByName("debugConfig")`
-6. Run the app on an emulator or physical device
-7. If you have already published your app in AI Studio, please [request upload key reset](https://support.google.com/googleplay/android-developer/answer/9842756#zippy=%2Crequest-an-upload-key-reset) in Google Play Console.
+### Accounts and cards from SMS
+- Bank accounts, balances and transactions detected from bank SMS, including the newer `.bank.in` senders.
+- Credit cards with statement balance, minimum due, due date and unbilled spends.
+- One-tap balance check per account: opens the bank's missed-call balance number; the reply SMS updates the account.
+- Payment-app notifications (UPI apps) are read too, so nothing is missed when a bank skips an SMS.
+
+### Card and account statements from Gmail
+- Finds e-statement PDFs in Gmail (read-only), unlocks them with your name/DOB/card digits, and reads totals,
+  minimum due, due date and credit limit, including table-style layouts.
+- Per-bank password recipes for banks with unusual password formats.
+
+### Bills, EMIs and planning
+- Bills grouped into **this month** and **next month**: card bills, EMIs and recurring payments, with the next
+  card bill estimated from unbilled spends.
+- Marking something paid always asks which transaction paid it, so nothing is marked paid on its own.
+- Budgets, goals and reminders for cards, EMIs, recurring bills, budgets, salary and goals.
+
+### Salary, payslips and PF
+- **Monthly pay**: one list per month, grouped by year, with the payslip's net, gross and PF, the salary
+  credit that arrived for it (around the 3rd of the next month) and whether it matches, plus variable pay.
+- Payslips sync automatically from a Google Drive folder named like "Salary Slips", including folders
+  another account shared with you, and open inside the app.
+- **PF**: EPFO balance via missed call (the reply SMS is read back), monthly contributions from EPFO SMS,
+  and withdrawals (EPFO credits are filed as *PF Withdrawal* automatically).
+
+### Categories that learn
+- Pick a category once for a merchant and its other and future transactions follow
+  (e.g. a paan shop goes to Food & Dining, DMRC to Transport).
+- Lending categories: *Money Lent*, *Money Borrowed* and *Settlement*, kept out of income and spending.
+
+### Privacy and security
+- All data stays in an on-device Room database. No analytics, no backend.
+- App lock with a 4-digit PIN and fingerprint unlock.
+- Backups: Google Drive app-data folder (hidden, only this app can read it; daily automatic option) or an
+  encrypted `.pwbackup` file you keep yourself.
+
+### AI, bring your own key (optional)
+- Gemini, OpenAI, Anthropic, OpenRouter, Groq or any OpenAI-compatible endpoint.
+- **Load models** lists what your key can use and picks the newest stable model.
+- The key is stored encrypted with the Android Keystore and only ever sent to that provider.
+
+### Experience
+- Material 3 Expressive: dynamic color, expressive shapes and motion, floating short navigation bar,
+  connected button groups, segmented lists.
+- Settings for accounts and cards, salary, statements, appearance, AI, import/export (CSV and JSON),
+  security and backups, reminders, permissions and an About page with release notes.
+
+## Google sign-in setup (for your own build)
+
+Gmail statements, Drive backup and payslips use Google's `AuthorizationClient` with an **Android OAuth
+client** in a Google Cloud project:
+
+1. Create an Android OAuth client for package `com.aistudio.openfinance.k7m9xp` with your signing key's SHA-1
+   (`keytool -list -v -keystore ~/.android/debug.keystore -storepass android`).
+2. Enable **Gmail API** and **Google Drive API**.
+3. Under **Data access** add the scopes `gmail.readonly`, `drive.appdata` and `drive.readonly`.
+4. While the app is in *Testing*, add each Google account that signs in under **Audience → Test users**.
+
+No client secret ships with the app; the Android client is matched by package name and SHA-1.
+
+## Build
+
+Requirements: JDK 21 and the Android SDK (compileSdk 37).
+
+```bash
+./gradlew :app:testDebugUnitTest   # unit tests (JUnit + Robolectric)
+./gradlew :app:assembleDebug       # app/build/outputs/apk/debug/app-debug.apk
+```
+
+Debug builds sign with `./debug.keystore` when present, otherwise the standard Android debug key.
+Release builds sign with `my-upload-key.jks` (`KEYSTORE_PATH`, `STORE_PASSWORD`, `KEY_PASSWORD`) when
+provided, otherwise with the debug key.
+
+## CI and releases
+
+GitHub Actions (`.github/workflows`):
+
+| Workflow | Trigger | Output |
+| :--- | :--- | :--- |
+| **Build Debug APK** (`android.yml`) | push / PR to `master`, manual | Unit tests, debug APK artifact, rolling **nightly** pre-release |
+| **Publish Release** (`release.yml`) | after a green `master` build, `v*` tags, manual | Signed APK + AAB + `checksums.txt` as release `v1.0.<build>` |
+
+Version code and name come from the CI run number, so nightly build *N* and release `v1.0.N` are the same commit.
+
+Repository secrets:
+
+| Secret | Purpose |
+| :--- | :--- |
+| `DEBUG_KEYSTORE_BASE64` | Stable signing key (base64). Keeps the SHA-1 registered for Google sign-in and lets updates install over earlier builds. |
+| `RELEASE_KEYSTORE_BASE64`, `STORE_PASSWORD`, `KEY_PASSWORD` | Optional release key. When set, releases sign with it instead. |
+
+## Tech stack
+
+Kotlin 2.2 · Jetpack Compose · Material 3 Expressive (material3 1.5) · Room · DataStore · WorkManager ·
+OkHttp/Retrofit · Coil · PdfBox-Android · Google Play Services Identity (`AuthorizationClient`) ·
+JUnit + Robolectric.
+
+## Project layout
+
+```
+app/src/main/java/com/example/
+  data/        Room entities and DAO, repository, preferences, BYOK AI service
+  domain/      SMS and statement parsers, insight engine, bill planner
+  platform/    SMS/notification detection, Gmail statements, Drive payslips and backup, EPFO, updates
+  ui/          Compose screens (home, activity, insights, planning, settings), components, theme
+```
