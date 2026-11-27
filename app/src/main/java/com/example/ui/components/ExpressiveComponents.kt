@@ -666,44 +666,24 @@ fun HeaderButtonGroup(
     ButtonGroup(
         overflowIndicator = { menuState -> ButtonGroupDefaults.OverflowIndicator(menuState) },
         modifier = modifier,
-        horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween)
+        // Separate actions, not one connected control: standard spacing and the usual icon-button shape.
+        horizontalArrangement = Arrangement.spacedBy(4.dp)
     ) {
         actions.forEachIndexed { index, action ->
             customItem(
                 buttonGroupContent = {
-                    val shapes: IconButtonShapes = when {
-                        actions.size == 1 -> appIconButtonShapes()
-                        index == 0 -> IconButtonShapes(
-                            shape = ButtonGroupDefaults.connectedLeadingButtonShape,
-                            pressedShape = ButtonGroupDefaults.connectedLeadingButtonPressShape
-                        )
-                        index == actions.lastIndex -> IconButtonShapes(
-                            shape = ButtonGroupDefaults.connectedTrailingButtonShape,
-                            pressedShape = ButtonGroupDefaults.connectedTrailingButtonPressShape
-                        )
-                        else -> IconButtonShapes(
-                            shape = ButtonGroupDefaults.connectedMiddleButtonShapes().shape,
-                            pressedShape = ButtonGroupDefaults.connectedMiddleButtonPressShape
-                        )
-                    }
                     TooltipBox(
                         positionProvider = TooltipDefaults.rememberTooltipPositionProvider(TooltipAnchorPosition.Above),
                         tooltip = { PlainTooltip { Text(action.label) } },
                         state = rememberTooltipState()
                     ) {
-                        FilledTonalIconButton(
+                        IconButton(
                             onClick = {
                                 haptic(ExpressiveHaptic.Tap)
                                 action.onClick()
                             },
-                            shapes = shapes,
-                            colors = IconButtonDefaults.filledTonalIconButtonColors(
-                                containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                                contentColor = MaterialTheme.colorScheme.onSurface
-                            ),
-                            modifier = Modifier
-                                .size(width = 50.dp, height = 46.dp)
-                                .then(action.testTag?.let { Modifier.testTag(it) } ?: Modifier)
+                            shapes = appIconButtonShapes(),
+                            modifier = action.testTag?.let { Modifier.testTag(it) } ?: Modifier
                         ) {
                             val iconModifier = if (action.spinTrigger > 0) {
                                 Modifier.iconMotion(action.spinTrigger, IconMotion.Spin)
