@@ -4,6 +4,9 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.size
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.platform.testTag
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
@@ -421,10 +424,11 @@ fun SetPinDialog(
                     style = MaterialTheme.typography.bodyMedium,
                     color = if (errorMsg != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
                 )
-                com.example.ui.PinPad(
+                PinBoxes(
                     pin = pin,
                     onPinChange = { pin = it; errorMsg = null },
                     isError = errorMsg != null,
+                    resetKey = first,
                     onComplete = { entered ->
                         val chosen = first
                         when {
@@ -443,6 +447,58 @@ fun SetPinDialog(
         },
         dismissButton = {
             TextButton(onClick = onDismiss, modifier = Modifier.minimumInteractiveComponentSize()) { Text("Cancel") }
+        }
+    )
+}
+
+/** 4 PIN boxes typed with the system number keyboard (OTP style); focused on open. */
+@Composable
+private fun PinBoxes(
+    pin: String,
+    onPinChange: (String) -> Unit,
+    onComplete: (String) -> Unit,
+    isError: Boolean,
+    resetKey: Any?
+) {
+    val focus = remember { androidx.compose.ui.focus.FocusRequester() }
+    androidx.compose.runtime.LaunchedEffect(resetKey) { runCatching { focus.requestFocus() } }
+    androidx.compose.foundation.text.BasicTextField(
+        // TextFieldValue overload: the String one drops a change equal to the last text it reported,
+        // which swallowed the confirm step when the same PIN was typed again.
+        value = androidx.compose.ui.text.input.TextFieldValue(pin, androidx.compose.ui.text.TextRange(pin.length)),
+        onValueChange = { v ->
+            val digits = v.text.filter(Char::isDigit).take(com.example.ui.PIN_LENGTH)
+            onPinChange(digits)
+            if (digits.length == com.example.ui.PIN_LENGTH) onComplete(digits)
+        },
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+        singleLine = true,
+        modifier = Modifier.focusRequester(focus).testTag("set_pin_input"),
+        decorationBox = {
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                repeat(com.example.ui.PIN_LENGTH) { i ->
+                    val active = i == pin.length
+                    androidx.compose.material3.Surface(
+                        shape = MaterialTheme.shapes.medium,
+                        color = MaterialTheme.colorScheme.surfaceContainerHighest,
+                        border = androidx.compose.foundation.BorderStroke(
+                            2.dp,
+                            when {
+                                isError -> MaterialTheme.colorScheme.error
+                                active -> MaterialTheme.colorScheme.primary
+                                else -> MaterialTheme.colorScheme.outlineVariant
+                            }
+                        ),
+                        modifier = Modifier.size(56.dp)
+                    ) {
+                        androidx.compose.foundation.layout.Box(contentAlignment = Alignment.Center) {
+                            if (i < pin.length) {
+                                androidx.compose.material3.Surface(shape = CircleShape, color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.size(14.dp)) {}
+                            }
+                        }
+                    }
+                }
+            }
         }
     )
 }
