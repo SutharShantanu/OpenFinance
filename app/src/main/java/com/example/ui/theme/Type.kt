@@ -75,40 +75,44 @@ private fun textStyle(
     platformStyle = if (noFontPad) PlatformTextStyle(includeFontPadding = false) else null
 )
 
+/**
+ * M3 type scale (sizes, line heights, tracking from the spec). Baseline display/headline/body are
+ * Regular and title/label Medium; each emphasized style keeps the same size and font family and is
+ * only heavier, so emphasis marks the exception instead of being the default.
+ */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 val OpenFinanceTypography = Typography(
-    displayLarge = textStyle(DisplayWideFontFamily, FontWeight.Bold, 54, 60, -0.4, noFontPad = true, featureSettings = "tnum"),
-    displayMedium = textStyle(DisplayWideFontFamily, FontWeight.Bold, 42, 48, -0.25, noFontPad = true, featureSettings = "tnum"),
-    displaySmall = textStyle(DisplayFontFamily, FontWeight.Bold, 34, 42, -0.15, featureSettings = "tnum"),
-    headlineLarge = textStyle(DisplayFontFamily, FontWeight.Bold, 30, 38, -0.1),
-    headlineMedium = textStyle(DisplayFontFamily, FontWeight.Bold, 26, 34, -0.05),
-    headlineSmall = textStyle(DisplayFontFamily, FontWeight.SemiBold, 22, 30, 0.0),
-    titleLarge = textStyle(BodyFontFamily, FontWeight.SemiBold, 20, 26, 0.0),
-    titleMedium = textStyle(BodyFontFamily, FontWeight.SemiBold, 16, 22, 0.1),
-    titleSmall = textStyle(BodyFontFamily, FontWeight.SemiBold, 14, 20, 0.1),
-    bodyLarge = textStyle(BodyFontFamily, FontWeight.Normal, 16, 24, 0.15),
-    bodyMedium = textStyle(BodyFontFamily, FontWeight.Normal, 14, 20, 0.2),
-    bodySmall = textStyle(BodyFontFamily, FontWeight.Normal, 12, 16, 0.25),
-    labelLarge = textStyle(BodyFontFamily, FontWeight.SemiBold, 14, 20, 0.1),
-    labelMedium = textStyle(BodyFontFamily, FontWeight.SemiBold, 12, 16, 0.4),
-    labelSmall = textStyle(BodyFontFamily, FontWeight.SemiBold, 11, 16, 0.45),
+    displayLarge = textStyle(DisplayWideFontFamily, FontWeight.Normal, 57, 64, -0.25, noFontPad = true, featureSettings = "tnum"),
+    displayMedium = textStyle(DisplayWideFontFamily, FontWeight.Normal, 45, 52, 0.0, noFontPad = true, featureSettings = "tnum"),
+    displaySmall = textStyle(DisplayWideFontFamily, FontWeight.Normal, 36, 44, 0.0, featureSettings = "tnum"),
+    headlineLarge = textStyle(DisplayFontFamily, FontWeight.Normal, 32, 40, 0.0),
+    headlineMedium = textStyle(DisplayFontFamily, FontWeight.Normal, 28, 36, 0.0),
+    headlineSmall = textStyle(DisplayFontFamily, FontWeight.Normal, 24, 32, 0.0),
+    titleLarge = textStyle(BodyFontFamily, FontWeight.Normal, 22, 28, 0.0),
+    titleMedium = textStyle(BodyFontFamily, FontWeight.Medium, 16, 24, 0.15),
+    titleSmall = textStyle(BodyFontFamily, FontWeight.Medium, 14, 20, 0.1),
+    bodyLarge = textStyle(BodyFontFamily, FontWeight.Normal, 16, 24, 0.5),
+    bodyMedium = textStyle(BodyFontFamily, FontWeight.Normal, 14, 20, 0.25),
+    bodySmall = textStyle(BodyFontFamily, FontWeight.Normal, 12, 16, 0.4),
+    labelLarge = textStyle(BodyFontFamily, FontWeight.Medium, 14, 20, 0.1),
+    labelMedium = textStyle(BodyFontFamily, FontWeight.Medium, 12, 16, 0.5),
+    labelSmall = textStyle(BodyFontFamily, FontWeight.Medium, 11, 16, 0.5),
 
-    // M3 Expressive emphasized scale (heavier optical cuts & tighter tracking)
-    displayLargeEmphasized = textStyle(DisplayWideFontFamily, FontWeight.ExtraBold, 54, 60, -0.5, noFontPad = true, featureSettings = "tnum"),
-    displayMediumEmphasized = textStyle(DisplayWideFontFamily, FontWeight.ExtraBold, 42, 48, -0.3, noFontPad = true, featureSettings = "tnum"),
-    displaySmallEmphasized = textStyle(DisplayWideFontFamily, FontWeight.ExtraBold, 34, 42, -0.2, featureSettings = "tnum"),
-    headlineLargeEmphasized = textStyle(DisplayWideFontFamily, FontWeight.ExtraBold, 30, 38, -0.2),
-    headlineMediumEmphasized = textStyle(DisplayFontFamily, FontWeight.ExtraBold, 26, 34, -0.15),
-    headlineSmallEmphasized = textStyle(DisplayFontFamily, FontWeight.Bold, 22, 30, -0.1),
-    titleLargeEmphasized = textStyle(DisplayFontFamily, FontWeight.Bold, 20, 26, -0.05),
-    titleMediumEmphasized = textStyle(BodyFontFamily, FontWeight.Bold, 16, 22, 0.05),
-    titleSmallEmphasized = textStyle(BodyFontFamily, FontWeight.Bold, 14, 20, 0.05),
-    bodyLargeEmphasized = textStyle(BodyFontFamily, FontWeight.Medium, 16, 24, 0.1),
-    bodyMediumEmphasized = textStyle(BodyFontFamily, FontWeight.Medium, 14, 20, 0.15),
-    bodySmallEmphasized = textStyle(BodyFontFamily, FontWeight.Medium, 12, 16, 0.2),
+    displayLargeEmphasized = textStyle(DisplayWideFontFamily, FontWeight.SemiBold, 57, 64, -0.25, noFontPad = true, featureSettings = "tnum"),
+    displayMediumEmphasized = textStyle(DisplayWideFontFamily, FontWeight.SemiBold, 45, 52, 0.0, noFontPad = true, featureSettings = "tnum"),
+    displaySmallEmphasized = textStyle(DisplayWideFontFamily, FontWeight.SemiBold, 36, 44, 0.0, featureSettings = "tnum"),
+    headlineLargeEmphasized = textStyle(DisplayFontFamily, FontWeight.SemiBold, 32, 40, 0.0),
+    headlineMediumEmphasized = textStyle(DisplayFontFamily, FontWeight.SemiBold, 28, 36, 0.0),
+    headlineSmallEmphasized = textStyle(DisplayFontFamily, FontWeight.SemiBold, 24, 32, 0.0),
+    titleLargeEmphasized = textStyle(BodyFontFamily, FontWeight.SemiBold, 22, 28, 0.0),
+    titleMediumEmphasized = textStyle(BodyFontFamily, FontWeight.Bold, 16, 24, 0.15),
+    titleSmallEmphasized = textStyle(BodyFontFamily, FontWeight.Bold, 14, 20, 0.1),
+    bodyLargeEmphasized = textStyle(BodyFontFamily, FontWeight.Medium, 16, 24, 0.5),
+    bodyMediumEmphasized = textStyle(BodyFontFamily, FontWeight.Medium, 14, 20, 0.25),
+    bodySmallEmphasized = textStyle(BodyFontFamily, FontWeight.Medium, 12, 16, 0.4),
     labelLargeEmphasized = textStyle(BodyFontFamily, FontWeight.Bold, 14, 20, 0.1),
-    labelMediumEmphasized = textStyle(BodyFontFamily, FontWeight.Bold, 12, 16, 0.35),
-    labelSmallEmphasized = textStyle(BodyFontFamily, FontWeight.Bold, 11, 16, 0.4)
+    labelMediumEmphasized = textStyle(BodyFontFamily, FontWeight.Bold, 12, 16, 0.5),
+    labelSmallEmphasized = textStyle(BodyFontFamily, FontWeight.Bold, 11, 16, 0.5)
 )
 
 val FontChoices: List<Triple<String, String, FontFamily>> by lazy {

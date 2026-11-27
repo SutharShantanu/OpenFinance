@@ -756,7 +756,7 @@ private fun SettingsOverviewPane(
 
     Column(modifier = modifier) {
         TopAppBar(
-            title = { Text("Settings", style = MaterialTheme.typography.headlineSmallEmphasized) },
+            title = { Text("Settings", style = MaterialTheme.typography.titleLarge) },
             colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background)
         )
 
@@ -934,7 +934,7 @@ private fun SettingsDetailPane(
 
     Column(modifier = modifier.background(MaterialTheme.colorScheme.background)) {
         TopAppBar(
-            title = { Text(section.title, style = MaterialTheme.typography.headlineSmallEmphasized) },
+            title = { Text(section.title, style = MaterialTheme.typography.titleLarge) },
             navigationIcon = {
                 if (showBack) RoundBackButton(onClick = onBack)
             },

@@ -215,7 +215,7 @@ fun ActivityScreen(viewModel: ActivityViewModel) {
                         title = {
                             Text(
                                 text = "Activity",
-                                style = MaterialTheme.typography.headlineSmallEmphasized
+                                style = MaterialTheme.typography.titleLarge
                             )
                         },
                         actions = {

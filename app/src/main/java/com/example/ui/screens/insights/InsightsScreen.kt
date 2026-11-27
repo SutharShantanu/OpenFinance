@@ -163,7 +163,7 @@ fun InsightsScreen(
         snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
             TopAppBar(
-                title = { Text("Insights", style = MaterialTheme.typography.headlineSmallEmphasized) },
+                title = { Text("Insights", style = MaterialTheme.typography.titleLarge) },
                 actions = {
                     HeaderButtonGroup(
                         actions = listOf(

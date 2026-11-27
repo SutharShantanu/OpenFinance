@@ -150,7 +150,7 @@ fun PlanningScreen(viewModel: PlanningViewModel) {
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {
             TopAppBar(
-                title = { Text("Planning", style = MaterialTheme.typography.headlineSmallEmphasized) },
+                title = { Text("Planning", style = MaterialTheme.typography.titleLarge) },
                 colors = TopAppBarDefaults.topAppBarColors(
                     containerColor = MaterialTheme.colorScheme.background,
                     scrolledContainerColor = MaterialTheme.colorScheme.surfaceContainer
