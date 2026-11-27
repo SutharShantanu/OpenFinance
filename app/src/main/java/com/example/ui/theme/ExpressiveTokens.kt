@@ -256,24 +256,28 @@ fun Modifier.predictiveBack(progress: Float, cornerRadius: Dp = 28.dp): Modifier
 // ── M3 Expressive Shapes ──────────────────────────────────────────────────────
 object ExpressiveShapes {
     val Pill: RoundedCornerShape = CircleShape
-    val HeroAsymmetric = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp, bottomStart = 28.dp, bottomEnd = 14.dp)
+    val HeroAsymmetric = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp, bottomStart = 28.dp, bottomEnd = 12.dp)
     val CardLarge = RoundedCornerShape(28.dp)
     val CardMedium = RoundedCornerShape(20.dp)
     val CardCompact = RoundedCornerShape(16.dp)
     val SquircleIcon = RoundedCornerShape(16.dp)
-    val Badge = RoundedCornerShape(10.dp)
+    val Badge = RoundedCornerShape(8.dp)
     val SheetTop = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
     val Dialog = RoundedCornerShape(28.dp)
     val SplitPrimary = RoundedCornerShape(topStartPercent = 50, topEndPercent = 6, bottomEndPercent = 6, bottomStartPercent = 50)
     val SplitTrigger = RoundedCornerShape(topStartPercent = 6, topEndPercent = 50, bottomEndPercent = 50, bottomStartPercent = 6)
 }
 
+/** M3 corner scale (4/8/12/16/28) plus the M3 Expressive increased steps (20/32/48). */
 val OpenFinanceShapes = Shapes(
-    extraSmall = RoundedCornerShape(8.dp),
-    small = RoundedCornerShape(12.dp),
-    medium = RoundedCornerShape(20.dp),
-    large = RoundedCornerShape(28.dp),
-    extraLarge = RoundedCornerShape(32.dp)
+    extraSmall = RoundedCornerShape(4.dp),
+    small = RoundedCornerShape(8.dp),
+    medium = RoundedCornerShape(12.dp),
+    large = RoundedCornerShape(16.dp),
+    largeIncreased = RoundedCornerShape(20.dp),
+    extraLarge = RoundedCornerShape(28.dp),
+    extraLargeIncreased = RoundedCornerShape(32.dp),
+    extraExtraLarge = RoundedCornerShape(48.dp)
 )
 
 /** Standard M3 Expressive button shape morph: pill at rest -> softer rounded square on press. */
