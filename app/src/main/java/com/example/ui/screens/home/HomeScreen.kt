@@ -7,6 +7,8 @@ package com.example.ui.screens.home
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -185,7 +187,7 @@ fun HomeScreen(
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
                     containerColor = MaterialTheme.colorScheme.background,
-                    scrolledContainerColor = MaterialTheme.colorScheme.surfaceContainerLow
+                    scrolledContainerColor = MaterialTheme.colorScheme.surfaceContainer
                 ),
                 scrollBehavior = scrollBehavior
             )
@@ -761,16 +763,17 @@ private fun HeroBalanceCard(
                 Text(
                     text = "TOTAL AVAILABLE CASH",
                     style = ExpressiveTextStyles.eyebrow,
-                    color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.78f)
+                    color = MaterialTheme.colorScheme.onPrimaryContainer
                 )
                 Surface(
+                    onClick = {
+                        haptic(ExpressiveHaptic.Tap)
+                        onNetWorthClick()
+                    },
                     shape = CircleShape,
                     color = MaterialTheme.colorScheme.surface.copy(alpha = 0.72f),
                     contentColor = MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier.clickable {
-                        haptic(ExpressiveHaptic.Tap)
-                        onNetWorthClick()
-                    }
+                    modifier = Modifier.minimumInteractiveComponentSize()
                 ) {
                     Row(
                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
@@ -800,15 +803,15 @@ private fun HeroBalanceCard(
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Surface(
-                    shape = ExpressiveShapes.CardMedium,
+                    onClick = {
+                        haptic(ExpressiveHaptic.Tap)
+                        onObligationsClick()
+                    },
+                    // Inner radius = card radius (28) minus its padding (20).
+                    shape = RoundedCornerShape(8.dp),
                     color = MaterialTheme.colorScheme.surface.copy(alpha = 0.55f),
                     contentColor = MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier
-                        .weight(1f)
-                        .clickable {
-                            haptic(ExpressiveHaptic.Tap)
-                            onObligationsClick()
-                        }
+                    modifier = Modifier.weight(1f)
                 ) {
                     Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
                         Text("Card Debt", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -822,15 +825,15 @@ private fun HeroBalanceCard(
                     }
                 }
                 Surface(
-                    shape = ExpressiveShapes.CardMedium,
+                    onClick = {
+                        haptic(ExpressiveHaptic.Tap)
+                        onObligationsClick()
+                    },
+                    // Inner radius = card radius (28) minus its padding (20).
+                    shape = RoundedCornerShape(8.dp),
                     color = MaterialTheme.colorScheme.surface.copy(alpha = 0.55f),
                     contentColor = MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier
-                        .weight(1f)
-                        .clickable {
-                            haptic(ExpressiveHaptic.Tap)
-                            onObligationsClick()
-                        }
+                    modifier = Modifier.weight(1f)
                 ) {
                     Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
                         Text("Monthly EMIs", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -953,7 +956,7 @@ private fun AccountsCarousel(
                     Text(
                         text = summary.account.institution.ifBlank { acctTypeLabel },
                         style = MaterialTheme.typography.labelSmall,
-                        color = onContainer.copy(alpha = 0.72f),
+                        color = onContainer,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )

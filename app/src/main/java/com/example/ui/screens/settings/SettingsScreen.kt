@@ -132,6 +132,7 @@ import com.example.domain.engine.StatementTextParser
 import com.example.platform.email.GmailStatements
 import com.example.ui.components.AmountText
 import com.example.ui.components.ConfirmDestructiveDialog
+import com.example.ui.components.ExpressiveLoadingIndicator
 import com.example.ui.components.ConnectedChoiceGroup
 import com.example.ui.components.ConnectedGroupOption
 import com.example.ui.components.EmptyStateCard
@@ -1147,14 +1148,11 @@ private fun SettingsDetailPane(
                             )
                         }
                         deleting?.let { rec ->
-                            AlertDialog(
-                                onDismissRequest = { deleting = null },
-                                title = { Text("Delete salary record?") },
-                                text = { Text("Health will fall back to other salary records or credited income.") },
-                                confirmButton = {
-                                    TextButton(onClick = { viewModel.deleteSalary(rec); deleting = null }) { Text("Delete") }
-                                },
-                                dismissButton = { TextButton(onClick = { deleting = null }) { Text("Cancel") } }
+                            ConfirmDestructiveDialog(
+                                title = "Delete salary record?",
+                                message = "Health will fall back to other salary records or credited income.",
+                                onConfirm = { viewModel.deleteSalary(rec); deleting = null },
+                                onDismiss = { deleting = null }
                             )
                         }
                     }
@@ -1905,7 +1903,7 @@ private fun MonthlyPaySection(viewModel: SettingsViewModel, expectedInHandPaise:
                 modifier = Modifier.weight(1f)
             )
             if (loading) {
-                androidx.compose.material3.CircularProgressIndicator(modifier = Modifier.size(24.dp).padding(2.dp), strokeWidth = 2.dp)
+                ExpressiveLoadingIndicator(size = 40.dp)
             } else {
                 IconButton(onClick = ::sync, shapes = appIconButtonShapes()) {
                     Icon(Icons.Filled.Sync, contentDescription = "Sync salary slips")
@@ -1997,7 +1995,7 @@ private fun SlipViewer(slip: com.example.platform.drive.SalarySlip, onDismiss: (
                     navigationIcon = { RoundBackButton(onClick = onDismiss) }
                 )
                 when {
-                    pages == null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { androidx.compose.material3.CircularProgressIndicator() }
+                    pages == null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { ExpressiveLoadingIndicator() }
                     pages!!.isEmpty() -> Box(Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
                         Text("This slip isn't saved on the phone yet. Tap Refresh payslips, then open it again.", textAlign = TextAlign.Center)
                     }

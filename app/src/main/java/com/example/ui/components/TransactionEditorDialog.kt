@@ -171,7 +171,12 @@ fun TransactionEditorSheet(
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        // A half-filled form must not vanish on a stray swipe or scrim tap: only Cancel / Save / back close it.
+        sheetState = rememberModalBottomSheetState(
+            skipPartiallyExpanded = true,
+            confirmValueChange = { it != androidx.compose.material3.SheetValue.Hidden }
+        ),
+        properties = androidx.compose.material3.ModalBottomSheetProperties(shouldDismissOnClickOutside = false)
     ) {
         Column(
             modifier = Modifier

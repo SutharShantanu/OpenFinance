@@ -243,7 +243,7 @@ fun ActivityScreen(viewModel: ActivityViewModel) {
                         },
                         colors = TopAppBarDefaults.topAppBarColors(
                             containerColor = MaterialTheme.colorScheme.background,
-                            scrolledContainerColor = MaterialTheme.colorScheme.surfaceContainerLow
+                            scrolledContainerColor = MaterialTheme.colorScheme.surfaceContainer
                         ),
                         scrollBehavior = scrollBehavior
                     )

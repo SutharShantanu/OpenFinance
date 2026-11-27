@@ -153,7 +153,7 @@ fun PlanningScreen(viewModel: PlanningViewModel) {
                 title = { Text("Planning", style = MaterialTheme.typography.headlineSmallEmphasized) },
                 colors = TopAppBarDefaults.topAppBarColors(
                     containerColor = MaterialTheme.colorScheme.background,
-                    scrolledContainerColor = MaterialTheme.colorScheme.surfaceContainerLow
+                    scrolledContainerColor = MaterialTheme.colorScheme.surfaceContainer
                 ),
                 scrollBehavior = scrollBehavior
             )
@@ -522,7 +522,7 @@ private fun CardsTab(
                         }
 
                         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            Text("CURRENT OUTSTANDING", style = ExpressiveTextStyles.eyebrow, color = onContainer.copy(alpha = 0.75f))
+                            Text("CURRENT OUTSTANDING", style = ExpressiveTextStyles.eyebrow, color = onContainer)
                             AmountText(
                                 paise = cs.currentOutstandingPaise,
                                 masked = state.prefs.hideBalances,

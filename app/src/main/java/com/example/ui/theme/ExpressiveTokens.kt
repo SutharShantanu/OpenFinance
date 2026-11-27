@@ -106,17 +106,16 @@ object ExpressiveMotion {
     private val noneTransition: ContentTransform
         get() = EnterTransition.None togetherWith ExitTransition.None
 
+    // Spring specs matching MotionScheme.expressive(): interruptible, no hand-authored durations.
+    private fun <T> spatial() = spring<T>(dampingRatio = 0.8f, stiffness = 380f)
+    private fun <T> effects() = spring<T>(dampingRatio = 1f, stiffness = 1600f)
+    private fun <T> slowEffects() = spring<T>(dampingRatio = 1f, stiffness = 800f)
+
     /** Peer destination / bottom-bar fade-through pattern. */
     fun fadeThrough(reduced: Boolean = this.reduced): ContentTransform = if (reduced) {
         noneTransition
     } else {
-        (
-            fadeIn(tween(DurationMs / 2, delayMillis = DurationMs / 5, easing = EmphasizedDecelerateEasing)) +
-                scaleIn(
-                    initialScale = 0.94f,
-                    animationSpec = tween((DurationMs * 0.75f).toInt(), delayMillis = DurationMs / 5, easing = EmphasizedDecelerateEasing)
-                )
-            ) togetherWith fadeOut(tween(DurationMs / 3, easing = EmphasizedAccelerateEasing))
+        (fadeIn(slowEffects()) + scaleIn(spatial(), initialScale = 0.94f)) togetherWith fadeOut(effects())
     }
 
     /** Hierarchical forward/backward shared-axis-X pattern. */
@@ -125,13 +124,13 @@ object ExpressiveMotion {
         val enterOffset = if (forward) 0.35f else -0.18f
         val exitOffset = if (forward) -0.18f else 0.35f
         return (
-            slideInHorizontally(tween(DurationMs, easing = EmphasizedDecelerateEasing)) { (it * enterOffset).toInt() } +
-                scaleIn(tween(DurationMs, easing = EmphasizedDecelerateEasing), initialScale = if (forward) 0.94f else 0.97f, transformOrigin = TransformOrigin.Center) +
-                fadeIn(tween(DurationMs / 2, easing = EmphasizedDecelerateEasing))
+            slideInHorizontally(spatial()) { (it * enterOffset).toInt() } +
+                scaleIn(spatial(), initialScale = if (forward) 0.94f else 0.97f, transformOrigin = TransformOrigin.Center) +
+                fadeIn(effects())
             ) togetherWith (
-            slideOutHorizontally(tween(DurationMs, easing = EmphasizedAccelerateEasing)) { (it * exitOffset).toInt() } +
-                scaleOut(tween(DurationMs, easing = EmphasizedAccelerateEasing), targetScale = if (forward) 0.97f else 0.94f, transformOrigin = TransformOrigin.Center) +
-                fadeOut(tween(DurationMs / 3, easing = EmphasizedAccelerateEasing))
+            slideOutHorizontally(spatial()) { (it * exitOffset).toInt() } +
+                scaleOut(spatial(), targetScale = if (forward) 0.97f else 0.94f, transformOrigin = TransformOrigin.Center) +
+                fadeOut(effects())
             )
     }
 }
@@ -274,25 +273,25 @@ val OpenFinanceShapes = Shapes(
     small = RoundedCornerShape(12.dp),
     medium = RoundedCornerShape(20.dp),
     large = RoundedCornerShape(28.dp),
-    extraLarge = RoundedCornerShape(36.dp)
+    extraLarge = RoundedCornerShape(32.dp)
 )
 
 /** Standard M3 Expressive button shape morph: pill at rest -> softer rounded square on press. */
 fun appButtonShapes(): ButtonShapes = ButtonShapes(
     shape = CircleShape,
-    pressedShape = RoundedCornerShape(14.dp)
+    pressedShape = RoundedCornerShape(12.dp)
 )
 
 /** Standard M3 Expressive icon button shape morph: circle at rest -> soft square on press. */
 fun appIconButtonShapes(): IconButtonShapes = IconButtonShapes(
     shape = CircleShape,
-    pressedShape = RoundedCornerShape(14.dp)
+    pressedShape = RoundedCornerShape(12.dp)
 )
 
 /** Standard M3 Expressive icon toggle button shape morph. */
 fun appIconToggleShapes(): IconToggleButtonShapes = IconToggleButtonShapes(
     shape = CircleShape,
-    pressedShape = RoundedCornerShape(14.dp),
+    pressedShape = RoundedCornerShape(12.dp),
     checkedShape = RoundedCornerShape(16.dp)
 )
 

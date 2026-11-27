@@ -497,13 +497,14 @@ fun ExpressiveLoadingIndicator(
     modifier: Modifier = Modifier,
     color: Color = MaterialTheme.colorScheme.primary,
     size: Dp = 44.dp,
-    contained: Boolean = true
+    contained: Boolean = false
 ) {
     if (contained) {
+        // Container only when the indicator sits over content; indicator uses onPrimaryContainer.
         ContainedLoadingIndicator(
             modifier = modifier.size(size),
             containerColor = MaterialTheme.colorScheme.primaryContainer,
-            indicatorColor = color
+            indicatorColor = MaterialTheme.colorScheme.onPrimaryContainer
         )
     } else {
         LoadingIndicator(

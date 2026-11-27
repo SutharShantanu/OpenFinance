@@ -239,18 +239,14 @@ private fun OpenFinanceMainShell(
                                                 }
                                             }
                                         ) {
-                                            Icon(iconVec, contentDescription = dest.label)
+                                            Icon(iconVec, contentDescription = null)
                                         }
                                     } else {
-                                        Icon(iconVec, contentDescription = dest.label)
+                                        Icon(iconVec, contentDescription = null)
                                     }
                                 },
                                 label = {
-                                    Text(
-                                        text = dest.label,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
+                                    Text(text = dest.label)
                                 }
                             )
                         }
@@ -319,13 +315,13 @@ private fun OpenFinanceMainShell(
                                                 }
                                             }
                                         ) {
-                                            Icon(iconVec, contentDescription = dest.label)
+                                            Icon(iconVec, contentDescription = null)
                                         }
                                     } else {
-                                        Icon(iconVec, contentDescription = dest.label)
+                                        Icon(iconVec, contentDescription = null)
                                     }
                                 },
-                                label = { Text(dest.label, maxLines = 1) }
+                                label = { Text(dest.label) }
                             )
                         }
                     }
