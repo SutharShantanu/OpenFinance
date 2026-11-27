@@ -21,3 +21,7 @@ __pycache__/
 /*.png
 /test_artifacts/
 
+
+# Signing keys (CI writes them from secrets)
+my-upload-key.jks
+*.jks

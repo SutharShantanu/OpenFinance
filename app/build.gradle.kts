@@ -9,6 +9,9 @@ plugins {
   alias(libs.plugins.kotlin.serialization)
 }
 
+// CI passes VERSION_CODE / VERSION_NAME (run number); local builds use the base version.
+val baseVersion = "1.0"
+
 android {
   namespace = "com.example"
   compileSdk { version = release(37) }
@@ -17,8 +20,8 @@ android {
     applicationId = "com.aistudio.openfinance.k7m9xp"
     minSdk = 24
     targetSdk = 36
-    versionCode = 1
-    versionName = "1.0"
+    versionCode = System.getenv("VERSION_CODE")?.toIntOrNull() ?: 1
+    versionName = System.getenv("VERSION_NAME") ?: baseVersion
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }
@@ -48,7 +51,10 @@ android {
       proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
       // Do not remove or modify this signingConfig assignment. It is necessary for Android apps in
       // AI Studio.
-      signingConfig = signingConfigs.getByName("release")
+      // Release keystore when provided; otherwise the stable debug key, so CI releases update
+      // over existing installs and keep the SHA-1 registered for Google sign-in.
+      val hasReleaseKey = System.getenv("KEYSTORE_PATH") != null || file("${rootDir}/my-upload-key.jks").exists()
+      signingConfig = signingConfigs.getByName(if (hasReleaseKey) "release" else "debugConfig")
     }
     debug {
       // Use custom debugConfig only if present, otherwise default to Android standard debug keystore

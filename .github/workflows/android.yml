@@ -1,0 +1,100 @@
+name: Build Debug APK
+
+# Builds an installable debug APK on every push to master (and on demand), runs the unit tests,
+# uploads the APK as an artifact and refreshes the rolling "nightly" release.
+on:
+  push:
+    branches: [ master ]
+  pull_request:
+    branches: [ master ]
+  workflow_dispatch:
+
+permissions:
+  contents: write   # needed to publish the APK to a GitHub Release
+
+concurrency:
+  group: android-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: gradle
+
+      - name: Make Gradle Wrapper executable
+        run: chmod +x gradlew
+
+      - name: Provide debug keystore
+        run: |
+          # Debug builds sign with ${rootDir}/debug.keystore (git-ignored). The stable key from the
+          # DEBUG_KEYSTORE_BASE64 secret keeps the SHA-1 registered for Google sign-in (Gmail / Drive)
+          # and lets the APK update over earlier installs.
+          if [ -n "${{ secrets.DEBUG_KEYSTORE_BASE64 }}" ]; then
+            echo "${{ secrets.DEBUG_KEYSTORE_BASE64 }}" | base64 -d > debug.keystore
+            echo "Using DEBUG_KEYSTORE_BASE64 secret."
+          elif [ "${{ github.event_name }}" = "pull_request" ]; then
+            echo "No keystore on pull requests; using a throwaway debug key (not published)."
+          else
+            echo "::error::DEBUG_KEYSTORE_BASE64 secret is missing; refusing to sign with a throwaway key."
+            exit 1
+          fi
+
+      - name: Unit tests
+        run: ./gradlew :app:testDebugUnitTest --stacktrace
+
+      - name: Upload test reports
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-reports
+          path: app/build/reports/tests/
+
+      - name: Build debug APK
+        env:
+          VERSION_CODE: ${{ github.run_number }}
+          VERSION_NAME: 1.0.${{ github.run_number }}
+        run: ./gradlew :app:assembleDebug --stacktrace
+
+      - name: Rename APK
+        run: cp app/build/outputs/apk/debug/app-debug.apk OpenFinance.apk
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: openfinance-debug-apk
+          path: OpenFinance.apk
+          if-no-files-found: error
+
+      # Rolling "nightly" release, a permanent download URL:
+      # https://github.com/<owner>/OpenFinance/releases/download/nightly/OpenFinance.apk
+      # Deleted first so the release date and tag track the current commit.
+      - name: Reset nightly release
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/master'
+        run: gh release delete nightly --cleanup-tag -y || true
+        env:
+          GH_TOKEN: ${{ github.token }}
+
+      - name: Publish APK to nightly release
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/master'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: nightly
+          name: OpenFinance — latest debug build
+          body: |
+            Automated **debug** APK from the latest commit on `master` (`${{ github.sha }}`).
+
+            Install:
+            ```
+            adb install -r OpenFinance.apk
+            ```
+          prerelease: true
+          files: OpenFinance.apk
