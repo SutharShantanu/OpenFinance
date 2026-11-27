@@ -30,6 +30,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
@@ -65,7 +66,12 @@ import com.example.data.local.entity.RecurringPaymentEntity
 import com.example.data.local.entity.SalaryRecordEntity
 import com.example.data.local.entity.SavingsGoalEntity
 import com.example.domain.engine.LoanEmiCalculator
+import com.example.domain.engine.SalaryCalculator
+import com.example.domain.engine.VariablePayFrequency
+import com.example.ui.components.ConnectedGroupOption
+import com.example.ui.components.ExpressiveConnectedButtonGroup
 import com.example.ui.theme.ExpressiveShapes
+import com.example.ui.theme.ExpressiveTextStyles
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -727,19 +733,76 @@ fun LoanScheduleAndPrepaySheet(
 @Composable
 fun CreateSalarySheet(
     previousCtcPaise: Long?,
+    initialRecord: SalaryRecordEntity? = null,
     onSave: (SalaryRecordEntity) -> Unit,
     onDismiss: () -> Unit
 ) {
-    var employer by remember { mutableStateOf("") }
-    var designation by remember { mutableStateOf("") }
-    var grossText by remember { mutableStateOf("") }
-    var inHandText by remember { mutableStateOf("") }
-    var variableAnnualText by remember { mutableStateOf("0") }
-    var deductionsText by remember { mutableStateOf("0") }
-    var pfText by remember { mutableStateOf("0") }
+    val initialFixedPct = remember(initialRecord) {
+        if (initialRecord != null && initialRecord.annualCtcPaise > 0L) {
+            ((initialRecord.fixedCompensationPaise * 100.0) / initialRecord.annualCtcPaise).toInt().coerceIn(0, 100)
+        } else 90
+    }
+    var fromAnnualCtc by remember { mutableStateOf(true) }
+    var employer by remember { mutableStateOf(initialRecord?.employerName.orEmpty()) }
+    var designation by remember { mutableStateOf(initialRecord?.designation.orEmpty()) }
+    var ctcText by remember {
+        mutableStateOf(
+            initialRecord?.annualCtcPaise?.let { MoneyFormatter.paiseToEditableString(it) }.orEmpty()
+        )
+    }
+    var fixedPctText by remember { mutableStateOf(initialFixedPct.toString()) }
+    var variableFrequency by remember {
+        mutableStateOf(
+            when {
+                initialRecord?.notes?.contains("Annual", true) == true -> VariablePayFrequency.ANNUAL
+                initialRecord?.notes?.contains("Monthly", true) == true -> VariablePayFrequency.MONTHLY
+                else -> VariablePayFrequency.QUARTERLY
+            }
+        )
+    }
+    var grossText by remember {
+        mutableStateOf(initialRecord?.monthlyGrossPaise?.let { MoneyFormatter.paiseToEditableString(it) }.orEmpty())
+    }
+    var inHandOverrideText by remember {
+        mutableStateOf(initialRecord?.actualInHandPaise?.let { MoneyFormatter.paiseToEditableString(it) }.orEmpty())
+    }
+    var variableAnnualText by remember {
+        mutableStateOf(initialRecord?.variableCompensationPaise?.let { MoneyFormatter.paiseToEditableString(it) } ?: "0")
+    }
+    var pfText by remember {
+        mutableStateOf(initialRecord?.pfContributionPaise?.let { MoneyFormatter.paiseToEditableString(it) } ?: "0")
+    }
+    var deductionsText by remember {
+        mutableStateOf(initialRecord?.deductionsPaise?.let { MoneyFormatter.paiseToEditableString(it) } ?: "0")
+    }
     var errorMsg by remember { mutableStateOf<String?>(null) }
 
-    PlanningModalSheet(title = "Add Salary Record", onDismiss = onDismiss) {
+    val parsedCtc = MoneyFormatter.parsePositiveRupeesToPaise(ctcText)
+    val parsedFixedPct = fixedPctText.trim().toIntOrNull()?.coerceIn(0, 100)
+    val parsedPf = SalaryCalculator.parseSumExpressionRupeesToPaise(pfText)
+    val parsedDed = SalaryCalculator.parseSumExpressionRupeesToPaise(deductionsText)
+    val ctcPreview = if (fromAnnualCtc && parsedCtc != null && parsedFixedPct != null) {
+        SalaryCalculator.calculateFromAnnualCtc(
+            annualCtcPaise = parsedCtc,
+            fixedPercent = parsedFixedPct,
+            monthlyPfPaise = parsedPf ?: 0L,
+            monthlyOtherDeductionsPaise = parsedDed ?: 0L,
+            variableFrequency = variableFrequency
+        )
+    } else null
+
+    PlanningModalSheet(
+        title = if (initialRecord == null) "Add Salary Record" else "Edit Salary Record",
+        onDismiss = onDismiss
+    ) {
+        ExpressiveConnectedButtonGroup(
+            options = listOf(
+                ConnectedGroupOption(true, "From Annual CTC"),
+                ConnectedGroupOption(false, "Monthly Gross")
+            ),
+            selected = fromAnnualCtc,
+            onSelect = { fromAnnualCtc = it; errorMsg = null }
+        )
         OutlinedTextField(
             value = employer,
             onValueChange = { employer = it; errorMsg = null },
@@ -755,51 +818,128 @@ fun CreateSalarySheet(
             singleLine = true,
             modifier = Modifier.fillMaxWidth()
         )
-        OutlinedTextField(
-            value = grossText,
-            onValueChange = { grossText = it; errorMsg = null },
-            label = { Text("Monthly Gross (INR)") },
-            prefix = { Text("₹ ") },
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-            singleLine = true,
-            modifier = Modifier.fillMaxWidth()
-        )
-        OutlinedTextField(
-            value = inHandText,
-            onValueChange = { inHandText = it; errorMsg = null },
-            label = { Text("Actual Monthly In-Hand (INR)") },
-            prefix = { Text("₹ ") },
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-            singleLine = true,
-            modifier = Modifier.fillMaxWidth()
-        )
-        OutlinedTextField(
-            value = variableAnnualText,
-            onValueChange = { variableAnnualText = it; errorMsg = null },
-            label = { Text("Annual Variable Pay (INR)") },
-            prefix = { Text("₹ ") },
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-            singleLine = true,
-            modifier = Modifier.fillMaxWidth()
-        )
+        if (fromAnnualCtc) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(
+                    value = ctcText,
+                    onValueChange = { ctcText = it; errorMsg = null },
+                    label = { Text("Annual CTC (INR)") },
+                    prefix = { Text("₹ ") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    singleLine = true,
+                    modifier = Modifier.weight(1.4f)
+                )
+                OutlinedTextField(
+                    value = fixedPctText,
+                    onValueChange = { fixedPctText = it; errorMsg = null },
+                    label = { Text("Fixed %") },
+                    suffix = { Text("%") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    singleLine = true,
+                    modifier = Modifier.weight(0.8f)
+                )
+            }
+            Text("VARIABLE PAYOUT SCHEDULE (${100 - (parsedFixedPct ?: 90)}%)", style = ExpressiveTextStyles.eyebrow, color = MaterialTheme.colorScheme.primary)
+            Row(
+                modifier = Modifier.horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                VariablePayFrequency.entries.forEach { freq ->
+                    FilterChip(
+                        selected = variableFrequency == freq,
+                        onClick = { variableFrequency = freq },
+                        label = { Text(freq.label) },
+                        shape = CircleShape
+                    )
+                }
+            }
+        } else {
+            OutlinedTextField(
+                value = grossText,
+                onValueChange = { grossText = it; errorMsg = null },
+                label = { Text("Monthly Gross (INR)") },
+                prefix = { Text("₹ ") },
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth()
+            )
+            OutlinedTextField(
+                value = variableAnnualText,
+                onValueChange = { variableAnnualText = it; errorMsg = null },
+                label = { Text("Annual Variable Pay (INR)") },
+                prefix = { Text("₹ ") },
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedTextField(
-                value = deductionsText,
-                onValueChange = { deductionsText = it; errorMsg = null },
-                label = { Text("Tax/Ded ₹") },
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                value = pfText,
+                onValueChange = { pfText = it; errorMsg = null },
+                label = { Text("PF / mo (e.g. 3600+2400)") },
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii),
+                isError = parsedPf == null,
                 modifier = Modifier.weight(1f),
                 singleLine = true
             )
             OutlinedTextField(
-                value = pfText,
-                onValueChange = { pfText = it; errorMsg = null },
-                label = { Text("PF ₹") },
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                value = deductionsText,
+                onValueChange = { deductionsText = it; errorMsg = null },
+                label = { Text("Tax / Ded / mo") },
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii),
+                isError = parsedDed == null,
                 modifier = Modifier.weight(1f),
                 singleLine = true
             )
         }
+        if (ctcPreview != null) {
+            Surface(
+                shape = ExpressiveShapes.CardCompact,
+                color = MaterialTheme.colorScheme.secondaryContainer,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier.padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Text(
+                        "MONTHLY BREAKDOWN (${ctcPreview.fixedPercent}% FIXED ÷ 12)",
+                        style = ExpressiveTextStyles.eyebrow,
+                        color = MaterialTheme.colorScheme.onSecondaryContainer
+                    )
+                    Text(
+                        "Fixed Gross: ${MoneyFormatter.formatPaise(ctcPreview.monthlyFixedGrossPaise)}/mo · Est. In-Hand: ${MoneyFormatter.formatPaise(ctcPreview.estimatedMonthlyInHandPaise)}/mo",
+                        style = MaterialTheme.typography.bodySmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSecondaryContainer
+                    )
+                    if (ctcPreview.annualVariablePaise > 0L) {
+                        Text(
+                            "Variable (${100 - ctcPreview.fixedPercent}% ${ctcPreview.variableFrequency.label.lowercase()}): ${MoneyFormatter.formatPaise(ctcPreview.periodicVariablePaise)} (${MoneyFormatter.formatPaise(ctcPreview.annualVariablePaise)}/yr)",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSecondaryContainer
+                        )
+                    }
+                }
+            }
+        }
+        OutlinedTextField(
+            value = inHandOverrideText,
+            onValueChange = { inHandOverrideText = it; errorMsg = null },
+            label = {
+                Text(
+                    if (ctcPreview != null) "Monthly In-Hand Override (Optional)" else "Actual Monthly In-Hand (INR)"
+                )
+            },
+            placeholder = {
+                ctcPreview?.let { Text(MoneyFormatter.paiseToEditableString(it.estimatedMonthlyInHandPaise)) }
+            },
+            prefix = { Text("₹ ") },
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth()
+        )
         SheetErrorText(errorMsg)
         Button(
             onClick = {
@@ -807,49 +947,110 @@ fun CreateSalarySheet(
                     errorMsg = "Enter your employer name."
                     return@Button
                 }
-                val gross = MoneyFormatter.parsePositiveRupeesToPaise(grossText)
-                if (gross == null) {
-                    errorMsg = "Enter a valid positive monthly gross salary."
+                val pf = SalaryCalculator.parseSumExpressionRupeesToPaise(pfText)
+                val ded = SalaryCalculator.parseSumExpressionRupeesToPaise(deductionsText)
+                if (pf == null || ded == null) {
+                    errorMsg = "PF and Tax/Deductions must be valid amounts or sums (e.g. 3600+2400)."
                     return@Button
                 }
-                val inHand = if (inHandText.isBlank()) gross else MoneyFormatter.parsePositiveRupeesToPaise(inHandText)
-                if (inHand == null) {
-                    errorMsg = "Enter a valid positive monthly in-hand amount."
-                    return@Button
-                }
-                val variable = MoneyFormatter.parseNonNegativeRupeesToPaise(variableAnnualText.ifBlank { "0" })
-                val ded = MoneyFormatter.parseNonNegativeRupeesToPaise(deductionsText.ifBlank { "0" })
-                val pf = MoneyFormatter.parseNonNegativeRupeesToPaise(pfText.ifBlank { "0" })
-                if (variable == null || ded == null || pf == null) {
-                    errorMsg = "Variable pay, tax, and PF must be valid non-negative amounts."
-                    return@Button
-                }
-                val fixedAnnual = gross * 12L
-                val ctc = fixedAnnual + variable
-                val incBps = if (previousCtcPaise != null && previousCtcPaise > 0L) {
-                    (((ctc - previousCtcPaise) * 10000L) / previousCtcPaise).toInt()
-                } else 0
-                onSave(
-                    SalaryRecordEntity(
-                        employerName = employer.trim(),
-                        designation = designation.trim().ifBlank { "Employee" },
-                        effectiveDateMillis = System.currentTimeMillis(),
-                        monthlyGrossPaise = gross,
-                        fixedCompensationPaise = fixedAnnual,
-                        variableCompensationPaise = variable,
-                        annualCtcPaise = ctc,
-                        actualInHandPaise = inHand,
-                        deductionsPaise = ded,
-                        pfContributionPaise = pf,
-                        incrementPercentBps = incBps
+                val gross: Long
+                val fixedAnnual: Long
+                val variable: Long
+                val ctc: Long
+                val resolvedInHand: Long
+                val structureNote: String
+                if (fromAnnualCtc) {
+                    val annualCtc = MoneyFormatter.parsePositiveRupeesToPaise(ctcText)
+                    val pct = fixedPctText.trim().toIntOrNull()
+                    if (annualCtc == null) {
+                        errorMsg = "Enter a valid positive annual CTC in INR."
+                        return@Button
+                    }
+                    if (pct == null || pct !in 1..100) {
+                        errorMsg = "Fixed pay % must be between 1 and 100."
+                        return@Button
+                    }
+                    val computed = SalaryCalculator.calculateFromAnnualCtc(
+                        annualCtcPaise = annualCtc,
+                        fixedPercent = pct,
+                        monthlyPfPaise = pf,
+                        monthlyOtherDeductionsPaise = ded,
+                        variableFrequency = variableFrequency
                     )
+                    gross = computed.monthlyFixedGrossPaise
+                    fixedAnnual = computed.annualFixedPaise
+                    variable = computed.annualVariablePaise
+                    ctc = computed.annualCtcPaise
+                    resolvedInHand = if (inHandOverrideText.isBlank()) {
+                        computed.estimatedMonthlyInHandPaise
+                    } else {
+                        MoneyFormatter.parsePositiveRupeesToPaise(inHandOverrideText) ?: run {
+                            errorMsg = "Enter a valid positive monthly in-hand amount."
+                            return@Button
+                        }
+                    }
+                    structureNote = "${pct}% fixed ÷ 12 · ${100 - pct}% ${variableFrequency.label.lowercase()} variable"
+                } else {
+                    val directGross = MoneyFormatter.parsePositiveRupeesToPaise(grossText)
+                    if (directGross == null) {
+                        errorMsg = "Enter a valid positive monthly gross salary."
+                        return@Button
+                    }
+                    val directVar = MoneyFormatter.parseNonNegativeRupeesToPaise(variableAnnualText.ifBlank { "0" })
+                    if (directVar == null) {
+                        errorMsg = "Variable pay must be a valid non-negative amount."
+                        return@Button
+                    }
+                    gross = directGross
+                    fixedAnnual = directGross * 12L
+                    variable = directVar
+                    ctc = fixedAnnual + directVar
+                    resolvedInHand = if (inHandOverrideText.isBlank()) {
+                        SalaryCalculator.calculateEstimatedMonthlyInHandPaise(directGross, ded, pf)
+                    } else {
+                        MoneyFormatter.parsePositiveRupeesToPaise(inHandOverrideText) ?: run {
+                            errorMsg = "Enter a valid positive monthly in-hand amount."
+                            return@Button
+                        }
+                    }
+                    structureNote = initialRecord?.notes.orEmpty()
+                }
+                val incBps = if (initialRecord == null && previousCtcPaise != null && previousCtcPaise > 0L) {
+                    SalaryCalculator.calculateIncrementPercentBps(previousCtcPaise, ctc)
+                } else {
+                    initialRecord?.incrementPercentBps ?: 0
+                }
+                val record = (initialRecord ?: SalaryRecordEntity(
+                    employerName = employer.trim(),
+                    designation = designation.trim().ifBlank { "Employee" },
+                    effectiveDateMillis = System.currentTimeMillis(),
+                    monthlyGrossPaise = gross,
+                    fixedCompensationPaise = fixedAnnual,
+                    variableCompensationPaise = variable,
+                    annualCtcPaise = ctc,
+                    actualInHandPaise = resolvedInHand,
+                    deductionsPaise = ded,
+                    pfContributionPaise = pf
+                )).copy(
+                    employerName = employer.trim(),
+                    designation = designation.trim().ifBlank { "Employee" },
+                    monthlyGrossPaise = gross,
+                    fixedCompensationPaise = fixedAnnual,
+                    variableCompensationPaise = variable,
+                    annualCtcPaise = ctc,
+                    actualInHandPaise = resolvedInHand,
+                    deductionsPaise = ded,
+                    pfContributionPaise = pf,
+                    incrementPercentBps = incBps,
+                    notes = structureNote
                 )
+                onSave(record)
             },
             shape = CircleShape,
             modifier = Modifier
                 .fillMaxWidth()
                 .heightIn(min = 50.dp)
-        ) { Text("Save Salary Record") }
+        ) { Text(if (initialRecord == null) "Save Salary Record" else "Update Salary Record") }
     }
 }
 
@@ -1093,5 +1294,74 @@ fun CreateRecurringSheet(
                 .fillMaxWidth()
                 .heightIn(min = 50.dp)
         ) { Text("Save Recurring Bill") }
+    }
+}
+
+/**
+ * "Mark paid" always goes through here: the user picks the real money-out transaction that paid
+ * the EMI / bill / card, so nothing is marked paid on faith and nothing is double counted.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun PickPaymentTransactionSheet(
+    title: String,
+    expectedPaise: Long,
+    candidates: List<com.example.data.local.entity.TransactionEntity>,
+    hideBalances: Boolean,
+    onPick: (com.example.data.local.entity.TransactionEntity) -> Unit,
+    onDismiss: () -> Unit
+) {
+    // Exact or near amount first (±₹1), then most recent.
+    val sorted = androidx.compose.runtime.remember(candidates, expectedPaise) {
+        candidates.sortedWith(
+            compareBy<com.example.data.local.entity.TransactionEntity> { kotlin.math.abs(it.amountPaise - expectedPaise) > 100 }
+                .thenByDescending { it.timestampMillis }
+        )
+    }
+    ModalBottomSheet(onDismissRequest = onDismiss) {
+        Column(
+            modifier = Modifier.padding(horizontal = 20.dp).padding(bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Text("Which payment was this?", style = MaterialTheme.typography.titleLarge)
+            Text(
+                "$title · expected ${com.example.core.util.MoneyFormatter.formatPaise(expectedPaise, masked = hideBalances)}. " +
+                    "Pick the debit that paid it; only then is it marked paid.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            if (sorted.isEmpty()) {
+                Text(
+                    "No unlinked debits in the last 75 days. Sync bank SMS first, then try again.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    modifier = Modifier.padding(vertical = 24.dp)
+                )
+            } else {
+                androidx.compose.foundation.lazy.LazyColumn(
+                    modifier = Modifier.heightIn(max = 460.dp),
+                    verticalArrangement = Arrangement.spacedBy(com.example.ui.theme.ListStyle.Segmented.gap)
+                ) {
+                    items(sorted.size, key = { sorted[it].id }) { i ->
+                        val tx = sorted[i]
+                        val match = kotlin.math.abs(tx.amountPaise - expectedPaise) <= 100
+                        com.example.ui.components.ExpressiveSegmentedItem(
+                            index = i,
+                            count = sorted.size,
+                            headline = tx.merchant.ifBlank { tx.description.ifBlank { "Transaction" } },
+                            supporting = com.example.core.util.DateUtils.formatShortDate(tx.timestampMillis) +
+                                if (match) " · amount matches" else "",
+                            onClick = { onPick(tx) },
+                            trailing = {
+                                Text(
+                                    com.example.core.util.MoneyFormatter.formatPaise(tx.amountPaise, masked = hideBalances),
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = if (match) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
+                                )
+                            }
+                        )
+                    }
+                }
+            }
+        }
     }
 }

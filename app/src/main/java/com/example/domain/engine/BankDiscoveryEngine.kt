@@ -233,14 +233,6 @@ object BankDiscoveryEngine {
         }
     }
 
-    /** Real accounts found in bank SMS for one bank (no simulated results). */
-    fun discoverAccountsForBank(
-        bank: IndianBank,
-        scanned: List<DiscoveredAccount>
-    ): List<DiscoveredAccount> = scanned.filter { acc ->
-        acc.bankCode == bank.code || acc.bankName.contains(bank.shortName, ignoreCase = true)
-    }
-
     /** Reads the SMS inbox (READ_SMS) and returns every bank account with its latest SMS balance. */
     fun scanDeviceSmsForBankAccounts(
         context: Context,

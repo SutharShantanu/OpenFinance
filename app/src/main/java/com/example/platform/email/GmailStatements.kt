@@ -1,0 +1,217 @@
+package com.example.platform.email
+
+import android.content.Context
+import android.content.pm.ApplicationInfo
+import android.util.Base64
+import android.util.Log
+import com.example.domain.engine.SmsMessage
+import com.example.domain.engine.StatementTextParser
+import com.google.android.gms.auth.api.identity.AuthorizationRequest
+import com.google.android.gms.auth.api.identity.AuthorizationResult
+import com.google.android.gms.auth.api.identity.Identity
+import com.google.android.gms.common.api.Scope
+import com.google.android.gms.tasks.Tasks
+import com.tom_roush.pdfbox.android.PDFBoxResourceLoader
+import com.tom_roush.pdfbox.pdmodel.PDDocument
+import com.tom_roush.pdfbox.pdmodel.encryption.InvalidPasswordException
+import com.tom_roush.pdfbox.text.PDFTextStripper
+import java.io.File
+import java.net.URLEncoder
+import java.util.concurrent.TimeUnit
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import org.json.JSONArray
+import org.json.JSONObject
+
+data class StatementFetchResult(
+    val found: Int,
+    val parsed: Int,
+    val locked: Int,
+    val unreadable: Int,
+    /** SMS-header codes (e.g. "SBICRD") of banks whose PDFs no candidate password opened. */
+    val lockedBanks: Set<String>,
+    val seenBanks: Set<String>
+)
+
+/**
+ * Pulls credit-card statement PDFs from Gmail (read-only scope), unlocks them on-device with
+ * name/DOB/card based passwords and caches each as a statement "SMS" for SmsInsightEngine.
+ * Nothing leaves the phone except the Gmail API calls themselves.
+ */
+object GmailStatements {
+    private const val TAG = "OpenFinance"
+    private const val API = "https://gmail.googleapis.com/gmail/v1/users/me"
+    private const val CACHE = "email_statements_v4.json" // bump when the parser changes so PDFs are re-read
+
+    // ponytail: subject keyword + PDF filter; widen if a bank's subject lacks "statement".
+    private const val QUERY = "(subject:statement OR subject:e-statement OR subject:estatement OR subject:smartstatement) filename:pdf newer_than:100d"
+
+    private val scope = Scope("https://www.googleapis.com/auth/gmail.readonly")
+
+    fun authorizationRequest(): AuthorizationRequest =
+        AuthorizationRequest.builder().setRequestedScopes(listOf(scope)).build()
+
+    /** Blocking. Token when access is already granted, null when the user must (re)consent in the UI. */
+    fun silentToken(context: Context): String? {
+        val result: AuthorizationResult = Tasks.await(
+            Identity.getAuthorizationClient(context).authorize(authorizationRequest()), 30, TimeUnit.SECONDS
+        )
+        return if (result.hasResolution()) null else result.accessToken
+    }
+
+    /** Blocking. Revokes the grant and forgets cached statements. */
+    fun disconnect(context: Context) {
+        runCatching { silentToken(context) }.getOrNull()?.let { token ->
+            runCatching {
+                http.newCall(
+                    Request.Builder().url("https://oauth2.googleapis.com/revoke?token=$token")
+                        .post(okhttp3.FormBody.Builder().build()).build()
+                ).execute().close()
+            }
+        }
+        File(context.filesDir, CACHE).delete()
+        File(context.filesDir, "debug_statements").deleteRecursively()
+    }
+
+    private val http = OkHttpClient.Builder()
+        .connectTimeout(20, TimeUnit.SECONDS)
+        .readTimeout(60, TimeUnit.SECONDS)
+        .build()
+
+    /** Cached statements as messages; merged into every SMS sync. */
+    fun cachedMessages(context: Context): List<SmsMessage> = loadCache(context).values.toList()
+
+    /** Blocking network + PDF work; call from Dispatchers.IO. */
+    fun fetch(
+        context: Context,
+        token: String,
+        name: String,
+        dob: String,
+        cardLast4s: Collection<String>,
+        accountLast4s: Collection<String> = emptyList(),
+        bankTemplates: Map<String, List<String>> = emptyMap()
+    ): StatementFetchResult {
+        PDFBoxResourceLoader.init(context.applicationContext)
+        val cache = loadCache(context).toMutableMap()
+        val candidates = StatementTextParser.passwordCandidates(name, dob, cardLast4s)
+        val debug = (context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0
+        var found = 0
+        var parsed = 0
+        var locked = 0
+        var unreadable = 0
+        val lockedBanks = mutableSetOf<String>()
+        val seenBanks = mutableSetOf<String>()
+        val digits = (cardLast4s + accountLast4s).filter { it.isNotBlank() }.distinct().ifEmpty { listOf("") }
+
+        val list = get(token, "$API/messages?maxResults=40&q=" + URLEncoder.encode(QUERY, "UTF-8"))
+        val ids = list.optJSONArray("messages") ?: JSONArray()
+        for (i in 0 until ids.length()) {
+            val id = ids.getJSONObject(i).getString("id")
+            if (id in cache) {
+                found++; parsed++
+                cache[id]?.let { m -> m.sender.split("-").getOrNull(1)?.let(seenBanks::add) }
+                continue
+            }
+            val msg = get(token, "$API/messages/$id?format=full")
+            val received = msg.optString("internalDate").toLongOrNull() ?: continue
+            val from = header(msg, "From")
+            val bankCode = StatementTextParser.headerForSender(from)?.split("-")?.get(1)
+            if (bankCode == null) { // not a card issuer we know
+                Log.i(TAG, "Statement $id skipped: sender ${from.substringAfter('@').substringBefore('>')}")
+                continue
+            }
+            seenBanks += bankCode
+            val custom = bankTemplates[bankCode].orEmpty().flatMap { tpl -> digits.map { StatementTextParser.resolveTemplate(tpl, name, dob, it) } }
+            val tries = (custom + candidates).distinct()
+            found++
+
+            var outcome = "no pdf"
+            for ((filename, attachmentId) in pdfParts(msg.optJSONObject("payload"))) {
+                val data = get(token, "$API/messages/$id/attachments/$attachmentId").optString("data")
+                val bytes = Base64.decode(data, Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING)
+                val text = unlock(bytes, tries)
+                if (text == null) { outcome = "locked"; continue }
+                if (debug) File(context.filesDir, "debug_statements").apply { mkdirs() }
+                    .resolve("$id-${filename.filter { it.isLetterOrDigit() || it == '.' }}.txt").writeText(text)
+                val sms = StatementTextParser.parse(text)?.let { StatementTextParser.toSms(it, from, received) }
+                    ?: StatementTextParser.parseAccount(text)?.let { StatementTextParser.toSms(it, from) }
+                if (sms == null) { outcome = "unreadable"; continue }
+                cache[id] = sms
+                outcome = "ok"
+                break
+            }
+            when (outcome) {
+                "ok" -> parsed++
+                "locked" -> { locked++; lockedBanks += bankCode }
+                else -> unreadable++
+            }
+            Log.i(TAG, "Statement $id from ${from.substringAfter('@').substringBefore('>')}: $outcome")
+        }
+        saveCache(context, cache)
+        return StatementFetchResult(found, parsed, locked, unreadable, lockedBanks, seenBanks)
+    }
+
+    private fun unlock(bytes: ByteArray, candidates: List<String>): String? {
+        for (pw in candidates) {
+            try {
+                PDDocument.load(bytes, pw).use { doc ->
+                    doc.isAllSecurityToBeRemoved = true
+                    return PDFTextStripper().apply { sortByPosition = true }.getText(doc)
+                }
+            } catch (_: InvalidPasswordException) {
+                // try next candidate
+            } catch (e: Exception) {
+                Log.w(TAG, "PDF read failed", e)
+                return null
+            }
+        }
+        return null
+    }
+
+    private fun pdfParts(part: JSONObject?): List<Pair<String, String>> {
+        if (part == null) return emptyList()
+        val out = mutableListOf<Pair<String, String>>()
+        val filename = part.optString("filename")
+        val attId = part.optJSONObject("body")?.optString("attachmentId").orEmpty()
+        if (filename.endsWith(".pdf", ignoreCase = true) && attId.isNotEmpty()) out += filename to attId
+        part.optJSONArray("parts")?.let { arr -> for (i in 0 until arr.length()) out += pdfParts(arr.getJSONObject(i)) }
+        return out
+    }
+
+    private fun header(msg: JSONObject, name: String): String {
+        val headers = msg.optJSONObject("payload")?.optJSONArray("headers") ?: return ""
+        for (i in 0 until headers.length()) {
+            val h = headers.getJSONObject(i)
+            if (h.optString("name").equals(name, ignoreCase = true)) return h.optString("value")
+        }
+        return ""
+    }
+
+    private fun get(token: String, url: String): JSONObject {
+        http.newCall(Request.Builder().url(url).header("Authorization", "Bearer $token").build()).execute().use { r ->
+            if (r.code == 401) throw GmailAuthException()
+            if (!r.isSuccessful) throw IllegalStateException("Gmail API ${r.code}")
+            return JSONObject(r.body?.string().orEmpty())
+        }
+    }
+
+    private fun loadCache(context: Context): Map<String, SmsMessage> {
+        val f = File(context.filesDir, CACHE)
+        if (!f.exists()) return emptyMap()
+        return runCatching {
+            val arr = JSONArray(f.readText())
+            (0 until arr.length()).associate { i ->
+                val o = arr.getJSONObject(i)
+                o.getString("id") to SmsMessage(o.getString("a"), o.getString("b"), o.getLong("d"))
+            }
+        }.getOrDefault(emptyMap())
+    }
+
+    private fun saveCache(context: Context, cache: Map<String, SmsMessage>) {
+        val arr = JSONArray()
+        cache.forEach { (id, m) -> arr.put(JSONObject().put("id", id).put("a", m.sender).put("b", m.body).put("d", m.timestampMillis)) }
+        File(context.filesDir, CACHE).writeText(arr.toString())
+    }
+}
+
+class GmailAuthException : Exception("Gmail access expired; reconnect in Settings")

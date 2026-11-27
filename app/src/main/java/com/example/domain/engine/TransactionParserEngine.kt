@@ -44,11 +44,11 @@ object TransactionParserEngine {
     )
 
     private val balanceRegex = Regex(
-        """(?i)(?:Avl\.?\s*Bal|Available\s*Bal(?:ance)?|Updated\s*Bal(?:ance)?)\s*(?:is|:)?\s*(?:INR|RS\.?|₹)?\s*([0-9][0-9,]*(?:\.[0-9]{1,2})?)"""
+        """(?i)(?:(?:avl\.?|available|updated|current|total|clear|closing)\s*bal(?:ance)?(?:\s*(?:is|:|of))?(?:\s+(?:(?!\b(?:INR|Rs\.?|₹|debited|credited|spent|paid|withdrawn)\b)[^.\r\n₹]){0,55}?\s)?|balance\s+(?:as\s+(?:of|on)\s*\S+(?:\s+is)?|is|of|:))\s*(?:INR|RS\.?|₹)\s*([0-9][0-9,]*(?:\.[0-9]{1,2})?)|(?i)(?:Avl\.?\s*Bal|Available\s*Bal(?:ance)?|Updated\s*Bal(?:ance)?)\s*(?:is|:|=)\s*(?![0-9]{1,2}\s*[-/]\s*[0-9]|[0-9]{1,2}\s*(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)\b)([0-9][0-9,]*(?:\.[0-9]{1,2})?)"""
     )
 
     private val accountHintRegex = Regex(
-        """(?i)(?:a/c|acct|account|acc|card|cc)\.?\s*(?:no\.?\s*)?(?:ending\s*(?:with|in)?\s*)?:?\s*[0-9]{0,2}[xX*#]*\s*([0-9]{3,4})\b|[xX*]{2,}([0-9]{3,4})\b"""
+        """(?i)(?:card|cc)\s*(?:no\.?\s*)?(?:ending\s*(?:with|in)?\s*)?:?\s*[xX*#]*\s*([0-9]{2,4})\b|(?:a/c|acct|account|acc)\s*(?:no\.?\s*)?(?:ending\s*(?:with|in)?\s*)?:?\s*[0-9]{0,2}[xX*#]*\s*([0-9]{3,4})\b|[xX*]{2,}([0-9]{3,4})\b"""
     )
 
     // Ordered from most to least specific; first hit wins.
@@ -92,11 +92,13 @@ object TransactionParserEngine {
         }
 
         val accountHint = accountHintRegex.find(normalized)
-            ?.let { m -> m.groupValues[1].ifBlank { m.groupValues[2] } }
+            ?.let { m -> m.groupValues[1].ifBlank { m.groupValues[2] }.ifBlank { m.groupValues[3] } }
             ?.takeIf { it.isNotBlank() }
             ?.let { "XX$it" } ?: ""
 
-        val availableBal = balanceRegex.find(normalized)?.groupValues?.getOrNull(1)
+        val availableBal = balanceRegex.find(normalized)
+            ?.let { m -> m.groupValues[1].ifBlank { m.groupValues[2] } }
+            ?.takeIf { it.isNotBlank() }
             ?.let { MoneyFormatter.parseRupeesToPaise(it) }
 
         val rawMerchant = merchantRegexes.asSequence()
@@ -114,7 +116,7 @@ object TransactionParserEngine {
         if (availableBal != null) confidence += 4
         confidence = confidence.coerceIn(45, 98)
 
-        val suggestedCat = suggestCategory(merchant, lower, direction, categories)
+        val suggestedCat = suggestCategoryForText(merchant, lower, direction == DetectionDirection.CREDIT, categories)
 
         val notes = buildString {
             append("Parsed from $sourceLabel")
@@ -202,36 +204,49 @@ object TransactionParserEngine {
         )
     }
 
-    private fun suggestCategory(
+    /**
+     * Matches clear merchant/SMS category keywords and returns null when unsure,
+     * rather than forcing unknown debits/credits into Food or Salary.
+     */
+    fun suggestCategoryForText(
         merchant: String,
         fullLower: String,
-        direction: DetectionDirection,
+        isCredit: Boolean,
         categories: List<CategoryEntity>
     ): CategoryEntity? {
+        val active = categories.filter { !it.isArchived }
         val text = "$merchant $fullLower".lowercase()
-        if (direction == DetectionDirection.CREDIT) {
+        if (isCredit) {
             return when {
-                text.contains("salary") || text.contains("payroll") ->
-                    categories.firstOrNull { it.name.contains("Salary", true) }
-                text.contains("refund") ->
-                    categories.firstOrNull { it.name.contains("Refund", true) || it.type == "INCOME" }
-                else -> categories.firstOrNull { it.type == "INCOME" }
+                text.contains("salary") || text.contains("payroll") || text.contains("stipend") ->
+                    active.firstOrNull { it.id == "cat_salary" || it.name.contains("Salary", true) }
+                text.contains("refund") || text.contains("cashback") || text.contains("reversed") || text.contains("reversal") ->
+                    active.firstOrNull { it.id == "cat_refund" || it.name.contains("Refund", true) }
+                text.contains("interest") || text.contains("dividend") ->
+                    active.firstOrNull { it.id == "cat_interest" || it.name.contains("Interest", true) }
+                else -> null
             }
         }
         val keywordMap = listOf(
-            listOf("swiggy", "zomato", "restaurant", "cafe", "blinkit", "zepto", "bigbasket", "food") to "Food",
-            listOf("uber", "ola", "rapido", "metro", "irctc", "petrol", "fuel", "shell", "hpcl") to "Transport",
-            listOf("amazon", "flipkart", "myntra", "ajio", "nykaa", "mall") to "Shopping",
-            listOf("airtel", "jio", "bescom", "electricity", "broadband", "netflix", "spotify", "recharge", "bill") to "Bills",
+            listOf("blinkit", "zepto", "bigbasket", "instamart", "dmart", "grocer", "supermarket", "dairy") to "Groceries",
+            listOf("swiggy", "zomato", "restaurant", "cafe", "bistro", "eatsure", "eatclub", "bakery", "dominos", "pizza", "burger", "kfc", "mcdonald", "starbucks", "food") to "Food",
+            listOf("uber", "ola", "rapido", "metro", "irctc", "petrol", "fuel", "shell", "hpcl", "bpcl", "iocl", "fastag", "parking", "toll") to "Transport",
+            listOf("amazon", "flipkart", "myntra", "ajio", "nykaa", "meesho", "tatacliq", "mall", "decathlon") to "Shopping",
+            listOf("airtel", "jio", "vodafone", "bsnl", "bescom", "electricity", "broadband", "netflix", "spotify", "youtube", "hotstar", "recharge", "bill", "gas", "water") to "Bills",
             listOf("rent", "landlord", "nobroker", "society", "maintenance") to "Housing",
-            listOf("apollo", "pharmeasy", "1mg", "hospital", "clinic", "pharmacy") to "Health",
-            listOf("emi", "loan", "bajaj", "hdfc loan") to "EMI"
+            listOf("apollo", "pharmeasy", "1mg", "netmeds", "hospital", "clinic", "pharmacy", "diagnostic", "doctor") to "Health",
+            listOf("emi", "loan", "bajaj", "propelld", "flexipay") to "EMI",
+            listOf("bookmyshow", "pvr", "inox", "cinema", "movie", "steam", "playstation") to "Entertainment",
+            listOf("makemytrip", "goibibo", "cleartrip", "indigo", "air india", "vistara", "akasa", "hotel", "flight", "airbnb") to "Travel",
+            listOf("insurance", "lic", "acko", "policybazaar", "hdfc ergo", "star health") to "Insurance",
+            listOf("salon", "cult", "urban company", "spa") to "Personal Care",
+            listOf("zerodha", "groww", "upstox", "mutual fund", "sip", "ppf", "nps") to "Investments"
         )
         for ((keywords, targetCat) in keywordMap) {
             if (keywords.any { text.contains(it) }) {
-                categories.firstOrNull { it.name.contains(targetCat, ignoreCase = true) }?.let { return it }
+                active.firstOrNull { it.name.contains(targetCat, ignoreCase = true) }?.let { return it }
             }
         }
-        return categories.firstOrNull { it.type == "EXPENSE" }
+        return null
     }
 }

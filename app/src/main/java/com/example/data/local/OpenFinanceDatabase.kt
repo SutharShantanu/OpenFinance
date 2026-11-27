@@ -34,7 +34,7 @@ import com.example.data.local.entity.TransactionEntity
         DetectionRecordEntity::class,
         SyncOutboxEntity::class
     ],
-    version = 2,
+    version = 3,
     exportSchema = false
 )
 abstract class OpenFinanceDatabase : RoomDatabase() {
@@ -55,6 +55,12 @@ abstract class OpenFinanceDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_2_3 = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE credit_cards ADD COLUMN lastStatementMillis INTEGER")
+            }
+        }
+
         fun getInstance(context: Context): OpenFinanceDatabase {
             return INSTANCE ?: synchronized(this) {
                 INSTANCE ?: Room.databaseBuilder(
@@ -62,7 +68,7 @@ abstract class OpenFinanceDatabase : RoomDatabase() {
                     OpenFinanceDatabase::class.java,
                     "openfinance_finance.db"
                 )
-                    .addMigrations(MIGRATION_1_2)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
                     .build()
                     .also { INSTANCE = it }
             }

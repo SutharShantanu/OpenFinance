@@ -29,13 +29,14 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.ExposedDropdownMenuBox
 import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.MenuAnchorType
+import androidx.compose.material3.ExposedDropdownMenuAnchorType
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -86,10 +87,12 @@ fun TransactionEditorSheet(
     onDismiss: () -> Unit
 ) {
     val activeAccounts = remember(accounts) { accounts.filter { !it.isArchived } }
+    val isManualCreation = initialTransaction == null
+    val canReclassifyType = initialTransaction != null && initialTransaction.source != TransactionSource.MANUAL.name
     var selectedType by remember {
         mutableStateOf(
-            initialTransaction?.let { runCatching { TransactionType.valueOf(it.type) }.getOrNull() }
-                ?: initialType
+            if (isManualCreation) TransactionType.EXPENSE
+            else runCatching { TransactionType.valueOf(initialTransaction!!.type) }.getOrDefault(TransactionType.EXPENSE)
         )
     }
     var amountText by remember {
@@ -120,7 +123,11 @@ fun TransactionEditorSheet(
         mutableStateOf(initialTransaction?.isCreditCardBillPayment ?: false)
     }
     var selectedCategoryId by remember {
-        mutableStateOf(initialTransaction?.categoryId ?: categories.firstOrNull()?.id)
+        mutableStateOf(
+            if (initialTransaction != null) initialTransaction.categoryId
+            else categories.firstOrNull { !it.isArchived && it.type == "EXPENSE" }?.id
+                ?: categories.firstOrNull { !it.isArchived }?.id
+        )
     }
     var paymentMethod by remember {
         mutableStateOf(
@@ -149,15 +156,16 @@ fun TransactionEditorSheet(
     val filteredCategories = remember(categories, selectedType) {
         val wantIncome = selectedType == TransactionType.INCOME || selectedType == TransactionType.REFUND
         categories.filter {
-            it.type == if (wantIncome) "INCOME" else "EXPENSE"
-        }.ifEmpty { categories }
+            !it.isArchived && it.type == if (wantIncome) "INCOME" else "EXPENSE"
+        }.ifEmpty { categories.filter { !it.isArchived } }
     }
 
     LaunchedEffect(selectedType, filteredCategories) {
         if (selectedType != TransactionType.TRANSFER &&
+            selectedCategoryId != null &&
             filteredCategories.none { it.id == selectedCategoryId }
         ) {
-            selectedCategoryId = filteredCategories.firstOrNull()?.id
+            selectedCategoryId = if (isManualCreation) filteredCategories.firstOrNull()?.id else null
         }
     }
 
@@ -181,7 +189,7 @@ fun TransactionEditorSheet(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = if (initialTransaction == null) "Record Transaction" else "Edit Transaction",
+                    text = if (isManualCreation) "Record Expense" else "Edit & Categorize",
                     style = MaterialTheme.typography.titleLarge
                 )
                 IconButton(
@@ -192,23 +200,34 @@ fun TransactionEditorSheet(
                 }
             }
 
-            // Transaction Type Selector (M3 Expressive Connected Group)
-            ExpressiveConnectedButtonGroup(
-                options = TransactionType.entries.map { t ->
-                    ConnectedGroupOption(
-                        value = t,
-                        label = t.label,
-                        testTag = "tx_type_${t.name.lowercase()}"
-                    )
-                },
-                selected = selectedType,
-                onSelect = { t ->
-                    selectedType = t
-                    errorMsg = null
-                    if (t == TransactionType.TRANSFER) useCreditCard = false
-                },
-                scrollable = true
-            )
+            // Manual entries only record Expenses; auto-detected/imported transactions can be reclassified.
+            if (canReclassifyType) {
+                val allowedTypes = buildList {
+                    add(TransactionType.EXPENSE)
+                    add(TransactionType.INCOME)
+                    add(TransactionType.TRANSFER)
+                    add(TransactionType.REFUND)
+                    if (selectedType == TransactionType.REVERSAL || selectedType == TransactionType.ADJUSTMENT) {
+                        add(selectedType)
+                    }
+                }
+                ExpressiveConnectedButtonGroup(
+                    options = allowedTypes.map { t ->
+                        ConnectedGroupOption(
+                            value = t,
+                            label = t.label,
+                            testTag = "tx_type_${t.name.lowercase()}"
+                        )
+                    },
+                    selected = selectedType,
+                    onSelect = { t ->
+                        selectedType = t
+                        errorMsg = null
+                        if (t == TransactionType.TRANSFER) useCreditCard = false
+                    },
+                    scrollable = true
+                )
+            }
 
             OutlinedTextField(
                 value = amountText,
@@ -319,7 +338,11 @@ fun TransactionEditorSheet(
             }
 
             if (selectedType != TransactionType.TRANSFER && filteredCategories.isNotEmpty()) {
-                Text("Category", style = MaterialTheme.typography.labelLarge)
+                Text(
+                    text = if (selectedCategoryId == null) "Pick Category (Uncategorized)" else "Category",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = if (selectedCategoryId == null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
+                )
                 Row(
                     modifier = Modifier.horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -532,7 +555,7 @@ fun TransactionEditorSheet(
                     .heightIn(min = 50.dp)
                     .testTag("tx_save_button")
             ) {
-                Text(if (initialTransaction == null) "Save Transaction" else "Update Transaction")
+                Text(if (isManualCreation) "Save Expense" else "Update Transaction")
             }
         }
     }
@@ -557,10 +580,10 @@ private fun AccountDropdown(
             label = { Text(label) },
             trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded) },
             modifier = Modifier
-                .menuAnchor(MenuAnchorType.PrimaryNotEditable)
+                .menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable)
                 .fillMaxWidth()
         )
-        ExposedDropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }, modifier = Modifier.exposedDropdownSize()) {
             accounts.forEach { account ->
                 DropdownMenuItem(
                     text = { Text(account.name) },
@@ -595,10 +618,10 @@ private fun CardDropdown(
             label = { Text(label) },
             trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded) },
             modifier = Modifier
-                .menuAnchor(MenuAnchorType.PrimaryNotEditable)
+                .menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable)
                 .fillMaxWidth()
         )
-        ExposedDropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }, modifier = Modifier.exposedDropdownSize()) {
             cards.forEach { card ->
                 DropdownMenuItem(
                     text = { Text("${card.bankName} ${card.nickname} (••${card.lastFourDigits})") },
@@ -632,10 +655,10 @@ private fun LinkedTxDropdown(
             label = { Text("Link to Original Transaction") },
             trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded) },
             modifier = Modifier
-                .menuAnchor(MenuAnchorType.PrimaryNotEditable)
+                .menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable)
                 .fillMaxWidth()
         )
-        ExposedDropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }, modifier = Modifier.exposedDropdownSize()) {
             DropdownMenuItem(
                 text = { Text("None") },
                 onClick = { onSelect(null); expanded = false }

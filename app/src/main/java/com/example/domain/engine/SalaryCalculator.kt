@@ -1,7 +1,27 @@
 package com.example.domain.engine
 
+import com.example.core.util.MoneyFormatter
 import com.example.data.local.entity.SalaryRecordEntity
 import kotlin.math.roundToInt
+
+enum class VariablePayFrequency(val label: String, val periodsPerYear: Int) {
+    QUARTERLY("Quarterly", 4),
+    ANNUAL("Annual", 1),
+    MONTHLY("Monthly", 12)
+}
+
+data class CtcBreakdown(
+    val annualCtcPaise: Long,
+    val fixedPercent: Int,
+    val annualFixedPaise: Long,
+    val annualVariablePaise: Long,
+    val monthlyFixedGrossPaise: Long,
+    val periodicVariablePaise: Long,
+    val variableFrequency: VariablePayFrequency,
+    val monthlyPfPaise: Long,
+    val monthlyOtherDeductionsPaise: Long,
+    val estimatedMonthlyInHandPaise: Long
+)
 
 data class SalaryProjectionItem(
     val yearIndex: Int,
@@ -16,6 +36,48 @@ data class SalaryAllocationBreakdown(
 )
 
 object SalaryCalculator {
+
+    /**
+     * Parses a single rupee amount or `+`-delimited sum (e.g. "3600+2400") into paise.
+     * Blank strings evaluate to 0L; any malformed token returns null.
+     */
+    fun parseSumExpressionRupeesToPaise(raw: String): Long? {
+        val trimmed = raw.trim()
+        if (trimmed.isEmpty()) return 0L
+        var total = 0L
+        for (part in trimmed.split("+")) {
+            val partVal = MoneyFormatter.parseNonNegativeRupeesToPaise(part.trim()) ?: return null
+            total += partVal
+        }
+        return total
+    }
+
+    fun calculateFromAnnualCtc(
+        annualCtcPaise: Long,
+        fixedPercent: Int = 90,
+        monthlyPfPaise: Long = 0L,
+        monthlyOtherDeductionsPaise: Long = 0L,
+        variableFrequency: VariablePayFrequency = VariablePayFrequency.QUARTERLY
+    ): CtcBreakdown {
+        val clampedPct = fixedPercent.coerceIn(0, 100)
+        val annualFixed = (annualCtcPaise * clampedPct) / 100L
+        val annualVar = annualCtcPaise - annualFixed
+        val monthlyFixedGross = annualFixed / 12L
+        val periodicVar = annualVar / variableFrequency.periodsPerYear
+        val estInHand = (monthlyFixedGross - monthlyPfPaise - monthlyOtherDeductionsPaise).coerceAtLeast(0L)
+        return CtcBreakdown(
+            annualCtcPaise = annualCtcPaise,
+            fixedPercent = clampedPct,
+            annualFixedPaise = annualFixed,
+            annualVariablePaise = annualVar,
+            monthlyFixedGrossPaise = monthlyFixedGross,
+            periodicVariablePaise = periodicVar,
+            variableFrequency = variableFrequency,
+            monthlyPfPaise = monthlyPfPaise,
+            monthlyOtherDeductionsPaise = monthlyOtherDeductionsPaise,
+            estimatedMonthlyInHandPaise = estInHand
+        )
+    }
 
     fun calculateIncrementPercentBps(previousCtcPaise: Long, newCtcPaise: Long): Int {
         if (previousCtcPaise <= 0L) return 0

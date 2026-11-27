@@ -30,6 +30,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
@@ -229,10 +230,23 @@ class PlanningViewModel(
         viewModelScope.launch { repo.saveCreditCard(card) }
     }
 
-    fun payCreditCardBill(cardId: String, fromAccountId: String, amountPaise: Long) {
-        viewModelScope.launch {
-            repo.recordCreditCardPayment(cardId, fromAccountId, amountPaise)
+    /**
+     * Candidates for "mark paid": recent money-out transactions not already linked to a payment,
+     * closest to the expected amount first.
+     */
+    val paymentCandidates: StateFlow<List<TransactionEntity>> = repo.transactions
+        .map { list ->
+            val since = System.currentTimeMillis() - 75L * 86_400_000L
+            list.filter {
+                !it.isDeleted && it.timestampMillis >= since && it.creditCardId == null &&
+                    (it.type == TransactionType.EXPENSE.name || it.type == TransactionType.TRANSFER.name) &&
+                    !it.notes.contains(com.example.data.repository.LINKED_PAYMENT_PREFIX)
+            }.sortedByDescending { it.timestampMillis }
         }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    fun linkCardBillPayment(card: CreditCardEntity, tx: TransactionEntity) {
+        viewModelScope.launch { repo.linkCardBillPayment(card.id, "${card.bankName} ••${card.lastFourDigits}", tx) }
     }
 
     fun deleteCreditCard(card: CreditCardEntity) {
@@ -243,8 +257,8 @@ class PlanningViewModel(
         viewModelScope.launch { repo.saveLoan(loan) }
     }
 
-    fun markNextEmiPaid(loan: LoanEntity) {
-        viewModelScope.launch { repo.markNextEmiPaid(loan) }
+    fun markNextEmiPaid(loan: LoanEntity, paidWith: TransactionEntity) {
+        viewModelScope.launch { repo.markNextEmiPaid(loan, paidWith) }
     }
 
     fun deleteLoan(loan: LoanEntity) {
@@ -279,7 +293,7 @@ class PlanningViewModel(
         viewModelScope.launch { repo.saveRecurringPayment(payment.copy(isConfirmed = true)) }
     }
 
-    fun markRecurringPaid(payment: RecurringPaymentEntity) {
+    fun markRecurringPaid(payment: RecurringPaymentEntity, paidWith: TransactionEntity) {
         viewModelScope.launch {
             val freq = runCatching { RecurrenceFrequency.valueOf(payment.frequency) }
                 .getOrDefault(RecurrenceFrequency.MONTHLY)
@@ -288,23 +302,7 @@ class PlanningViewModel(
             } else {
                 DateUtils.addMonths(payment.nextDueDateMillis, freq.monthsInterval)
             }
-            repo.saveTransaction(
-                TransactionEntity(
-                    amountPaise = payment.amountPaise,
-                    type = payment.type,
-                    accountId = payment.accountId,
-                    categoryId = payment.categoryId,
-                    merchant = payment.title,
-                    description = "Recurring payment",
-                    source = TransactionSource.MANUAL.name
-                )
-            )
-            repo.saveRecurringPayment(
-                payment.copy(
-                    lastPaidMillis = System.currentTimeMillis(),
-                    nextDueDateMillis = nextMillis
-                )
-            )
+            repo.linkRecurringPayment(payment, nextMillis, paidWith)
         }
     }
 

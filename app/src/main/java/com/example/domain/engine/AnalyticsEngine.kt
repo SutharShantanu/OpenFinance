@@ -8,6 +8,7 @@ import com.example.data.local.entity.CreditCardEntity
 import com.example.data.local.entity.LoanEntity
 import com.example.data.local.entity.PaymentMethod
 import com.example.data.local.entity.RecurringPaymentEntity
+import com.example.data.local.entity.SalaryRecordEntity
 import com.example.data.local.entity.TransactionEntity
 import com.example.data.local.entity.TransactionStatus
 import com.example.data.local.entity.TransactionType
@@ -55,16 +56,14 @@ data class HealthMetricScore(
 data class FinancialHealthReport(
     val overallScore: Int,
     val gradeLabel: String,
-    val metrics: List<HealthMetricScore>
-)
-
-data class HealthWeightConfig(
-    val savingsRateWeight: Int = 25,
-    val debtToIncomeWeight: Int = 20,
-    val emergencyFundWeight: Int = 20,
-    val creditUtilizationWeight: Int = 15,
-    val budgetAdherenceWeight: Int = 10,
-    val paymentDisciplineWeight: Int = 10
+    val metrics: List<HealthMetricScore>,
+    val monthlySalaryBaselinePaise: Long = 0L,
+    val monthlyExpensesPaise: Long = 0L,
+    val totalCardDebtPaise: Long = 0L,
+    val monthlyEmiPaise: Long = 0L,
+    val totalLoanDebtPaise: Long = 0L,
+    val totalRepaidPaise: Long = 0L,
+    val hasSalaryRecord: Boolean = false
 )
 
 object AnalyticsEngine {
@@ -207,18 +206,26 @@ object AnalyticsEngine {
         monthsAhead: Int,
         transactions: List<TransactionEntity>,
         loans: List<LoanEntity>,
-        recurringPayments: List<RecurringPaymentEntity>
+        recurringPayments: List<RecurringPaymentEntity>,
+        salaryRecords: List<SalaryRecordEntity> = emptyList()
     ): List<CashFlowForecastItem> {
         val trailing = multiMonthTrend(anchorMonthKey, 3, transactions)
-        val avgIncome = trailing.map { it.incomePaise }.filter { it > 0L }
+        val latestSalaryInHand = salaryRecords.filter { !it.isDeleted }
+            .maxByOrNull { it.effectiveDateMillis }?.actualInHandPaise ?: 0L
+        val avgCreditedIncome = trailing.map { it.incomePaise }.filter { it > 0L }
             .takeIf { it.isNotEmpty() }?.average()?.toLong() ?: 0L
+        val avgIncome = if (latestSalaryInHand > 0L) latestSalaryInHand else avgCreditedIncome
         val avgDiscretionary = trailing.map { it.expensePaise }.filter { it > 0L }
             .takeIf { it.isNotEmpty() }?.average()?.toLong() ?: 0L
 
-        val monthlyEmiTotal = loans.filter { !it.isDeleted && it.paidInstallments < it.tenureMonths }
-            .sumOf { it.emiAmountPaise }
+        val activeLoans = loans.filter { !it.isDeleted && it.paidInstallments < it.tenureMonths }
+        val monthlyEmiTotal = activeLoans.sumOf { it.emiAmountPaise }
         val monthlyRecurringTotal = recurringPayments
             .filter { !it.isDeleted && it.isActive && it.isConfirmed && it.type == TransactionType.EXPENSE.name }
+            .filter { rec ->
+                val isEmi = rec.categoryId == "cat_emi" || rec.title.contains("EMI", ignoreCase = true)
+                !isEmi || activeLoans.none { kotlin.math.abs(it.emiAmountPaise - rec.amountPaise) <= 100L }
+            }
             .sumOf { payment ->
                 when (payment.frequency) {
                     "WEEKLY" -> payment.amountPaise * 4L
@@ -243,6 +250,11 @@ object AnalyticsEngine {
         }
     }
 
+    /**
+     * Evaluates objective financial health from salary baseline (fixed in-hand after PF/deductions,
+     * falling back to credited income), net monthly spending, credit card debt, running loans/EMIs,
+     * and actual debt repayments — no tunable manual weight overrides.
+     */
     fun evaluateFinancialHealth(
         monthKey: String,
         accounts: List<AccountEntity>,
@@ -250,42 +262,146 @@ object AnalyticsEngine {
         cards: List<CreditCardEntity>,
         loans: List<LoanEntity>,
         budgets: List<BudgetEntity>,
-        weights: HealthWeightConfig = HealthWeightConfig()
+        salaryRecords: List<SalaryRecordEntity> = emptyList(),
+        recurringPayments: List<RecurringPaymentEntity> = emptyList()
     ): FinancialHealthReport {
         val cashFlow = AccountingEngine.computeMonthlyCashFlow(monthKey, transactions)
         val totalLiquidAssets = accounts.filter { !it.isDeleted && !it.isArchived }
             .sumOf { AccountingEngine.computeAccountBalancePaise(it, transactions) }
             .coerceAtLeast(0L)
 
-        // 1. Savings Rate
-        val savingsRateScore = when {
-            cashFlow.incomePaise <= 0L -> 50
-            cashFlow.savingsRatePercent >= 30 -> 100
-            cashFlow.savingsRatePercent >= 20 -> 85
-            cashFlow.savingsRatePercent >= 10 -> 68
-            cashFlow.savingsRatePercent >= 0 -> 45
-            else -> 20
+        val latestSalary = salaryRecords.filter { !it.isDeleted }
+            .maxByOrNull { it.effectiveDateMillis }
+        val trailingIncomeAvg = multiMonthTrend(monthKey, 3, transactions)
+            .map { it.incomePaise }.filter { it > 0L }
+            .takeIf { it.isNotEmpty() }?.average()?.toLong() ?: 0L
+        val effectiveIncome = when {
+            latestSalary != null && latestSalary.actualInHandPaise > 0L -> latestSalary.actualInHandPaise
+            cashFlow.incomePaise > 0L -> cashFlow.incomePaise
+            else -> trailingIncomeAvg
         }
 
-        // 2. Debt-to-Income
-        val monthlyEmis = loans.filter { !it.isDeleted && it.paidInstallments < it.tenureMonths }
-            .sumOf { it.emiAmountPaise }
-        val dtiPercent = if (cashFlow.incomePaise > 0L) {
-            ((monthlyEmis * 100L) / cashFlow.incomePaise).toInt()
+        // 1. Salary vs Expenses (30% fixed weight)
+        val retainedPct = if (effectiveIncome > 0L) {
+            (((effectiveIncome - cashFlow.expensePaise) * 100.0) / effectiveIncome).roundToInt()
+        } else 0
+        val salaryVsExpenseScore = when {
+            effectiveIncome <= 0L -> if (cashFlow.expensePaise == 0L) 60 else 35
+            retainedPct >= 35 -> 100
+            retainedPct >= 25 -> 88
+            retainedPct >= 15 -> 72
+            retainedPct >= 5 -> 55
+            retainedPct >= 0 -> 42
+            else -> (30 + (retainedPct / 4)).coerceIn(10, 30)
+        }
+
+        // 2. Running Loans & EMIs vs Salary (25% fixed weight)
+        val activeLoans = loans.filter { !it.isDeleted && it.paidInstallments < it.tenureMonths }
+        val loanEmis = activeLoans.sumOf { it.emiAmountPaise }
+        val recurringEmis = recurringPayments.filter { rec ->
+            !rec.isDeleted && rec.isActive && rec.isConfirmed &&
+                (rec.categoryId == "cat_emi" || rec.title.contains("EMI", ignoreCase = true)) &&
+                activeLoans.none { kotlin.math.abs(it.emiAmountPaise - rec.amountPaise) <= 100L }
+        }.sumOf { rec ->
+            when (rec.frequency) {
+                "WEEKLY" -> rec.amountPaise * 4L
+                "QUARTERLY" -> rec.amountPaise / 3L
+                "YEARLY" -> rec.amountPaise / 12L
+                else -> rec.amountPaise
+            }
+        }
+        val monthlyEmis = loanEmis + recurringEmis
+        val totalLoanDebt = loans.filter { !it.isDeleted }
+            .sumOf { LoanEmiCalculator.effectiveOutstandingPaise(it) }
+        val dtiPercent = if (effectiveIncome > 0L) {
+            ((monthlyEmis * 100.0) / effectiveIncome).roundToInt()
         } else {
-            if (monthlyEmis == 0L) 0 else 50
+            if (monthlyEmis == 0L) 0 else 65
         }
         val dtiScore = when {
-            dtiPercent <= 15 -> 100
-            dtiPercent <= 30 -> 82
-            dtiPercent <= 45 -> 60
-            else -> 32
+            monthlyEmis == 0L -> 100
+            dtiPercent <= 15 -> 95
+            dtiPercent <= 25 -> 82
+            dtiPercent <= 35 -> 65
+            dtiPercent <= 50 -> 42
+            else -> 22
         }
 
-        // 3. Emergency Fund Coverage (months of expenses)
-        val baselineExpense = max(1L, cashFlow.expensePaise)
-        val emergencyMonths = if (cashFlow.expensePaise > 0L) {
-            totalLiquidAssets.toDouble() / baselineExpense.toDouble()
+        // 3. Credit Card Debt & Utilization vs Salary (20% fixed weight)
+        val cardSummaries = cards.filter { !it.isDeleted }
+            .map { AccountingEngine.computeCreditCardSummary(it, transactions) }
+        val totalLimit = cardSummaries.sumOf { it.card.creditLimitPaise }
+        val totalCardDebt = cardSummaries.sumOf { it.currentOutstandingPaise }
+        val utilPct = if (totalLimit > 0L) ((totalCardDebt * 100L) / totalLimit).toInt() else 0
+        val utilScore = when {
+            totalLimit == 0L -> if (totalCardDebt == 0L) 100 else 45
+            utilPct <= 10 -> 100
+            utilPct <= 30 -> 84
+            utilPct <= 50 -> 58
+            else -> 26
+        }
+        val cardDebtToSalaryPct = if (effectiveIncome > 0L) {
+            ((totalCardDebt * 100L) / effectiveIncome).toInt()
+        } else if (totalCardDebt == 0L) 0 else 150
+        val debtCoverageScore = when {
+            totalCardDebt == 0L -> 100
+            cardDebtToSalaryPct <= 25 -> 90
+            cardDebtToSalaryPct <= 60 -> 70
+            cardDebtToSalaryPct <= 120 -> 48
+            cardDebtToSalaryPct <= 200 -> 30
+            else -> 15
+        }
+        val cardScore = if (totalCardDebt == 0L && totalLimit == 0L) {
+            95
+        } else {
+            ((utilScore * 0.45) + (debtCoverageScore * 0.55)).roundToInt()
+        }
+
+        // 4. Repayments, Loan Progress & Discipline (15% fixed weight)
+        val (monthStart, monthEnd) = DateUtils.monthBounds(monthKey)
+        val ccRepaidThisMonth = transactions.filter {
+            !it.isDeleted &&
+                it.status == TransactionStatus.CONFIRMED.name &&
+                it.timestampMillis in monthStart..monthEnd &&
+                it.type == TransactionType.TRANSFER.name &&
+                (it.isCreditCardBillPayment || it.creditCardId != null)
+        }.sumOf { it.amountPaise }
+        val totalStatementDue = cards.filter { !it.isDeleted }.sumOf { it.statementBalancePaise }
+        val cardRepayScore = if (totalStatementDue <= 0L) {
+            100
+        } else {
+            (((ccRepaidThisMonth.toDouble() / totalStatementDue.toDouble()) * 100.0).roundToInt()).coerceIn(35, 100)
+        }
+        val loanProgressScore = if (activeLoans.isEmpty()) {
+            95
+        } else {
+            val avgPaidRatio = activeLoans.map {
+                (it.paidInstallments.toDouble() / it.tenureMonths.coerceAtLeast(1).toDouble())
+            }.average()
+            (55 + (avgPaidRatio * 45.0)).roundToInt().coerceIn(55, 100)
+        }
+        val activeTxs = transactions.filter { !it.isDeleted }
+        val uncategorizedCount = activeTxs.count {
+            it.status == TransactionStatus.CONFIRMED.name &&
+                it.categoryId == null &&
+                it.type != TransactionType.TRANSFER.name &&
+                it.type != TransactionType.REVERSAL.name
+        }
+        val backlogPenalty = (uncategorizedCount.coerceAtMost(10))
+        val emiRepaidThisMonth = transactions.filter {
+            !it.isDeleted &&
+                it.status == TransactionStatus.CONFIRMED.name &&
+                it.timestampMillis in monthStart..monthEnd &&
+                it.categoryId == "cat_emi"
+        }.sumOf { it.amountPaise }
+        val totalRepaid = ccRepaidThisMonth + emiRepaidThisMonth
+        val repaymentScore = (((cardRepayScore * 0.5) + (loanProgressScore * 0.5)).roundToInt() - backlogPenalty)
+            .coerceIn(25, 100)
+
+        // 5. Emergency Cash Coverage (10% fixed weight)
+        val monthlyBurn = max(cashFlow.expensePaise, monthlyEmis).coerceAtLeast(1L)
+        val emergencyMonths = if (cashFlow.expensePaise > 0L || monthlyEmis > 0L) {
+            totalLiquidAssets.toDouble() / monthlyBurn.toDouble()
         } else {
             if (totalLiquidAssets > 0L) 6.0 else 0.0
         }
@@ -297,95 +413,52 @@ object AnalyticsEngine {
             else -> 15
         }
 
-        // 4. Credit Utilization
-        val cardSummaries = cards.filter { !it.isDeleted }
-            .map { AccountingEngine.computeCreditCardSummary(it, transactions) }
-        val totalLimit = cardSummaries.sumOf { it.card.creditLimitPaise }
-        val totalCardOut = cardSummaries.sumOf { it.currentOutstandingPaise }
-        val utilPct = if (totalLimit > 0L) ((totalCardOut * 100L) / totalLimit).toInt() else 0
-        val utilScore = when {
-            totalLimit == 0L -> 90
-            utilPct <= 10 -> 100
-            utilPct <= 30 -> 85
-            utilPct <= 50 -> 60
-            else -> 28
-        }
-
-        // 5. Budget Adherence
-        val monthBudgets = budgets.filter { !it.isDeleted && it.monthKey == monthKey }
-        val budgetAdherencePct = if (monthBudgets.isEmpty()) {
-            75
-        } else {
-            val (start, end) = DateUtils.monthBounds(monthKey)
-            val txById = transactions.filter { !it.isDeleted }.associateBy { it.id }
-            val monthTx = transactions.filter { !it.isDeleted && it.timestampMillis in start..end }
-            val within = monthBudgets.count { b ->
-                val spent = AccountingEngine.computeMonthlyBudgetSpentPaise(b, monthTx, txById)
-                spent <= (b.limitPaise + b.rolloverCarriedPaise)
-            }
-            (within * 100) / monthBudgets.size
-        }
-
-        // 6. Payment Discipline (proportion of reviewed confirmed entries + absence of pending backlog)
-        val activeTxs = transactions.filter { !it.isDeleted }
-        val disciplineScore = if (activeTxs.isEmpty()) {
-            80
-        } else {
-            val reviewedCount = activeTxs.count { it.isReviewed }
-            val pendingCount = activeTxs.count { it.status == TransactionStatus.PENDING.name }
-            val reviewedPct = ((reviewedCount * 100.0) / activeTxs.size).roundToInt()
-            val pendingPenalty = (pendingCount * 5).coerceAtMost(25)
-            (reviewedPct - pendingPenalty).coerceIn(40, 100)
-        }
-
+        val incomeSourceHint = if (latestSalary != null) "fixed in-hand salary" else "monthly credited income"
         val metrics = listOf(
             HealthMetricScore(
-                id = "savings_rate",
-                title = "Savings Rate",
-                valueLabel = "${cashFlow.savingsRatePercent}%",
-                score = savingsRateScore,
-                weightPercent = weights.savingsRateWeight,
-                explanation = "Share of monthly income retained after confirmed spending."
+                id = "salary_vs_expenses",
+                title = "Salary vs Expenses",
+                valueLabel = if (effectiveIncome > 0L) "$retainedPct% retained" else "No income baseline",
+                score = salaryVsExpenseScore,
+                weightPercent = 30,
+                explanation = "Confirmed monthly expenses compared against $incomeSourceHint."
             ),
             HealthMetricScore(
                 id = "dti",
-                title = "Debt-to-Income Ratio",
-                valueLabel = "$dtiPercent%",
+                title = "Loans & EMIs Burden",
+                valueLabel = if (monthlyEmis == 0L) "No EMIs" else "$dtiPercent% of income",
                 score = dtiScore,
-                weightPercent = weights.debtToIncomeWeight,
-                explanation = "Monthly EMI obligations relative to monthly income (healthy <= 30%)."
+                weightPercent = 25,
+                explanation = "Active loans plus recurring EMIs relative to monthly income (healthy <= 25%)."
+            ),
+            HealthMetricScore(
+                id = "credit_debt",
+                title = "Credit Card Debt",
+                valueLabel = if (totalCardDebt == 0L && totalLimit == 0L) {
+                    "No card debt"
+                } else {
+                    val salaryMult = if (effectiveIncome > 0L) totalCardDebt.toDouble() / effectiveIncome.toDouble() else 0.0
+                    "$utilPct% util · ${"%.1f".format(salaryMult)}x mo"
+                },
+                score = cardScore,
+                weightPercent = 20,
+                explanation = "Card outstanding against combined credit limit and monthly income."
+            ),
+            HealthMetricScore(
+                id = "repayments",
+                title = "Repayments & EMI Progress",
+                valueLabel = "$repaymentScore% on track",
+                score = repaymentScore,
+                weightPercent = 15,
+                explanation = "Card bill payments, loan EMI completion, and categorized entries."
             ),
             HealthMetricScore(
                 id = "emergency_fund",
-                title = "Emergency Fund Coverage",
+                title = "Emergency Buffer",
                 valueLabel = "${(emergencyMonths * 10).roundToInt() / 10.0} mo",
                 score = emergencyScore,
-                weightPercent = weights.emergencyFundWeight,
-                explanation = "Liquid account balances divided by monthly spending (target >= 6 mo)."
-            ),
-            HealthMetricScore(
-                id = "credit_util",
-                title = "Credit Utilization",
-                valueLabel = if (totalLimit == 0L) "No Cards" else "$utilPct%",
-                score = utilScore,
-                weightPercent = weights.creditUtilizationWeight,
-                explanation = "Credit card outstanding divided by combined limit (ideal <= 30%)."
-            ),
-            HealthMetricScore(
-                id = "budget_adherence",
-                title = "Budget Adherence",
-                valueLabel = "$budgetAdherencePct%",
-                score = budgetAdherencePct,
-                weightPercent = weights.budgetAdherenceWeight,
-                explanation = "Percentage of active monthly budgets staying within limit."
-            ),
-            HealthMetricScore(
-                id = "payment_discipline",
-                title = "Payment Discipline",
-                valueLabel = "$disciplineScore%",
-                score = disciplineScore,
-                weightPercent = weights.paymentDisciplineWeight,
-                explanation = "Consistent account reviews and timely obligation tracking."
+                weightPercent = 10,
+                explanation = "Liquid account balance divided by monthly expenses & EMIs (target >= 6 mo)."
             )
         )
 
@@ -401,7 +474,14 @@ object AnalyticsEngine {
         return FinancialHealthReport(
             overallScore = overall,
             gradeLabel = grade,
-            metrics = metrics
+            metrics = metrics,
+            monthlySalaryBaselinePaise = effectiveIncome,
+            monthlyExpensesPaise = cashFlow.expensePaise,
+            totalCardDebtPaise = totalCardDebt,
+            monthlyEmiPaise = monthlyEmis,
+            totalLoanDebtPaise = totalLoanDebt,
+            totalRepaidPaise = totalRepaid,
+            hasSalaryRecord = latestSalary != null
         )
     }
 }

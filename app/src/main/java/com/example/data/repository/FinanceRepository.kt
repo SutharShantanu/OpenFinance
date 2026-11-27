@@ -7,6 +7,7 @@ import com.example.data.local.OpenFinanceDatabase
 import com.example.data.local.entity.AccountEntity
 import com.example.data.local.entity.BudgetEntity
 import com.example.data.local.entity.CategoryEntity
+import com.example.data.local.entity.CategoryType
 import com.example.data.local.entity.CreditCardEntity
 import com.example.data.local.entity.DetectionDirection
 import com.example.data.local.entity.DetectionRecordEntity
@@ -42,6 +43,9 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.serialization.json.Json
 
+/** Notes marker on a transaction already used to pay an EMI / bill / card. */
+const val LINKED_PAYMENT_PREFIX = "Paid: "
+
 class FinanceRepository(
     private val dao: OpenFinanceDao,
     private val prefsRepo: UserPreferencesRepository,
@@ -68,7 +72,9 @@ class FinanceRepository(
 
     suspend fun ensureDefaultCategories() {
         val existingIds = dao.getCategoriesOnce().map { it.id }.toSet()
-        val missing = DemoDataSeeder.defaultCategories().filter { it.id !in existingIds }
+        // Lending categories were renamed once; refresh their names on existing installs too.
+        val refreshed = setOf("cat_lent", "cat_borrowed", "cat_settlement")
+        val missing = DemoDataSeeder.defaultCategories().filter { it.id !in existingIds || it.id in refreshed }
         if (missing.isNotEmpty()) {
             dao.upsertCategories(missing)
         }
@@ -200,7 +206,11 @@ class FinanceRepository(
         recordOutbox("Loan", updated.id, "UPSERT", json.encodeToString(updated), updated.revision)
     }
 
-    suspend fun markNextEmiPaid(loan: LoanEntity) {
+    /**
+     * Marks the next EMI paid against a transaction the user picked (usually the bank SMS debit), so the
+     * payment is never invented or double counted.
+     */
+    suspend fun markNextEmiPaid(loan: LoanEntity, paidWith: TransactionEntity) {
         if (loan.paidInstallments >= loan.tenureMonths) return
         runInTransaction {
             val principalComp = LoanEmiCalculator.nextInstallmentPrincipalPaise(loan)
@@ -214,23 +224,50 @@ class FinanceRepository(
             )
             dao.upsertLoan(updated)
             recordOutbox("Loan", updated.id, "UPSERT", json.encodeToString(updated), updated.revision)
-            val categories = dao.getCategoriesOnce()
-            val emiCatId = categories.firstOrNull { it.id == "cat_emi" || it.name.contains("EMI", ignoreCase = true) }?.id
+            val emiCatId = dao.getCategoriesOnce().firstOrNull { it.id == "cat_emi" || it.name.contains("EMI", ignoreCase = true) }?.id
             saveTransaction(
-                TransactionEntity(
-                    amountPaise = loan.emiAmountPaise,
+                paidWith.copy(
                     type = TransactionType.EXPENSE.name,
-                    accountId = loan.linkedAccountId,
-                    categoryId = emiCatId,
-                    merchant = loan.lender,
-                    description = "${loan.name} EMI #${updated.paidInstallments}",
-                    paymentMethod = PaymentMethod.AUTO_DEBIT.name,
-                    source = TransactionSource.MANUAL.name,
-                    status = TransactionStatus.CONFIRMED.name
+                    categoryId = emiCatId ?: paidWith.categoryId,
+                    notes = linkNote(paidWith.notes, "${loan.name} EMI #${updated.paidInstallments}"),
+                    isReviewed = true
                 )
             )
         }
     }
+
+    /** Marks a picked bank debit as this card's bill payment (a transfer into the card). */
+    suspend fun linkCardBillPayment(cardId: String, cardLabel: String, paidWith: TransactionEntity) {
+        saveTransaction(
+            paidWith.copy(
+                type = TransactionType.TRANSFER.name,
+                creditCardId = cardId,
+                categoryId = null,
+                isCreditCardBillPayment = true,
+                notes = linkNote(paidWith.notes, "$cardLabel bill"),
+                isReviewed = true
+            )
+        )
+    }
+
+    /** Tags a picked transaction as this bill's payment and advances its next due date. */
+    suspend fun linkRecurringPayment(payment: RecurringPaymentEntity, nextDueMillis: Long, paidWith: TransactionEntity) {
+        runInTransaction {
+            saveTransaction(
+                paidWith.copy(
+                    categoryId = payment.categoryId ?: paidWith.categoryId,
+                    notes = linkNote(paidWith.notes, payment.title),
+                    isReviewed = true
+                )
+            )
+            saveRecurringPayment(
+                payment.copy(lastPaidMillis = paidWith.timestampMillis, nextDueDateMillis = nextDueMillis, isConfirmed = true)
+            )
+        }
+    }
+
+    private fun linkNote(existing: String, what: String) =
+        listOf(existing.trim(), "$LINKED_PAYMENT_PREFIX$what").filter { it.isNotEmpty() }.joinToString(" · ")
 
     suspend fun deleteLoanSoft(loan: LoanEntity) {
         dao.upsertLoan(loan.copy(isDeleted = true, updatedAt = System.currentTimeMillis()))
@@ -321,7 +358,8 @@ class FinanceRepository(
         val prefs = prefsRepo.preferences.first()
         val shouldAutoPost = prefs.autoPostHighConfidence &&
             record.confidencePercent >= 90 &&
-            record.matchedDuplicateTxId == null
+            record.matchedDuplicateTxId == null &&
+            record.suggestedCategoryId != null
 
         if (shouldAutoPost) {
             val (defaultAccountId, defaultCardId) = matchAccountOrCardByHint(record.accountHint)
@@ -373,29 +411,42 @@ class FinanceRepository(
         accountId: String?,
         creditCardId: String?,
         categoryId: String?,
-        merchantOverride: String
+        merchantOverride: String,
+        typeOverride: TransactionType? = null,
+        isCreditCardBillPayment: Boolean = false
     ) {
-        val txType = if (detection.direction == DetectionDirection.CREDIT.name) {
-            TransactionType.INCOME.name
+        val finalCatId = categoryId ?: detection.suggestedCategoryId
+        val selectedCat = finalCatId?.let { id -> dao.getCategoriesOnce().firstOrNull { it.id == id } }
+        val resolvedType = when {
+            typeOverride != null -> typeOverride
+            selectedCat?.id == "cat_refund" -> TransactionType.REFUND
+            selectedCat?.type == CategoryType.INCOME.name -> TransactionType.INCOME
+            selectedCat?.type == CategoryType.EXPENSE.name -> TransactionType.EXPENSE
+            detection.direction == DetectionDirection.CREDIT.name -> TransactionType.INCOME
+            else -> TransactionType.EXPENSE
+        }
+        val persistedCatId = if (resolvedType == TransactionType.TRANSFER || resolvedType == TransactionType.REVERSAL) {
+            null
         } else {
-            TransactionType.EXPENSE.name
+            finalCatId
         }
         runInTransaction {
             saveTransaction(
                 TransactionEntity(
                     amountPaise = detection.amountPaise,
-                    type = txType,
+                    type = resolvedType.name,
                     timestampMillis = detection.timestampMillis,
-                    accountId = if (creditCardId != null) null else accountId,
-                    creditCardId = creditCardId,
-                    categoryId = categoryId ?: detection.suggestedCategoryId,
+                    accountId = if (resolvedType != TransactionType.TRANSFER && creditCardId != null) null else accountId,
+                    creditCardId = if (resolvedType == TransactionType.TRANSFER && !isCreditCardBillPayment) null else creditCardId,
+                    categoryId = persistedCatId,
                     merchant = merchantOverride.ifBlank { detection.merchant },
                     description = "Confirmed from ${detection.sourceLabel}",
-                    paymentMethod = if (creditCardId != null) PaymentMethod.CARD.name else PaymentMethod.UPI.name,
+                    paymentMethod = if (creditCardId != null && resolvedType != TransactionType.TRANSFER) PaymentMethod.CARD.name else PaymentMethod.UPI.name,
                     source = detection.rawSource,
                     status = TransactionStatus.CONFIRMED.name,
                     isReviewed = true,
-                    notes = detection.notes
+                    notes = detection.notes,
+                    isCreditCardBillPayment = resolvedType == TransactionType.TRANSFER && isCreditCardBillPayment
                 )
             )
             dao.upsertDetection(detection.copy(status = DetectionStatus.APPROVED.name))
@@ -406,14 +457,31 @@ class FinanceRepository(
         dao.upsertDetection(detection.copy(status = DetectionStatus.DISMISSED.name))
     }
 
-    private suspend fun matchAccountOrCardByHint(hint: String): Pair<String?, String?> {
+    private suspend fun matchAccountOrCardByHint(hint: String, bankLabel: String = ""): Pair<String?, String?> {
         val accounts = dao.getAccountsOnce().filter { !it.isArchived && !it.isDeleted }
         val cards = dao.getCreditCardsOnce().filter { !it.isDeleted }
         val digits = hint.filter { it.isDigit() }
+        if (digits.length == 2 && bankLabel.isNotBlank()) {
+            val bankCards = cards.filter {
+                it.bankName.contains(bankLabel, ignoreCase = true) ||
+                    bankLabel.contains(it.bankName, ignoreCase = true)
+            }
+            val hit = bankCards.filter { it.lastFourDigits.endsWith(digits) }
+            if (hit.size == 1) return null to hit.first().id
+        }
         if (digits.length >= 3) {
             val tail = digits.takeLast(3)
-            cards.firstOrNull { it.lastFourDigits.endsWith(tail) }?.let { return null to it.id }
-            accounts.firstOrNull { it.lastFourDigits.endsWith(tail) }?.let { return it.id to null }
+            val cardHits = cards.filter { it.lastFourDigits.endsWith(tail) }
+            val matchedCard = cardHits.firstOrNull {
+                bankLabel.isNotBlank() && (it.bankName.contains(bankLabel, true) || bankLabel.contains(it.bankName, true))
+            } ?: cardHits.firstOrNull()
+            if (matchedCard != null) return null to matchedCard.id
+
+            val acctHits = accounts.filter { it.lastFourDigits.endsWith(tail) }
+            val matchedAcct = acctHits.firstOrNull {
+                bankLabel.isNotBlank() && (it.institution.contains(bankLabel, true) || bankLabel.contains(it.institution, true))
+            } ?: acctHits.firstOrNull()
+            if (matchedAcct != null) return matchedAcct.id to null
         }
         return accounts.firstOrNull()?.id to null
     }
@@ -436,13 +504,37 @@ class FinanceRepository(
         // Entities are mirrored twice: first so new accounts/cards exist for transaction matching,
         // then again so balances reconcile to SMS after the transactions are posted.
         suspend fun mirrorEntities() = runInTransaction {
-            val transactions = dao.getTransactionsOnce()
+            var transactions = dao.getTransactionsOnce()
 
             // Accounts: only ones active in the last ~13 months.
-            val existingAccounts = dao.getAccountsOnce().filter { !it.isDeleted }.toMutableList()
+            val allAccounts = dao.getAllAccountsIncludingDeleted()
+            val existingAccounts = allAccounts.filter { !it.isDeleted }.toMutableList()
             for (acc in insights.accounts.filter { nowMillis - it.lastSeenMillis <= 400 * dayMs }) {
                 val tail = acc.digits.takeLast(3)
-                val existing = existingAccounts.firstOrNull { it.lastFourDigits.isNotBlank() && it.lastFourDigits.endsWith(tail) }
+                val sameDigits = allAccounts.filter { it.lastFourDigits.isNotBlank() && it.lastFourDigits.endsWith(tail) }
+                // A deleted row still owns the history; reuse it (undeleted) and fold duplicates into it,
+                // otherwise a fresh row would sit frozen at the last SMS balance.
+                var existing = existingAccounts.firstOrNull { it.lastFourDigits.isNotBlank() && it.lastFourDigits.endsWith(tail) }
+                    ?: sameDigits.maxByOrNull { a -> transactions.count { it.accountId == a.id } }?.copy(isDeleted = false)
+                if (existing != null) {
+                    val strays = sameDigits.map { it.id }.toSet() - existing.id
+                    val moved = transactions.filter { it.accountId in strays || it.destinationAccountId in strays }.map {
+                        it.copy(
+                            accountId = if (it.accountId in strays) existing!!.id else it.accountId,
+                            destinationAccountId = if (it.destinationAccountId in strays) existing!!.id else it.destinationAccountId
+                        )
+                    }
+                    if (moved.isNotEmpty()) {
+                        dao.upsertTransactions(moved)
+                        transactions = dao.getTransactionsOnce()
+                    }
+                    sameDigits.filter { it.id in strays && !it.isDeleted }.forEach { deleteAccountSoft(it) }
+                    if (existingAccounts.none { it.id == existing!!.id }) {
+                        existingAccounts.removeAll { it.id in strays }
+                        saveAccount(existing!!)
+                        existingAccounts += existing!!
+                    }
+                }
                 var entity = existing ?: AccountEntity(
                     name = "${acc.bankName} ••${acc.digits}",
                     type = AccountType.SAVINGS.name,
@@ -452,9 +544,13 @@ class FinanceRepository(
                 )
                 if (entity.lastFourDigits.length < acc.digits.length) entity = entity.copy(lastFourDigits = acc.digits)
                 val smsBalance = acc.balancePaise
-                if (smsBalance != null && entity.balanceProvenance != BalanceProvenance.MANUAL.name) {
+                val userReconciledLater = entity.balanceProvenance == BalanceProvenance.RECONCILED.name &&
+                    acc.balanceAtMillis <= entity.updatedAt
+                if (smsBalance != null && entity.balanceProvenance != BalanceProvenance.MANUAL.name && !userReconciledLater) {
+                    // The SMS balance is a snapshot at that message; later transactions must still move it.
                     val computedWithoutOffset = AccountingEngine.computeAccountBalancePaise(
-                        entity.copy(reconciliationOffsetPaise = 0L), transactions
+                        entity.copy(reconciliationOffsetPaise = 0L),
+                        transactions.filter { it.timestampMillis <= acc.balanceAtMillis }
                     )
                     entity = entity.copy(
                         reconciliationOffsetPaise = smsBalance - computedWithoutOffset,
@@ -494,6 +590,7 @@ class FinanceRepository(
                     dueDayOfMonth = dueDay,
                     billingDayOfMonth = billingDay,
                     manualOutstandingAdjustmentPaise = 0L,
+                    lastStatementMillis = card.lastStatementCycleStartMillis,
                     nickname = existing?.nickname?.takeUnless { it.startsWith(card.bankName) } ?: "••${card.last4}"
                 )
                 // Reconcile so the app shows the SMS-derived outstanding, whatever has been recorded in-app.
@@ -532,6 +629,7 @@ class FinanceRepository(
                     }
                 } else {
                     val existing = existingRecurring.firstOrNull { it.title == title && kotlin.math.abs(it.amountPaise - emi.emiPaise) <= 100L }
+                    val alreadyPaidForCycle = existing?.lastPaidMillis != null && existing.nextDueDateMillis > nowMillis
                     val payment = (existing ?: RecurringPaymentEntity(
                         title = title,
                         amountPaise = emi.emiPaise,
@@ -540,7 +638,11 @@ class FinanceRepository(
                         reminderDaysBefore = 3
                     )).copy(
                         amountPaise = emi.emiPaise,
-                        nextDueDateMillis = DateUtils.nextOccurrenceForDayOfMonth(emi.dueDayOfMonth, nowMillis)
+                        nextDueDateMillis = if (alreadyPaidForCycle) {
+                            existing!!.nextDueDateMillis
+                        } else {
+                            DateUtils.nextOccurrenceForDayOfMonth(emi.dueDayOfMonth, nowMillis)
+                        }
                     )
                     if (payment != existing) {
                         saveRecurringPayment(payment)
@@ -549,6 +651,47 @@ class FinanceRepository(
                 }
             }
         }
+
+        // Older builds' "Mark paid" invented a transaction instead of linking the real debit; drop those.
+        val invented = dao.getTransactionsOnce().filter {
+            !it.isDeleted && it.source == TransactionSource.MANUAL.name &&
+                (it.description == "Recurring payment" ||
+                    (it.paymentMethod == PaymentMethod.AUTO_DEBIT.name && Regex(""" EMI #\d+$""").containsMatchIn(it.description)))
+        }
+        if (invented.isNotEmpty()) dao.upsertTransactions(invented.map {
+            it.copy(isDeleted = true, updatedAt = nowMillis, revision = it.revision + 1)
+        })
+
+        // Older builds booked card-bill payments as expenses and loan disbursals as income; fix unreviewed ones.
+        val misbooked = dao.getTransactionsOnce().filter {
+            !it.isDeleted && !it.isReviewed && it.source == TransactionSource.SMS_INBOX.name &&
+                it.creditCardId == null && (
+                    (it.type == TransactionType.EXPENSE.name && billPaymentRegex.containsMatchIn("${it.merchant} ${it.notes}")) ||
+                        (it.type == TransactionType.INCOME.name && loanCreditRegex.containsMatchIn(it.merchant))
+                    )
+        }
+        if (misbooked.isNotEmpty()) dao.upsertTransactions(misbooked.map {
+            it.copy(type = TransactionType.TRANSFER.name, categoryId = null, updatedAt = nowMillis, revision = it.revision + 1)
+        })
+
+        // Older builds fell back to cat_food / cat_salary whenever no keyword matched; leave those uncategorized so user can pick.
+        val allCats = dao.getCategoriesOnce()
+        val categoryFixes = dao.getTransactionsOnce().mapNotNull { tx ->
+            if (tx.isDeleted || tx.isReviewed || tx.source != TransactionSource.SMS_INBOX.name) return@mapNotNull null
+            if (tx.type != TransactionType.EXPENSE.name && tx.type != TransactionType.INCOME.name) return@mapNotNull null
+            val isCredit = tx.type == TransactionType.INCOME.name
+            val inferred = TransactionParserEngine.suggestCategoryForText(tx.merchant, tx.notes, isCredit, allCats)
+            when {
+                (tx.categoryId == "cat_food" || tx.categoryId == "cat_salary") && inferred == null ->
+                    tx.copy(categoryId = null, updatedAt = nowMillis, revision = tx.revision + 1)
+                tx.categoryId == null && inferred != null ->
+                    tx.copy(categoryId = inferred.id, updatedAt = nowMillis, revision = tx.revision + 1)
+                tx.categoryId == "cat_food" && inferred != null && inferred.id != "cat_food" ->
+                    tx.copy(categoryId = inferred.id, updatedAt = nowMillis, revision = tx.revision + 1)
+                else -> null
+            }
+        }
+        if (categoryFixes.isNotEmpty()) dao.upsertTransactions(categoryFixes)
 
         mirrorEntities()
 
@@ -583,15 +726,16 @@ class FinanceRepository(
         }
         runInTransaction {
             for (det in toPost) {
-                val (accountId, cardId) = matchAccountOrCardByHint(det.accountHint)
+                val (accountId, cardId) = matchAccountOrCardByHint(det.accountHint, det.sourceLabel)
                 val isDebit = det.direction == DetectionDirection.DEBIT.name
                 val billPayment = isDebit && cardId == null &&
-                    Regex("""(?i)cred club|cred\b|bbps|bharat connect|billdesk|credit card|cc payment""").containsMatchIn("${det.merchant} ${det.notes}")
+                    billPaymentRegex.containsMatchIn("${det.merchant} ${det.notes}")
                 saveTransaction(
                     TransactionEntity(
                         amountPaise = det.amountPaise,
                         type = when {
-                            billPayment -> TransactionType.TRANSFER.name
+                            billPayment || (!isDebit && cardId == null && loanCreditRegex.containsMatchIn(det.merchant)) ->
+                                TransactionType.TRANSFER.name
                             isDebit -> TransactionType.EXPENSE.name
                             cardId != null || det.notes.contains("refund", true) || det.merchant.contains("refund", true) ->
                                 TransactionType.REFUND.name
@@ -617,6 +761,10 @@ class FinanceRepository(
 
         return SmsSyncResult(accountsTouched, cardsTouched, emisTouched, detectionsAdded, insights)
     }
+
+    // ponytail: name match only; a real CRED cashback also lands here, but those are tiny.
+    private val loanCreditRegex = Regex("""(?i)^cred\b|disburs|loan""")
+    private val billPaymentRegex = Regex("""(?i)cred club|cred\b|bbps|bharat connect|billdesk|credit card|cc payment""")
 
     private fun dayOfMonth(millis: Long): Int =
         java.util.Calendar.getInstance().apply { timeInMillis = millis }.get(java.util.Calendar.DAY_OF_MONTH)

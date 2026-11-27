@@ -5,6 +5,7 @@ import androidx.lifecycle.viewModelScope
 import com.example.core.util.MoneyFormatter
 import com.example.data.local.entity.AccountEntity
 import com.example.data.local.entity.CategoryEntity
+import com.example.data.local.entity.CategoryAccountingRole
 import com.example.data.local.entity.CategoryType
 import com.example.data.local.entity.CreditCardEntity
 import com.example.data.local.entity.DetectionRecordEntity
@@ -35,8 +36,11 @@ data class ActivityFilterState(
     val typeFilter: TransactionType? = null,
     val accountFilterId: String? = null,
     val categoryFilterId: String? = null,
+    val uncategorizedOnly: Boolean = false,
     val minRupees: String = "",
     val maxRupees: String = "",
+    val startDateMillis: Long? = null,
+    val endDateMillis: Long? = null,
     val sortOption: TransactionSortOption = TransactionSortOption.NEWEST
 )
 
@@ -45,6 +49,7 @@ data class ActivityUiState(
     val filters: ActivityFilterState = ActivityFilterState(),
     val filteredConfirmed: List<TransactionEntity> = emptyList(),
     val filteredPending: List<TransactionEntity> = emptyList(),
+    val needsCategorization: List<TransactionEntity> = emptyList(),
     val allTransactions: List<TransactionEntity> = emptyList(),
     val pendingDetections: List<DetectionRecordEntity> = emptyList(),
     val accounts: List<AccountEntity> = emptyList(),
@@ -99,9 +104,16 @@ class ActivityViewModel(
                 tx.accountId == filters.accountFilterId ||
                 tx.destinationAccountId == filters.accountFilterId
             val matchesCat = filters.categoryFilterId == null || tx.categoryId == filters.categoryFilterId
+            val matchesUncat = !filters.uncategorizedOnly || (
+                tx.categoryId == null &&
+                    tx.type != TransactionType.TRANSFER.name &&
+                    tx.type != TransactionType.REVERSAL.name
+                )
             val matchesMin = minPaise == null || tx.amountPaise >= minPaise
             val matchesMax = maxPaise == null || tx.amountPaise <= maxPaise
-            matchesQuery && matchesType && matchesAcct && matchesCat && matchesMin && matchesMax
+            val matchesStart = filters.startDateMillis == null || tx.timestampMillis >= filters.startDateMillis
+            val matchesEnd = filters.endDateMillis == null || tx.timestampMillis <= filters.endDateMillis
+            matchesQuery && matchesType && matchesAcct && matchesCat && matchesUncat && matchesMin && matchesMax && matchesStart && matchesEnd
         }
 
         val sorted = when (filters.sortOption) {
@@ -110,12 +122,20 @@ class ActivityViewModel(
             TransactionSortOption.AMOUNT_DESC -> filtered.sortedByDescending { it.amountPaise }
             TransactionSortOption.AMOUNT_ASC -> filtered.sortedBy { it.amountPaise }
         }
+        val needsCategorization = txs.filter {
+            !it.isDeleted &&
+                it.status == TransactionStatus.CONFIRMED.name &&
+                it.categoryId == null &&
+                it.type != TransactionType.TRANSFER.name &&
+                it.type != TransactionType.REVERSAL.name
+        }.sortedByDescending { it.timestampMillis }
 
         ActivityUiState(
             prefs = prefs,
             filters = filters,
             filteredConfirmed = sorted.filter { it.status != TransactionStatus.PENDING.name },
             filteredPending = sorted.filter { it.status == TransactionStatus.PENDING.name },
+            needsCategorization = needsCategorization,
             allTransactions = txs,
             pendingDetections = detections.filter { it.status == DetectionStatus.PENDING.name },
             accounts = accounts,
@@ -159,11 +179,13 @@ class ActivityViewModel(
         val currentState = uiState.value
         val activeAccounts = currentState.accounts.filter { !it.isArchived }
         val digits = det.accountHint.filter { it.isDigit() }
-        val matchedCard = if (digits.length == 4) {
-            currentState.creditCards.firstOrNull { it.lastFourDigits == digits }
-        } else null
-        val matchedAccount = if (matchedCard == null && digits.length == 4) {
-            activeAccounts.firstOrNull { it.lastFourDigits == digits }
+        val matchedCard = currentState.creditCards.filter { !it.isDeleted }.firstOrNull { c ->
+            digits.length >= 2 &&
+                c.lastFourDigits.endsWith(digits.takeLast(minOf(3, digits.length))) &&
+                (digits.length >= 3 || c.bankName.contains(det.sourceLabel, true) || det.sourceLabel.contains(c.bankName, true))
+        }
+        val matchedAccount = if (matchedCard == null && digits.length >= 3) {
+            activeAccounts.firstOrNull { it.lastFourDigits.endsWith(digits.takeLast(3)) }
         } else null
         val fallbackAccountId = matchedAccount?.id ?: activeAccounts.firstOrNull()?.id
 
@@ -181,11 +203,54 @@ class ActivityViewModel(
         accountId: String?,
         creditCardId: String?,
         categoryId: String?,
-        merchant: String
+        merchant: String,
+        typeOverride: TransactionType? = null,
+        isCreditCardBillPayment: Boolean = false
     ) {
         viewModelScope.launch {
-            repo.approveDetection(det, accountId, creditCardId, categoryId, merchant)
+            repo.approveDetection(
+                detection = det,
+                accountId = accountId,
+                creditCardId = creditCardId,
+                categoryId = categoryId,
+                merchantOverride = merchant,
+                typeOverride = typeOverride,
+                isCreditCardBillPayment = isCreditCardBillPayment
+            )
             bannerFlow.value = "Posted ${merchant.ifBlank { det.merchant }}."
+        }
+    }
+
+    fun categorizeTransaction(
+        tx: TransactionEntity,
+        category: CategoryEntity?,
+        asType: TransactionType? = null
+    ) {
+        viewModelScope.launch {
+            val resolvedType = when {
+                asType != null -> asType
+                category?.id == "cat_refund" -> TransactionType.REFUND
+                category?.type == CategoryType.INCOME.name -> TransactionType.INCOME
+                else -> TransactionType.EXPENSE
+            }
+            val isTransfer = resolvedType == TransactionType.TRANSFER
+            // A transfer keeps its direction: money in lands on destinationAccountId, money out leaves accountId.
+            val moneyIn = tx.type == TransactionType.INCOME.name || tx.type == TransactionType.REFUND.name ||
+                (tx.type == TransactionType.TRANSFER.name && tx.accountId == null && tx.destinationAccountId != null)
+            val keepsCategory = category?.accountingRole == CategoryAccountingRole.TRANSFER.name
+            val inbound = isTransfer && moneyIn && tx.creditCardId == null
+            val bankAccount = tx.accountId ?: tx.destinationAccountId
+            val updated = tx.copy(
+                type = resolvedType.name,
+                categoryId = if (isTransfer && !keepsCategory) null else category?.id,
+                accountId = if (inbound) null else bankAccount,
+                destinationAccountId = if (inbound) bankAccount else null,
+                isReviewed = true,
+                isCreditCardBillPayment = if (isTransfer) tx.isCreditCardBillPayment else false
+            )
+            repo.saveTransaction(updated)
+            val label = if (resolvedType == TransactionType.TRANSFER) "Transfer" else category?.name ?: resolvedType.label
+            bannerFlow.value = "Filed under $label."
         }
     }
 

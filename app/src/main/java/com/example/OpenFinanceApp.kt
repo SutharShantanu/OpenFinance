@@ -8,6 +8,9 @@ import com.example.data.preferences.UserPreferencesRepository
 import com.example.data.repository.FinanceRepository
 import com.example.data.repository.SmsSyncResult
 import com.example.platform.detection.SmsInbox
+import com.example.platform.email.GmailAuthException
+import com.example.platform.email.GmailStatementWorker
+import com.example.platform.email.GmailStatements
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.sync.Mutex
@@ -28,7 +31,7 @@ data class SmsSyncStatus(
 )
 
 class AppContainer(context: Context) {
-    private val appContext = context.applicationContext
+    val appContext: Context = context.applicationContext
     private val smsMutex = Mutex()
     private val _smsSyncStatus = MutableStateFlow(SmsSyncStatus())
     val smsSyncStatus: StateFlow<SmsSyncStatus> = _smsSyncStatus
@@ -48,15 +51,55 @@ class AppContainer(context: Context) {
         smsMutex.withLock {
             _smsSyncStatus.value = _smsSyncStatus.value.copy(running = true, error = null)
             try {
-                val result = financeRepository.syncFromSms(SmsInbox.readBankMessages(appContext))
+                val result = financeRepository.syncFromSms(
+                    SmsInbox.readBankMessages(appContext) + GmailStatements.cachedMessages(appContext)
+                )
                 _smsSyncStatus.value = SmsSyncStatus(lastResult = result, lastSyncMillis = System.currentTimeMillis())
                 result
             } catch (e: Exception) {
+                android.util.Log.e("OpenFinance", "SMS sync failed", e)
                 _smsSyncStatus.value = _smsSyncStatus.value.copy(running = false, error = e.message ?: "SMS sync failed")
                 null
             }
         }
     }
+}
+
+/** Fetches card statements from Gmail (if connected), then re-syncs. Returns a short status line. */
+suspend fun AppContainer.syncEmailStatementsNow(context: Context): String = withContext(Dispatchers.IO) {
+    val prefs = preferencesRepository
+    val status = try {
+        val identity = prefs.getStatementIdentity()
+        val token = GmailStatements.silentToken(context)
+        when {
+            token == null -> "Gmail access needs renewing. Tap Connect Gmail."
+            else -> {
+                val cards = database.dao().getCreditCardsOnce().filter { !it.isDeleted }.map { it.lastFourDigits }
+                val accounts = database.dao().getAccountsOnce().map { it.lastFourDigits.takeLast(4) }
+                val templates = prefs.getStatementTemplates().entries
+                    .groupBy({ it.key.substringBefore('_') }, { it.value })
+                val r = GmailStatements.fetch(
+                    context, token, identity?.first.orEmpty(), identity?.second.orEmpty(), cards, accounts, templates
+                )
+                prefs.setLockedStatementBanks(r.lockedBanks)
+                prefs.setStatementBanksSeen(r.seenBanks)
+                syncSmsNow()
+                buildString {
+                    append("${r.parsed} of ${r.found} statements read")
+                    if (r.locked > 0) append(", ${r.locked} locked (${if (identity == null) "add name/DOB" else "check name/DOB"})")
+                    if (r.unreadable > 0) append(", ${r.unreadable} unreadable")
+                }
+            }
+        }
+    } catch (e: GmailAuthException) {
+        "Gmail access expired. Tap Connect Gmail."
+    } catch (e: Exception) {
+        android.util.Log.e("OpenFinance", "Email statement sync failed", e)
+        "Email sync failed: ${e.message ?: e.javaClass.simpleName}"
+    }
+    val stamped = "$status · ${java.text.SimpleDateFormat("d MMM, HH:mm", java.util.Locale.getDefault()).format(java.util.Date())}"
+    prefs.setGmailStatus(stamped)
+    stamped
 }
 
 class OpenFinanceApp : Application() {
@@ -70,6 +113,7 @@ class OpenFinanceApp : Application() {
         container = AppContainer(this)
         AlertNotificationHelper.ensureChannel(this)
         AlertWorker.schedule(this)
+        GmailStatementWorker.schedule(this)
         appScope.launch {
             container.financeRepository.ensureDefaultCategories()
             container.syncSmsNow()

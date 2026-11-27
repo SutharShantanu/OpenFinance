@@ -36,8 +36,70 @@ data class SettingsUiState(
 class SettingsViewModel(
     private val repo: FinanceRepository,
     private val prefsRepo: UserPreferencesRepository,
-    private val syncSms: suspend () -> com.example.data.repository.SmsSyncResult? = { null }
+    private val syncSms: suspend () -> com.example.data.repository.SmsSyncResult? = { null },
+    private val syncEmail: suspend () -> String = { "" },
+    private val disconnectEmail: suspend () -> Unit = {}
 ) : ViewModel() {
+
+    fun onGmailAuthorized() {
+        viewModelScope.launch {
+            prefsRepo.setGmailConnected(true)
+            showStatusMessage("Gmail connected. Reading statements…")
+            showStatusMessage(syncEmail())
+        }
+    }
+
+    fun syncEmailStatements() {
+        viewModelScope.launch {
+            showStatusMessage("Checking Gmail for statements…")
+            showStatusMessage(syncEmail())
+        }
+    }
+
+    fun saveStatementIdentity(name: String, dobDdMmYyyy: String) {
+        viewModelScope.launch {
+            prefsRepo.saveStatementIdentity(name, dobDdMmYyyy)
+            if (uiState.value.prefs.gmailConnected) showStatusMessage(syncEmail())
+            else showStatusMessage("Saved. Connect Gmail to read statements.")
+        }
+    }
+
+    fun saveStatementTemplate(bankCode: String, kind: String, template: String) {
+        viewModelScope.launch {
+            prefsRepo.setStatementTemplate(bankCode, kind, template)
+            showStatusMessage(syncEmail())
+        }
+    }
+
+    /** Name + DOB for previewing recipes in the dialog; never leaves the device. */
+    suspend fun statementIdentity(): Pair<String, String>? = prefsRepo.getStatementIdentity()
+
+    suspend fun statementTemplates(): Map<String, String> = prefsRepo.getStatementTemplates()
+
+    fun disconnectGmail() {
+        viewModelScope.launch {
+            disconnectEmail()
+            prefsRepo.setGmailConnected(false)
+            prefsRepo.setGmailStatus("")
+            syncSms()
+            showStatusMessage("Gmail disconnected and cached statements removed.")
+        }
+    }
+
+    // Salary lives in Settings: it is a baseline (drives Health & income), not a monthly plan.
+    val salaryRecords: StateFlow<List<com.example.data.local.entity.SalaryRecordEntity>> = repo.salaryRecords
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    fun saveSalary(record: com.example.data.local.entity.SalaryRecordEntity) {
+        viewModelScope.launch {
+            repo.saveSalaryRecord(record)
+            showStatusMessage("Salary saved. Health score now uses your in-hand salary.")
+        }
+    }
+
+    fun deleteSalary(record: com.example.data.local.entity.SalaryRecordEntity) {
+        viewModelScope.launch { repo.deleteSalaryRecordSoft(record) }
+    }
 
     fun syncFromSms() {
         viewModelScope.launch {
@@ -99,6 +161,22 @@ class SettingsViewModel(
         viewModelScope.launch { prefsRepo.setAccentPalette(palette) }
     }
 
+    fun setAmoledBlack(enabled: Boolean) {
+        viewModelScope.launch { prefsRepo.setAmoledBlackEnabled(enabled) }
+    }
+
+    fun setAppFontChoice(choice: String) {
+        viewModelScope.launch { prefsRepo.setAppFontChoice(choice) }
+    }
+
+    fun setReduceMotion(enabled: Boolean) {
+        viewModelScope.launch { prefsRepo.setReduceMotionOverride(enabled) }
+    }
+
+    fun setHapticsEnabled(enabled: Boolean) {
+        viewModelScope.launch { prefsRepo.setHapticsEnabled(enabled) }
+    }
+
     fun setHideBalances(hide: Boolean) {
         viewModelScope.launch { prefsRepo.setHideBalances(hide) }
     }
@@ -128,20 +206,6 @@ class SettingsViewModel(
         viewModelScope.launch {
             repo.saveAccount(account)
             messageFlow.value = "${account.name} saved."
-        }
-    }
-
-    fun reconcileAccountBalance(summary: AccountBalanceSummary, targetBalancePaise: Long) {
-        val currentWithoutOffset = summary.balancePaise - summary.account.reconciliationOffsetPaise
-        val newOffset = targetBalancePaise - currentWithoutOffset
-        viewModelScope.launch {
-            repo.saveAccount(
-                summary.account.copy(
-                    reconciliationOffsetPaise = newOffset,
-                    balanceProvenance = BalanceProvenance.RECONCILED.name
-                )
-            )
-            messageFlow.value = "${summary.account.name} reconciled."
         }
     }
 

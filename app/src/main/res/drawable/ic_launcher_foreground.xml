@@ -4,34 +4,46 @@
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <!-- M3 Expressive Foreground Emblem -->
-    <!-- Outer Growth Ring (Vibrant Mint) -->
+    <!-- Delicate Mint Coin Halo cleanly inside 66dp adaptive safe zone -->
     <path
-        android:fillColor="#4CE2D0"
-        android:pathData="M54,22 C36.33,22 22,36.33 22,54 C22,71.67 36.33,86 54,86 C71.67,86 86,71.67 86,54 C86,36.33 71.67,22 54,22 Z M54,79 C40.19,79 29,67.81 29,54 C29,40.19 40.19,29 54,29 C67.81,29 79,40.19 79,54 C79,67.81 67.81,79 54,79 Z" />
+        android:fillColor="#184CE2D0"
+        android:pathData="M54,25 C37.98,25 25,37.98 25,54 C25,70.02 37.98,83 54,83 C70.02,83 83,70.02 83,54 C83,37.98 70.02,25 54,25 Z"
+        android:strokeColor="#554CE2D0"
+        android:strokeWidth="1.6" />
 
-    <!-- Top Rupee Horizontal Bar (Pure White) -->
+    <!-- Top Rupee Horizontal Bar (Pure White, Pill Caps) -->
     <path
-        android:fillColor="#FFFFFF"
-        android:pathData="M38,36 C38,34.62 39.12,33.5 40.5,33.5 L67.5,33.5 C68.88,33.5 70,34.62 70,36 C70,37.38 68.88,38.5 67.5,38.5 L40.5,38.5 C39.12,38.5 38,37.38 38,36 Z" />
+        android:fillColor="#00000000"
+        android:pathData="M39.5,38.5 L68.5,38.5"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:strokeWidth="4.5" />
 
-    <!-- Second Rupee Horizontal Bar (Mint Tonal) -->
+    <!-- Second Rupee Horizontal Bar (Soft Mint Tint) -->
     <path
-        android:fillColor="#A9EFDF"
-        android:pathData="M38,45 C38,43.62 39.12,42.5 40.5,42.5 L61.5,42.5 C62.88,42.5 64,43.62 64,45 C64,46.38 62.88,47.5 61.5,47.5 L40.5,47.5 C39.12,47.5 38,46.38 38,45 Z" />
+        android:fillColor="#00000000"
+        android:pathData="M39.5,47 L66,47"
+        android:strokeColor="#FFB6F8EC"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:strokeWidth="4.3" />
 
-    <!-- Rupee Curved Head -->
+    <!-- Rupee Upper Stem + Smooth Bezier Belly -->
     <path
-        android:fillColor="#FFFFFF"
-        android:pathData="M47,38.5 L57.5,38.5 C63.5,38.5 67,41.8 67,46.5 C67,51.2 63.2,54.5 57,54.5 L47,54.5 L47,50.5 L56.5,50.5 C60.2,50.5 62.5,48.8 62.5,46.5 C62.5,44.2 60.2,42.5 56.5,42.5 L47,42.5 Z" />
+        android:fillColor="#00000000"
+        android:pathData="M48,38.5 L54,38.5 C59.8,38.5 63.2,41.8 63.2,46.9 C63.2,52 59.8,55.5 54,55.5 L42.5,55.5"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:strokeWidth="4.5" />
 
-    <!-- Rupee Vertical Stem -->
+    <!-- Dynamic Mint Growth Leg -->
     <path
-        android:fillColor="#FFFFFF"
-        android:pathData="M46.5,33.5 L51,33.5 L51,56 L46.5,56 Z" />
-
-    <!-- Rupee Expressive Dynamic Leg (Mint Highlight) -->
-    <path
-        android:fillColor="#4CE2D0"
-        android:pathData="M48.5,53.5 L66.5,74.5 C67.4,75.6 69,75.8 70.1,74.9 C71.2,74 71.4,72.4 70.5,71.3 L53.2,51.2 C52.2,50.1 50.4,50.3 49.6,51.6 C49.1,52.2 48.7,52.8 48.5,53.5 Z" />
+        android:fillColor="#00000000"
+        android:pathData="M43,55.8 L63.5,73"
+        android:strokeColor="#FF5AF2DB"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:strokeWidth="4.8" />
 </vector>

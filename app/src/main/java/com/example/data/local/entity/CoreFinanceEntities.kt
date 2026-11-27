@@ -82,6 +82,7 @@ data class CreditCardEntity(
     val statementBalancePaise: Long = 0L,
     val minimumDuePaise: Long = 0L,
     val manualOutstandingAdjustmentPaise: Long = 0L,
+    val lastStatementMillis: Long? = null,
     val isDemoData: Boolean = false,
     val createdAt: Long = System.currentTimeMillis(),
     val updatedAt: Long = System.currentTimeMillis(),

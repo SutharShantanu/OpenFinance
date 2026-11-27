@@ -28,6 +28,9 @@ interface OpenFinanceDao {
     @Query("SELECT * FROM accounts WHERE isDeleted = 0")
     suspend fun getAccountsOnce(): List<AccountEntity>
 
+    @Query("SELECT * FROM accounts")
+    suspend fun getAllAccountsIncludingDeleted(): List<AccountEntity>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertAccount(account: AccountEntity)
 

@@ -10,6 +10,7 @@ import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.example.core.security.KeystoreCryptoManager
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 
 private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(name = "openfinance_prefs")
@@ -76,7 +77,20 @@ data class UserPreferences(
     val aiShareBudgets: Boolean = true,
     val aiShareDebt: Boolean = false,
     val demoDataLoaded: Boolean = false,
-    val syncOutboxEnabled: Boolean = false
+    val syncOutboxEnabled: Boolean = false,
+    val gmailConnected: Boolean = false,
+    val gmailStatus: String = "",
+    val hasStatementIdentity: Boolean = false,
+    /** Bank SMS-header codes whose statement PDFs are still locked, and those with a saved password. */
+    val lockedStatementBanks: Set<String> = emptySet(),
+    /** Bank codes that sent statements to Gmail. */
+    val statementBanksSeen: Set<String> = emptySet(),
+    /** Keys "CODE_CARD" / "CODE_ACCOUNT" that have a custom password recipe. */
+    val statementTemplateKeys: Set<String> = emptySet(),
+    val amoledBlackEnabled: Boolean = false,
+    val appFontChoice: String = "default",
+    val reduceMotionOverride: Boolean = false,
+    val hapticsEnabled: Boolean = true
 )
 
 class UserPreferencesRepository(private val context: Context) {
@@ -107,6 +121,16 @@ class UserPreferencesRepository(private val context: Context) {
         val AI_SHARE_DEBT = booleanPreferencesKey("ai_share_debt")
         val DEMO_DATA_LOADED = booleanPreferencesKey("demo_data_loaded")
         val SYNC_OUTBOX_ENABLED = booleanPreferencesKey("sync_outbox_enabled")
+        val GMAIL_CONNECTED = booleanPreferencesKey("gmail_connected")
+        val GMAIL_STATUS = stringPreferencesKey("gmail_status")
+        val STATEMENT_IDENTITY_ENC = stringPreferencesKey("statement_identity_enc")
+        val LOCKED_STATEMENT_BANKS = stringSetPreferencesKey("locked_statement_banks")
+        val STATEMENT_BANKS_SEEN = stringSetPreferencesKey("statement_banks_seen")
+        val AMOLED_BLACK = booleanPreferencesKey("amoled_black")
+        val APP_FONT_CHOICE = stringPreferencesKey("app_font_choice")
+        val REDUCE_MOTION_OVERRIDE = booleanPreferencesKey("reduce_motion_override")
+        val HAPTICS_ENABLED = booleanPreferencesKey("haptics_enabled")
+        const val STATEMENT_TPL_PREFIX = "statement_tpl_"
     }
 
     val preferences: Flow<UserPreferences> = context.dataStore.data.map { prefs ->
@@ -144,7 +168,18 @@ class UserPreferencesRepository(private val context: Context) {
             aiShareBudgets = prefs[Keys.AI_SHARE_BUDGETS] ?: true,
             aiShareDebt = prefs[Keys.AI_SHARE_DEBT] ?: false,
             demoDataLoaded = prefs[Keys.DEMO_DATA_LOADED] ?: false,
-            syncOutboxEnabled = prefs[Keys.SYNC_OUTBOX_ENABLED] ?: false
+            syncOutboxEnabled = prefs[Keys.SYNC_OUTBOX_ENABLED] ?: false,
+            gmailConnected = prefs[Keys.GMAIL_CONNECTED] ?: false,
+            gmailStatus = prefs[Keys.GMAIL_STATUS].orEmpty(),
+            hasStatementIdentity = !prefs[Keys.STATEMENT_IDENTITY_ENC].isNullOrEmpty(),
+            lockedStatementBanks = prefs[Keys.LOCKED_STATEMENT_BANKS] ?: emptySet(),
+            statementBanksSeen = prefs[Keys.STATEMENT_BANKS_SEEN] ?: emptySet(),
+            statementTemplateKeys = prefs.asMap().keys.map { it.name }
+                .filter { it.startsWith(Keys.STATEMENT_TPL_PREFIX) }.map { it.removePrefix(Keys.STATEMENT_TPL_PREFIX) }.toSet(),
+            amoledBlackEnabled = prefs[Keys.AMOLED_BLACK] ?: false,
+            appFontChoice = prefs[Keys.APP_FONT_CHOICE]?.takeIf { it.isNotBlank() } ?: "default",
+            reduceMotionOverride = prefs[Keys.REDUCE_MOTION_OVERRIDE] ?: false,
+            hapticsEnabled = prefs[Keys.HAPTICS_ENABLED] ?: true
         )
     }
 
@@ -267,7 +302,69 @@ class UserPreferencesRepository(private val context: Context) {
         context.dataStore.edit { it[Keys.DEMO_DATA_LOADED] = loaded }
     }
 
+    suspend fun setGmailConnected(connected: Boolean) {
+        context.dataStore.edit { it[Keys.GMAIL_CONNECTED] = connected }
+    }
+
+    suspend fun setGmailStatus(status: String) {
+        context.dataStore.edit { it[Keys.GMAIL_STATUS] = status }
+    }
+
+    /** Name and DOB (DDMMYYYY) used only on-device to unlock statement PDFs; stored Keystore-encrypted. */
+    suspend fun saveStatementIdentity(name: String, dobDdMmYyyy: String) {
+        context.dataStore.edit {
+            it[Keys.STATEMENT_IDENTITY_ENC] = KeystoreCryptoManager.encrypt("${name.trim()}|${dobDdMmYyyy.filter(Char::isDigit)}")
+        }
+    }
+
+    suspend fun getStatementIdentity(): Pair<String, String>? {
+        val enc = context.dataStore.data.first()[Keys.STATEMENT_IDENTITY_ENC].orEmpty()
+        if (enc.isEmpty()) return null
+        val plain = runCatching { KeystoreCryptoManager.decrypt(enc) }.getOrNull() ?: return null
+        return plain.substringBefore('|') to plain.substringAfter('|', "")
+    }
+
+    suspend fun setLockedStatementBanks(codes: Set<String>) {
+        context.dataStore.edit { it[Keys.LOCKED_STATEMENT_BANKS] = codes }
+    }
+
+    suspend fun setStatementBanksSeen(codes: Set<String>) {
+        context.dataStore.edit { it[Keys.STATEMENT_BANKS_SEEN] = codes }
+    }
+
+    /** Password recipe (e.g. "{NAME4}{last4}") for one bank + kind ("CARD"/"ACCOUNT"), Keystore-encrypted. Blank clears it. */
+    suspend fun setStatementTemplate(bankCode: String, kind: String, template: String) {
+        val key = stringPreferencesKey(Keys.STATEMENT_TPL_PREFIX + bankCode + "_" + kind)
+        context.dataStore.edit {
+            if (template.isBlank()) it.remove(key) else it[key] = KeystoreCryptoManager.encrypt(template)
+        }
+    }
+
+    /** "CODE_KIND" to recipe. */
+    suspend fun getStatementTemplates(): Map<String, String> =
+        context.dataStore.data.first().asMap().mapNotNull { (k, v) ->
+            if (!k.name.startsWith(Keys.STATEMENT_TPL_PREFIX)) return@mapNotNull null
+            val tpl = runCatching { KeystoreCryptoManager.decrypt(v as String) }.getOrNull() ?: return@mapNotNull null
+            k.name.removePrefix(Keys.STATEMENT_TPL_PREFIX) to tpl
+        }.toMap()
+
     suspend fun setSyncOutboxEnabled(enabled: Boolean) {
         context.dataStore.edit { it[Keys.SYNC_OUTBOX_ENABLED] = enabled }
+    }
+
+    suspend fun setAmoledBlackEnabled(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.AMOLED_BLACK] = enabled }
+    }
+
+    suspend fun setAppFontChoice(choice: String) {
+        context.dataStore.edit { it[Keys.APP_FONT_CHOICE] = choice }
+    }
+
+    suspend fun setReduceMotionOverride(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.REDUCE_MOTION_OVERRIDE] = enabled }
+    }
+
+    suspend fun setHapticsEnabled(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.HAPTICS_ENABLED] = enabled }
     }
 }

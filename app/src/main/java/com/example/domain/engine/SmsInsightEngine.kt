@@ -33,6 +33,8 @@ data class SmsCreditCard(
     val runningBalancePaise: Long = 0L,
     val lastPaymentMillis: Long? = null,
     val lastPaymentPaise: Long = 0L,
+    /** Timestamp of the statement message that began the active unbilled cycle. */
+    val lastStatementCycleStartMillis: Long? = null,
     /** True when the bill is our sum of the cycle's spends (bank sent "statement generated" without an amount). */
     val statementEstimated: Boolean = false,
     val lastSeenMillis: Long = 0L
@@ -81,7 +83,7 @@ object SmsInsightEngine {
         BankHeader("HDFC Bank", listOf("HDFCBK", "HDFCBN", "HDFCCC")),
         BankHeader("ICICI Bank", listOf("ICICIT", "ICICIB", "ICICIO", "ICICIC")),
         BankHeader("SBI Card", listOf("SBICRD", "MYSBIC", "SBICGV", "SBICSV")),
-        BankHeader("State Bank of India", listOf("SBIINB", "SBIUPI", "CBSSBI", "ATMSBI", "SBIPSG", "SBYONO", "SBIBNK", "SBMSMS")),
+        BankHeader("State Bank of India", listOf("SBIINB", "SBIUPI", "CBSSBI", "ATMSBI", "SBIPSG", "SBYONO", "SBIBNK", "SBMSMS", "SBINB", "SBIN")),
         BankHeader("Axis Bank", listOf("AXISBK", "AXISBN", "AXISCC")),
         BankHeader("Kotak Mahindra Bank", listOf("KOTAKB", "KMBLBK")),
         BankHeader("IDFC FIRST Bank", listOf("IDFCFB", "IDFCBK")),
@@ -115,7 +117,7 @@ object SmsInsightEngine {
     )
 
     private val balanceRegex = Regex(
-        """(?i)(?:(?:avl\.?|available|updated|current)\s*bal(?:ance)?\s*(?:is|:|of)?|balance as of\s*\S+)\s*(?:$CUR)?$AMT"""
+        """(?i)(?:(?:avl\.?|available|updated|current|total|clear|closing)\s*bal(?:ance)?(?:\s*(?:is|:|of))?(?:\s+(?:(?!\b(?:INR|Rs\.?|₹|debited|credited|spent|paid|withdrawn)\b)[^.\r\n₹]){0,55}?\s)?|balance\s+(?:as\s+(?:of|on)\s*\S+(?:\s+is)?|is|of|:))\s*$CUR$AMT|(?i)(?:avl\.?|available|updated|current|total|clear|closing)?\s*bal(?:ance)?\s*(?:is|:|=)\s*(?![0-9]{1,2}\s*[-/]\s*[0-9]|[0-9]{1,2}\s*(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)\b)$AMT"""
     )
     private val availLimitRegex = Regex("""(?i)(?:avl\.?|available)\s*(?:credit\s*)?limit\s*(?:is|:|of)?\s*(?:$CUR)?$AMT""")
     private val creditLimitRegex = Regex("""(?i)credit limit.{0,120}?\bto\s*$CUR$AMT""")
@@ -208,7 +210,8 @@ object SmsInsightEngine {
                 if (digits != null && digits.length >= 3) {
                     val key = "$bank|${digits.takeLast(3)}" // "XX321" and "XXXXXXXX4321" are the same account
                     val prev = accounts[key]
-                    val bal = balanceRegex.find(body)?.groupValues?.get(1)?.let(MoneyFormatter::parseRupeesToPaise)
+                    val bal = balanceRegex.find(body)?.let { m -> m.groupValues[1].ifBlank { m.groupValues[2] } }
+                        ?.takeIf { it.isNotBlank() }?.let(MoneyFormatter::parseRupeesToPaise)
                     accounts[key] = SmsBankAccount(
                         bankName = bank,
                         digits = listOfNotNull(prev?.digits, digits).maxByOrNull { it.length } ?: digits,
@@ -233,7 +236,13 @@ object SmsInsightEngine {
         val freshCards = cards.values.map { c ->
             val due = c.dueDateMillis
             if (due != null && latest - due > 25L * 24 * 3_600_000L) {
-                c.copy(statementTotalDuePaise = null, statementMinDuePaise = null, dueDateMillis = null, statementEstimated = false)
+                c.copy(
+                    statementTotalDuePaise = null,
+                    statementMinDuePaise = null,
+                    dueDateMillis = null,
+                    lastStatementCycleStartMillis = null,
+                    statementEstimated = false
+                )
             } else c
         }
 
@@ -269,6 +278,7 @@ object SmsInsightEngine {
                 statementMinDuePaise = null,
                 statementDateMillis = ts,
                 dueDateMillis = ts + 19L * 24 * 3_600_000L,
+                lastStatementCycleStartMillis = ts,
                 paymentsSinceStatementPaise = 0L,
                 unbilledPaise = 0L,
                 statementEstimated = true
@@ -279,11 +289,21 @@ object SmsInsightEngine {
         val total = totalMatch?.let { m -> money(m.groupValues[1].ifBlank { m.groupValues[2] }) }
         if (total != null) {
             val stmtDate = statementDateRegex.find(body)?.let { parseDate(it.groupValues[1], it.groupValues[2], it.groupValues[3]) } ?: ts
+            val sameCycleReminder = c.statementTotalDuePaise == total &&
+                c.lastStatementCycleStartMillis != null &&
+                ts - c.lastStatementCycleStartMillis <= 10L * 24 * 3_600_000L
+            if (sameCycleReminder) {
+                return c.copy(
+                    statementMinDuePaise = c.statementMinDuePaise ?: money(minDueRegex.find(body)?.groupValues?.get(1)),
+                    dueDateMillis = c.dueDateMillis ?: dueDateRegex.find(body)?.let { parseDate(it.groupValues[1], it.groupValues[2], it.groupValues[3]) }
+                )
+            }
             return c.copy(
                 statementTotalDuePaise = total,
                 statementMinDuePaise = money(minDueRegex.find(body)?.groupValues?.get(1)),
                 statementDateMillis = stmtDate,
                 dueDateMillis = dueDateRegex.find(body)?.let { parseDate(it.groupValues[1], it.groupValues[2], it.groupValues[3]) },
+                lastStatementCycleStartMillis = ts,
                 paymentsSinceStatementPaise = 0L,
                 unbilledPaise = 0L,
                 runningBalancePaise = total,

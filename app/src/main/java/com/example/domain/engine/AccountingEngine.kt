@@ -122,9 +122,11 @@ object AccountingEngine {
     ): CreditCardSummary {
         var unbilled = 0L
         var paymentsAfterStatement = 0L
+        val cycleBoundary = card.lastStatementMillis
         for (tx in transactions) {
             if (tx.isDeleted || tx.status != TransactionStatus.CONFIRMED.name) continue
             if (tx.creditCardId != card.id) continue
+            if (cycleBoundary != null && tx.timestampMillis <= cycleBoundary) continue
             val type = runCatching { TransactionType.valueOf(tx.type) }.getOrNull() ?: continue
             when (type) {
                 TransactionType.EXPENSE -> unbilled += tx.amountPaise

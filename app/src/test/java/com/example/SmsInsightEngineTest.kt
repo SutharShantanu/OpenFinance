@@ -102,4 +102,23 @@ class SmsInsightEngineTest {
         r.emis.forEach { println("EMI $it") }
         println("TX ${r.transactionMessages.size}")
     }
+
+    @Test
+    fun parsesBridgedBalancePhrasingsAndPreservesUnbilledOnReminder() {
+        val base = 1_795_000_000_000L
+        val msgs = listOf(
+            SmsMessage("AD-HDFCBK-S", "Update: Available Balance in HDFC Bank A/c XX1111 as on 27-Nov-26 is INR 12,345.50", base),
+            SmsMessage("AD-SBIINB-S", "Dear Customer, A/c XXXXX5678 Updated Bal is 26-11-26 Rs 8,900.00", base + 1_000L),
+            SmsMessage("AD-SBIINB-S", "Alert for A/c XX5678 Current Bal is 27-11-2026", base + 2_000L),
+            SmsMessage("AD-HDFCBK-S", "HDFC Credit Card XX2468 Total Amt Due Rs 12,500.00; Payable by 10/12/2026", base),
+            SmsMessage("JX-HDFCBK-S", "Txn Rs.1800.00 On HDFC Bank Card 2468 At SWIGGY on 22-11-26", base + 2L * 24 * 3_600_000L),
+            SmsMessage("AD-HDFCBK-S", "Reminder: HDFC Credit Card XX2468 Total Amt Due Rs 12,500.00; Payable by 10/12/2026", base + 4L * 24 * 3_600_000L)
+        )
+        val res = SmsInsightEngine.analyze(msgs)
+        assertEquals(1_234_550L, res.accounts.single { it.digits == "1111" }.balancePaise)
+        assertEquals(890_000L, res.accounts.single { it.digits == "5678" }.balancePaise)
+        val hdfcCard = res.cards.single { it.last4 == "2468" }
+        assertEquals(1_250_000L + 180_000L, hdfcCard.outstandingPaise)
+        assertEquals(180_000L, hdfcCard.unbilledPaise)
+    }
 }

@@ -1,0 +1,64 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Centered Emerald Coin scaled strictly inside Android 12+ 72dp circular splash mask -->
+    <path android:pathData="M54,20 C35.22,20 20,35.22 20,54 C20,72.78 35.22,88 54,88 C72.78,88 88,72.78 88,54 C88,35.22 72.78,20 54,20 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:endX="84"
+                android:endY="84"
+                android:startX="24"
+                android:startY="24"
+                android:type="linear">
+                <item
+                    android:color="#FF043028"
+                    android:offset="0.0" />
+                <item
+                    android:color="#FF0A5A4B"
+                    android:offset="1.0" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M54,24 C37.43,24 24,37.43 24,54 C24,70.57 37.43,84 54,84 C70.57,84 84,70.57 84,54 C84,37.43 70.57,24 54,24 Z"
+        android:strokeColor="#554CE2D0"
+        android:strokeWidth="1.4" />
+
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M41.5,40.5 L66.5,40.5"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:strokeWidth="4.0" />
+
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M41.5,48 L64.5,48"
+        android:strokeColor="#FFB6F8EC"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:strokeWidth="3.8" />
+
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M48.5,40.5 L54,40.5 C59.2,40.5 62.2,43.4 62.2,48 C62.2,52.6 59.2,55.5 54,55.5 L44,55.5"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:strokeWidth="4.0" />
+
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M44.5,55.8 L62.5,70.5"
+        android:strokeColor="#FF5AF2DB"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:strokeWidth="4.3" />
+</vector>

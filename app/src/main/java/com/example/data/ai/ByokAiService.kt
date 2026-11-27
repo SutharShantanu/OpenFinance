@@ -5,6 +5,8 @@ import com.example.data.local.entity.BudgetEntity
 import com.example.data.local.entity.CategoryEntity
 import com.example.data.local.entity.CreditCardEntity
 import com.example.data.local.entity.LoanEntity
+import com.example.data.local.entity.RecurringPaymentEntity
+import com.example.data.local.entity.SalaryRecordEntity
 import com.example.data.local.entity.SavingsGoalEntity
 import com.example.data.local.entity.TransactionEntity
 import com.example.data.preferences.AiProviderType
@@ -44,7 +46,9 @@ class ByokAiService {
         budgets: List<BudgetEntity>,
         cards: List<CreditCardEntity>,
         loans: List<LoanEntity>,
-        goals: List<SavingsGoalEntity>
+        goals: List<SavingsGoalEntity>,
+        salaryRecords: List<SalaryRecordEntity> = emptyList(),
+        recurringPayments: List<RecurringPaymentEntity> = emptyList()
     ): AiInsightResult = withContext(Dispatchers.IO) {
         if (!prefs.aiEnabled || !prefs.aiConsentGranted) {
             return@withContext AiInsightResult.Failure(
@@ -68,7 +72,9 @@ class ByokAiService {
             budgets = budgets,
             cards = cards,
             loans = loans,
-            goals = goals
+            goals = goals,
+            salaryRecords = salaryRecords,
+            recurringPayments = recurringPayments
         )
 
         val systemInstruction = """
@@ -111,11 +117,23 @@ class ByokAiService {
         budgets: List<BudgetEntity>,
         cards: List<CreditCardEntity>,
         loans: List<LoanEntity>,
-        goals: List<SavingsGoalEntity>
+        goals: List<SavingsGoalEntity>,
+        salaryRecords: List<SalaryRecordEntity> = emptyList(),
+        recurringPayments: List<RecurringPaymentEntity> = emptyList()
     ): String {
         val cashFlow = AccountingEngine.computeMonthlyCashFlow(monthKey, transactions)
+        val latestSalary = salaryRecords.filter { !it.isDeleted }.maxByOrNull { it.effectiveDateMillis }
         val sb = StringBuilder()
-        sb.appendLine("Monthly Income: ${MoneyFormatter.formatPaise(cashFlow.incomePaise)}")
+        if (latestSalary != null) {
+            sb.appendLine(
+                "Salary Structure: CTC ${MoneyFormatter.formatPaise(latestSalary.annualCtcPaise)}, " +
+                    "Fixed Gross/mo ${MoneyFormatter.formatPaise(latestSalary.monthlyGrossPaise)}, " +
+                    "PF/mo ${MoneyFormatter.formatPaise(latestSalary.pfContributionPaise)}, " +
+                    "Fixed In-Hand/mo ${MoneyFormatter.formatPaise(latestSalary.actualInHandPaise)}, " +
+                    "Annual Variable ${MoneyFormatter.formatPaise(latestSalary.variableCompensationPaise)}"
+            )
+        }
+        sb.appendLine("Monthly Credited Income: ${MoneyFormatter.formatPaise(cashFlow.incomePaise)}")
         sb.appendLine("Monthly Expense: ${MoneyFormatter.formatPaise(cashFlow.expensePaise)}")
         sb.appendLine("Monthly Savings: ${MoneyFormatter.formatPaise(cashFlow.savingsPaise)} (${cashFlow.savingsRatePercent}%)")
 
@@ -150,11 +168,16 @@ class ByokAiService {
                 .sumOf { AccountingEngine.computeCreditCardSummary(it, transactions).currentOutstandingPaise }
             val loanDebt = loans.filter { !it.isDeleted }
                 .sumOf { LoanEmiCalculator.effectiveOutstandingPaise(it) }
-            val monthlyEmi = loans.filter { !it.isDeleted && it.paidInstallments < it.tenureMonths }
-                .sumOf { it.emiAmountPaise }
+            val activeLoans = loans.filter { !it.isDeleted && it.paidInstallments < it.tenureMonths }
+            val loanEmi = activeLoans.sumOf { it.emiAmountPaise }
+            val recurringEmi = recurringPayments.filter { rec ->
+                !rec.isDeleted && rec.isActive && rec.isConfirmed &&
+                    (rec.categoryId == "cat_emi" || rec.title.contains("EMI", ignoreCase = true)) &&
+                    activeLoans.none { kotlin.math.abs(it.emiAmountPaise - rec.amountPaise) <= 100L }
+            }.sumOf { it.amountPaise }
             sb.appendLine("Credit Card Outstanding: ${MoneyFormatter.formatPaise(cardDebt)}")
             sb.appendLine("Loan Outstanding: ${MoneyFormatter.formatPaise(loanDebt)}")
-            sb.appendLine("Monthly EMIs: ${MoneyFormatter.formatPaise(monthlyEmi)}")
+            sb.appendLine("Monthly EMIs: ${MoneyFormatter.formatPaise(loanEmi + recurringEmi)}")
         }
         return sb.toString()
     }

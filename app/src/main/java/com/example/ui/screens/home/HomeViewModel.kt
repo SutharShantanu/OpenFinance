@@ -70,6 +70,7 @@ data class HomeUiState(
     val recentTransactions: List<TransactionEntity> = emptyList(),
     val allTransactions: List<TransactionEntity> = emptyList(),
     val pendingDetectionCount: Int = 0,
+    val uncategorizedCount: Int = 0,
     val alerts: List<FinancialAlertUi> = emptyList()
 )
 
@@ -134,7 +135,13 @@ class HomeViewModel(
         val totalCardDebt = cardSummaries.sumOf { it.currentOutstandingPaise }
 
         val activeLoans = loans.filter { it.paidInstallments < it.tenureMonths }
-        val upcomingEmiTotal = activeLoans.sumOf { it.emiAmountPaise }
+        val loanEmis = activeLoans.sumOf { it.emiAmountPaise }
+        val recurringEmis = recurring.filter { rec ->
+            rec.isActive && rec.isConfirmed &&
+                (rec.categoryId == "cat_emi" || rec.title.contains("EMI", ignoreCase = true)) &&
+                activeLoans.none { kotlin.math.abs(it.emiAmountPaise - rec.amountPaise) <= 100L }
+        }.sumOf { it.amountPaise }
+        val upcomingEmiTotal = loanEmis + recurringEmis
 
         val (start, end) = DateUtils.monthBounds(monthKey)
         val monthTransactions = transactions.filter { it.timestampMillis in start..end }
@@ -189,6 +196,13 @@ class HomeViewModel(
         }.sortedBy { it.dueDateMillis }.take(5)
 
         val pendingDetCount = detections.count { it.status == DetectionStatus.PENDING.name }
+        val uncategorizedCount = transactions.count {
+            !it.isDeleted &&
+                it.status == TransactionStatus.CONFIRMED.name &&
+                it.categoryId == null &&
+                it.type != TransactionType.TRANSFER.name &&
+                it.type != TransactionType.REVERSAL.name
+        }
         val alerts = buildList {
             if (pendingDetCount > 0) {
                 add(
@@ -196,6 +210,16 @@ class HomeViewModel(
                         id = "alert_pending_det",
                         title = "$pendingDetCount Detected Transaction(s) Awaiting Review",
                         message = "Review and confirm parsed alerts in Activity.",
+                        isWarning = false
+                    )
+                )
+            }
+            if (uncategorizedCount > 0) {
+                add(
+                    FinancialAlertUi(
+                        id = "alert_uncategorized",
+                        title = "$uncategorizedCount Transaction(s) Need Your Category",
+                        message = "System left unclear debits/credits uncategorized — pick a category in Activity.",
                         isWarning = false
                     )
                 )
@@ -243,6 +267,7 @@ class HomeViewModel(
             recentTransactions = monthTransactions.take(6),
             allTransactions = transactions,
             pendingDetectionCount = pendingDetCount,
+            uncategorizedCount = uncategorizedCount,
             alerts = alerts
         )
     }.stateIn(

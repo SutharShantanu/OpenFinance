@@ -11,6 +11,7 @@ import com.example.data.local.entity.CategoryEntity
 import com.example.data.local.entity.CreditCardEntity
 import com.example.data.local.entity.LoanEntity
 import com.example.data.local.entity.RecurringPaymentEntity
+import com.example.data.local.entity.SalaryRecordEntity
 import com.example.data.local.entity.SavingsGoalEntity
 import com.example.data.local.entity.TransactionEntity
 import com.example.data.preferences.UserPreferences
@@ -22,7 +23,6 @@ import com.example.domain.engine.AnalyticsEngine
 import com.example.domain.engine.CashFlowForecastItem
 import com.example.domain.engine.CategoryBreakdownItem
 import com.example.domain.engine.FinancialHealthReport
-import com.example.domain.engine.HealthWeightConfig
 import com.example.domain.engine.LoanEmiCalculator
 import com.example.domain.engine.MonthlyCashFlowSummary
 import com.example.domain.engine.NetWorthPoint
@@ -49,7 +49,7 @@ data class InsightsUiState(
     val netWorthPaise: Long = 0L,
     val netWorthHistory: List<NetWorthPoint> = emptyList(),
     val forecast: List<CashFlowForecastItem> = emptyList(),
-    val healthWeights: HealthWeightConfig = HealthWeightConfig(),
+    val latestSalary: SalaryRecordEntity? = null,
     val healthReport: FinancialHealthReport = FinancialHealthReport(0, "Fair", emptyList()),
     val aiLoading: Boolean = false,
     val aiAnswer: String? = null,
@@ -64,7 +64,6 @@ class InsightsViewModel(
 ) : ViewModel() {
 
     private val selectedMonth = MutableStateFlow(DateUtils.currentMonthKey())
-    private val weightsFlow = MutableStateFlow(HealthWeightConfig())
     private val aiLoadingFlow = MutableStateFlow(false)
     private val aiResultFlow = MutableStateFlow<AiInsightResult?>(null)
 
@@ -78,7 +77,7 @@ class InsightsViewModel(
         repo.loans,
         repo.budgets,
         repo.recurringPayments,
-        weightsFlow,
+        repo.salaryRecords,
         aiLoadingFlow,
         aiResultFlow
     ) { values ->
@@ -98,7 +97,8 @@ class InsightsViewModel(
         val budgets = values[7] as List<BudgetEntity>
         @Suppress("UNCHECKED_CAST")
         val recurring = values[8] as List<RecurringPaymentEntity>
-        val weights = values[9] as HealthWeightConfig
+        @Suppress("UNCHECKED_CAST")
+        val salaryRecords = values[9] as List<SalaryRecordEntity>
         val aiLoading = values[10] as Boolean
         val aiRes = values[11] as AiInsightResult?
 
@@ -108,6 +108,7 @@ class InsightsViewModel(
         val totalAssets = acctSummaries.sumOf { it.balancePaise }
         val cardDebt = cards.sumOf { AccountingEngine.computeCreditCardSummary(it, txs).currentOutstandingPaise }
         val loanDebt = loans.sumOf { LoanEmiCalculator.effectiveOutstandingPaise(it) }
+        val latestSalary = salaryRecords.filter { !it.isDeleted }.maxByOrNull { it.effectiveDateMillis }
 
         InsightsUiState(
             selectedMonthKey = monthKey,
@@ -122,9 +123,18 @@ class InsightsViewModel(
             totalLoanDebtPaise = loanDebt,
             netWorthPaise = totalAssets - cardDebt - loanDebt,
             netWorthHistory = AnalyticsEngine.netWorthHistory(monthKey, 6, accounts, cards, loans, txs),
-            forecast = AnalyticsEngine.cashFlowForecast(monthKey, 3, txs, loans, recurring),
-            healthWeights = weights,
-            healthReport = AnalyticsEngine.evaluateFinancialHealth(monthKey, accounts, txs, cards, loans, budgets, weights),
+            forecast = AnalyticsEngine.cashFlowForecast(monthKey, 3, txs, loans, recurring, salaryRecords),
+            latestSalary = latestSalary,
+            healthReport = AnalyticsEngine.evaluateFinancialHealth(
+                monthKey = monthKey,
+                accounts = accounts,
+                transactions = txs,
+                cards = cards,
+                loans = loans,
+                budgets = budgets,
+                salaryRecords = salaryRecords,
+                recurringPayments = recurring
+            ),
             aiLoading = aiLoading,
             aiAnswer = (aiRes as? AiInsightResult.Success)?.answer,
             aiDisclaimer = (aiRes as? AiInsightResult.Success)?.disclaimer,
@@ -148,10 +158,6 @@ class InsightsViewModel(
         }
     }
 
-    fun updateWeights(newConfig: HealthWeightConfig) {
-        weightsFlow.value = newConfig
-    }
-
     fun askAi(question: String) {
         viewModelScope.launch {
             aiLoadingFlow.value = true
@@ -168,7 +174,9 @@ class InsightsViewModel(
                 budgets = repo.budgets.first(),
                 cards = repo.creditCards.first(),
                 loans = repo.loans.first(),
-                goals = repo.savingsGoals.first()
+                goals = repo.savingsGoals.first(),
+                salaryRecords = repo.salaryRecords.first(),
+                recurringPayments = repo.recurringPayments.first()
             )
             aiResultFlow.value = result
             aiLoadingFlow.value = false

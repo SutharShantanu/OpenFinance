@@ -22,14 +22,27 @@ import com.example.data.local.entity.TransactionEntity
 import com.example.data.local.entity.TransactionSource
 import com.example.data.local.entity.TransactionStatus
 import com.example.data.local.entity.TransactionType
+import com.example.data.ai.ByokAiService
+import com.example.data.preferences.AccentPalette
 import com.example.data.preferences.UserPreferencesRepository
 import com.example.data.repository.DemoDataSeeder
 import com.example.data.repository.FinanceRepository
 import com.example.domain.engine.LoanEmiCalculator
+import com.example.ui.AppLockOverlay
 import com.example.ui.components.AmountText
 import com.example.ui.components.ConnectedGroupOption
 import com.example.ui.components.ExpressiveConnectedButtonGroup
 import com.example.ui.components.TransactionEditorSheet
+import com.example.ui.screens.activity.ActivityScreen
+import com.example.ui.screens.activity.ActivityViewModel
+import com.example.ui.screens.home.HomeScreen
+import com.example.ui.screens.home.HomeViewModel
+import com.example.ui.screens.insights.InsightsScreen
+import com.example.ui.screens.insights.InsightsViewModel
+import com.example.ui.screens.planning.PlanningScreen
+import com.example.ui.screens.planning.PlanningViewModel
+import com.example.ui.screens.settings.SettingsScreen
+import com.example.ui.screens.settings.SettingsViewModel
 import com.example.ui.theme.OpenFinanceTheme
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
@@ -128,9 +141,21 @@ class ExampleRobolectricTest {
             linkedAccountId = acct.id
         )
         repo.saveLoan(loan)
-        repo.markNextEmiPaid(loan)
+        val emiDebit = TransactionEntity(
+            id = "tx_emi",
+            amountPaise = loan.emiAmountPaise,
+            type = TransactionType.EXPENSE.name,
+            accountId = acct.id,
+            merchant = "SBI LOAN"
+        )
+        repo.saveTransaction(emiDebit)
+        val txCountBefore = db.dao().getTransactionsOnce().size
+        repo.markNextEmiPaid(loan, emiDebit)
         val updatedLoan = db.dao().observeLoans().first().first { it.id == "loan_1" }
         assertEquals(11, updatedLoan.paidInstallments)
+        // Linked, not invented: no new transaction, and the picked one is tagged.
+        assertEquals(txCountBefore, db.dao().getTransactionsOnce().size)
+        assertTrue(db.dao().getTransactionById("tx_emi")!!.notes.contains("Home Loan EMI #11"))
         assertTrue((updatedLoan.verifiedOutstandingPaise ?: Long.MAX_VALUE) < 800_000_00L)
 
         prefsRepo.setAutoPostHighConfidence(true)
@@ -176,6 +201,7 @@ class ExampleRobolectricTest {
             OpenFinanceTheme {
                 TransactionEditorSheet(
                     initialTransaction = null,
+                    initialType = TransactionType.INCOME,
                     accounts = listOf(acct),
                     creditCards = emptyList(),
                     categories = cats,
@@ -186,8 +212,119 @@ class ExampleRobolectricTest {
             }
         }
 
+        composeTestRule.onNodeWithText("Record Expense").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("tx_type_income").assertDoesNotExist()
+        composeTestRule.onNodeWithTag("tx_type_transfer").assertDoesNotExist()
         composeTestRule.onNodeWithTag("tx_save_button").performScrollTo().performClick()
         composeTestRule.onNodeWithTag("tx_error_text").performScrollTo().assertIsDisplayed()
         composeTestRule.onNodeWithText("Enter a valid positive amount in INR.").assertIsDisplayed()
+    }
+
+    @Test
+    fun `home screen renders demo data in amoled dark theme`(): Unit = runBlocking {
+        repo.ensureDefaultCategories()
+        repo.loadDemoData()
+        val homeVm = HomeViewModel(repo, prefsRepo)
+
+        composeTestRule.setContent {
+            OpenFinanceTheme(
+                darkTheme = true,
+                dynamicColor = false,
+                accentPalette = AccentPalette.EMERALD_TEAL,
+                amoledBlack = true
+            ) {
+                HomeScreen(
+                    viewModel = homeVm,
+                    onNavigateToActivity = {},
+                    onNavigateToInsights = {},
+                    onNavigateToPlanning = {},
+                    onNavigateToSettings = {}
+                )
+            }
+        }
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("home_screen").assertIsDisplayed()
+    }
+
+    @Test
+    fun `activity screen switches transactions review and categories tabs`(): Unit = runBlocking {
+        repo.ensureDefaultCategories()
+        repo.loadDemoData()
+        val activityVm = ActivityViewModel(repo, prefsRepo)
+
+        composeTestRule.setContent {
+            OpenFinanceTheme(darkTheme = false, dynamicColor = false) {
+                ActivityScreen(viewModel = activityVm)
+            }
+        }
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("activity_screen").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("activity_tab_review").performClick()
+        composeTestRule.onNodeWithTag("activity_tab_categories").performClick()
+    }
+
+    @Test
+    fun `insights and planning screens render and switch sections cleanly`(): Unit = runBlocking {
+        repo.ensureDefaultCategories()
+        repo.loadDemoData()
+        val planningVm = PlanningViewModel(repo, prefsRepo)
+
+        composeTestRule.setContent {
+            OpenFinanceTheme(darkTheme = true, dynamicColor = false, amoledBlack = false) {
+                PlanningScreen(viewModel = planningVm)
+            }
+        }
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("planning_screen").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Cards").performScrollTo().performClick()
+        composeTestRule.onNodeWithText("Loans").performScrollTo().performClick()
+        composeTestRule.onNodeWithText("Calendar").performScrollTo().performClick()
+    }
+
+    @Test
+    fun `insights screen renders all tabs`(): Unit = runBlocking {
+        repo.ensureDefaultCategories()
+        repo.loadDemoData()
+        val insightsVm = InsightsViewModel(repo, prefsRepo, ByokAiService())
+
+        composeTestRule.setContent {
+            OpenFinanceTheme(darkTheme = false, dynamicColor = false) {
+                InsightsScreen(viewModel = insightsVm, onOpenAiSettings = {})
+            }
+        }
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("insights_screen").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Categories").performClick()
+        composeTestRule.onNodeWithText("Net Worth").performClick()
+        composeTestRule.onNodeWithText("Health & AI").performClick()
+        composeTestRule.onNodeWithText("Tune Weights").assertDoesNotExist()
+    }
+
+    @Test
+    fun `settings screen opens appearance subpage with amoled switch`(): Unit = runBlocking {
+        repo.ensureDefaultCategories()
+        val settingsVm = SettingsViewModel(repo, prefsRepo)
+
+        composeTestRule.setContent {
+            OpenFinanceTheme(darkTheme = false, dynamicColor = false) {
+                SettingsScreen(viewModel = settingsVm)
+            }
+        }
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("settings_screen").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Appearance & Motion").performScrollTo().performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithText("AMOLED Pure Black").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
+    fun `app lock overlay renders vault badge and keypad`() {
+        composeTestRule.setContent {
+            OpenFinanceTheme(darkTheme = true, amoledBlack = true) {
+                AppLockOverlay(onVerifyPin = { _, cb -> cb(true) })
+            }
+        }
+        composeTestRule.onNodeWithTag("app_lock_pin_input").performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithTag("app_lock_unlock_button").performScrollTo().assertIsDisplayed()
     }
 }

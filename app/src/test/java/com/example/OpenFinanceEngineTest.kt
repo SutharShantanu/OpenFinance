@@ -7,6 +7,7 @@ import com.example.data.local.entity.BudgetEntity
 import com.example.data.local.entity.CreditCardEntity
 import com.example.data.local.entity.DetectionDirection
 import com.example.data.local.entity.LoanEntity
+import com.example.data.local.entity.SalaryRecordEntity
 import com.example.data.local.entity.TransactionEntity
 import com.example.data.local.entity.TransactionStatus
 import com.example.data.local.entity.TransactionType
@@ -15,7 +16,9 @@ import com.example.domain.engine.AccountingEngine
 import com.example.domain.engine.AnalyticsEngine
 import com.example.domain.engine.CsvStatementEngine
 import com.example.domain.engine.LoanEmiCalculator
+import com.example.domain.engine.SalaryCalculator
 import com.example.domain.engine.TransactionParserEngine
+import com.example.domain.engine.VariablePayFrequency
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
@@ -120,7 +123,7 @@ class OpenFinanceEngineTest {
     @Test
     fun `parser ignores OTPs and detects Indian UPI debits and duplicates`() {
         val cats = DemoDataSeeder.defaultCategories()
-        assertEquals(20, cats.size)
+        assertEquals(23, cats.size)
 
         val otp = TransactionParserEngine.parseText(
             "482910 is your OTP for INR 5,000 transaction. Do not share.",
@@ -152,6 +155,45 @@ class OpenFinanceEngineTest {
         )
         val dupId = TransactionParserEngine.findDuplicateTransactionId(upi, now, existing)
         assertEquals("existing_1", dupId)
+
+        val sbiCard = TransactionParserEngine.parseText(
+            "Rs.499.00 spent on SBI Credit Card ending XX54 at Zomato on 26-11-26.",
+            "SBI Card",
+            cats
+        )
+        assertNotNull(sbiCard)
+        assertEquals("XX54", sbiCard!!.accountHint)
+    }
+
+    @Test
+    fun `credit card unbilled excludes pre-statement transactions when lastStatementMillis is set`() {
+        val stmtTime = 1_795_000_000_000L
+        val card = CreditCardEntity(
+            id = "c_cycle",
+            bankName = "ICICI Bank",
+            nickname = "••9999",
+            lastFourDigits = "9999",
+            creditLimitPaise = 70_000_00L,
+            statementBalancePaise = 17_162_22L,
+            lastStatementMillis = stmtTime
+        )
+        val txs = listOf(
+            TransactionEntity(
+                amountPaise = 55_500_00L,
+                type = TransactionType.EXPENSE.name,
+                creditCardId = "c_cycle",
+                timestampMillis = stmtTime - 86_400_000L
+            ),
+            TransactionEntity(
+                amountPaise = 1_200_00L,
+                type = TransactionType.EXPENSE.name,
+                creditCardId = "c_cycle",
+                timestampMillis = stmtTime + 86_400_000L
+            )
+        )
+        val summary = AccountingEngine.computeCreditCardSummary(card, txs, stmtTime + 172_800_000L)
+        assertEquals(1_200_00L, summary.unbilledPaise)
+        assertEquals(18_362_22L, summary.currentOutstandingPaise)
     }
 
     @Test
@@ -167,5 +209,72 @@ class OpenFinanceEngineTest {
         assertEquals(DetectionDirection.CREDIT.name, detections[0].direction)
         assertEquals(1420_50L, detections[1].amountPaise)
         assertEquals(DetectionDirection.DEBIT.name, detections[1].direction)
+    }
+
+    @Test
+    fun `unclear debits and credits stay uncategorized instead of defaulting to food or salary`() {
+        val cats = DemoDataSeeder.defaultCategories()
+        val p2pDebit = TransactionParserEngine.parseText(
+            "INR 2,000.00 debited from A/c XX5678 to ASHA RAO via UPI.",
+            "SBI",
+            cats
+        )
+        assertNotNull(p2pDebit)
+        assertNull(p2pDebit!!.suggestedCategoryId)
+
+        val referralOrFriendCredit = TransactionParserEngine.parseText(
+            "INR 500.00 credited to A/c XX5678 from RAVI.",
+            "SBI",
+            cats
+        )
+        assertNotNull(referralOrFriendCredit)
+        assertNull(referralOrFriendCredit!!.suggestedCategoryId)
+    }
+
+    @Test
+    fun `ctc calculator and objective health score derive from salary pf expenses and debt`() {
+        val pfPaise = SalaryCalculator.parseSumExpressionRupeesToPaise("3600+2400")
+        assertEquals(6_000_00L, pfPaise)
+        val ctc = SalaryCalculator.calculateFromAnnualCtc(
+            annualCtcPaise = 702_000_00L,
+            fixedPercent = 90,
+            monthlyPfPaise = pfPaise!!,
+            variableFrequency = VariablePayFrequency.QUARTERLY
+        )
+        assertEquals(631_800_00L, ctc.annualFixedPaise)
+        assertEquals(70_200_00L, ctc.annualVariablePaise)
+        assertEquals(52_650_00L, ctc.monthlyFixedGrossPaise)
+        assertEquals(17_550_00L, ctc.periodicVariablePaise)
+        assertEquals(46_650_00L, ctc.estimatedMonthlyInHandPaise)
+
+        val now = System.currentTimeMillis()
+        val monthKey = DateUtils.currentMonthKey(now)
+        val salary = SalaryRecordEntity(
+            employerName = "Acme",
+            designation = "Engineer",
+            effectiveDateMillis = now,
+            monthlyGrossPaise = ctc.monthlyFixedGrossPaise,
+            fixedCompensationPaise = ctc.annualFixedPaise,
+            variableCompensationPaise = ctc.annualVariablePaise,
+            annualCtcPaise = ctc.annualCtcPaise,
+            actualInHandPaise = ctc.estimatedMonthlyInHandPaise,
+            deductionsPaise = 0L,
+            pfContributionPaise = ctc.monthlyPfPaise
+        )
+        val report = AnalyticsEngine.evaluateFinancialHealth(
+            monthKey = monthKey,
+            accounts = listOf(AccountEntity(id = "a1", name = "SBI", openingBalancePaise = 80_000_00L)),
+            transactions = listOf(
+                TransactionEntity(amountPaise = 18_000_00L, type = TransactionType.EXPENSE.name, accountId = "a1", categoryId = "cat_bills", timestampMillis = now)
+            ),
+            cards = listOf(CreditCardEntity(id = "c1", bankName = "HDFC", nickname = "2468", lastFourDigits = "2468", creditLimitPaise = 100_000_00L, statementBalancePaise = 15_000_00L)),
+            loans = listOf(LoanEntity(name = "Flexipay", lender = "SBI", originalPrincipalPaise = 35_000_00L, interestRateBps = 1400, emiAmountPaise = 4_263_80L, startDateMillis = now, tenureMonths = 9)),
+            budgets = emptyList(),
+            salaryRecords = listOf(salary)
+        )
+        assertTrue(report.hasSalaryRecord)
+        assertEquals(46_650_00L, report.monthlySalaryBaselinePaise)
+        assertEquals(100, report.metrics.sumOf { it.weightPercent })
+        assertTrue(report.overallScore in 1..100)
     }
 }
