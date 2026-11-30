@@ -696,6 +696,8 @@ class FinanceRepository(
             for (emi in insights.emis.filter { nowMillis - it.lastSeenMillis <= 75 * dayMs }) {
                 val title = "${emi.lender} EMI"
                 if (emi.principalPaise != null && emi.tenureMonths != null) {
+                    // Statement-mirrored card EMI ("ccemi-…") already covers this plan.
+                    if (existingLoans.any { it.id.startsWith("ccemi-") && kotlin.math.abs(it.originalPrincipalPaise - emi.principalPaise) <= 10_000 }) continue
                     val existing = existingLoans.firstOrNull { it.name == title && it.emiAmountPaise == emi.emiPaise }
                     val elapsed = monthsBetween(emi.startMillis, nowMillis).coerceIn(0, emi.tenureMonths)
                     val loan = (existing ?: LoanEntity(
@@ -853,6 +855,53 @@ class FinanceRepository(
     // ponytail: name match only; a real CRED cashback also lands here, but those are tiny.
     private val loanCreditRegex = Regex("""(?i)^cred\b|disburs|loan""")
     private val billPaymentRegex = Regex("""(?i)cred club|cred\b|bbps|bharat connect|billdesk|credit card|cc payment""")
+
+    /**
+     * Mirrors the EMI plans card statements list into loans (one per plan, id "ccemi-…"), so the
+     * card and the EMI section both show paid / pending instalments. A rename by the user is kept.
+     * Plans gone from a card's latest statement are marked fully paid. SMS-made duplicates of a
+     * statement plan (same amount) are removed.
+     */
+    suspend fun syncCardEmis(emis: List<com.example.domain.engine.CardEmi>): Int {
+        if (emis.isEmpty()) return 0
+        val cards = dao.getCreditCardsOnce().filter { !it.isDeleted }
+        val loans = dao.getLoansOnce().filter { !it.isDeleted }
+        val now = System.currentTimeMillis()
+        val updates = mutableListOf<LoanEntity>()
+        for (e in emis) {
+            // Some statements print only the last 2 digits.
+            val card = cards.firstOrNull { it.lastFourDigits.endsWith(e.last4) } ?: continue
+            val id = "ccemi-${e.key}"
+            val existing = loans.firstOrNull { it.id == id }
+            val (y, m) = e.plan.bookedMonthKey.split("-").map { it.toInt() }
+            val loan = LoanEntity(
+                id = id,
+                name = existing?.name ?: e.name,
+                lender = "${card.bankName} ••${card.lastFourDigits}",
+                loanType = LoanType.CREDIT_CARD_EMI.name,
+                originalPrincipalPaise = e.principalPaise,
+                verifiedOutstandingPaise = e.plan.outstandingPaise,
+                interestRateBps = impliedAnnualRateBps(e.principalPaise, e.plan.emiPaise, e.plan.tenure),
+                emiAmountPaise = e.plan.emiPaise,
+                startDateMillis = java.util.Calendar.getInstance().apply { clear(); set(y, m - 1, 1) }.timeInMillis,
+                tenureMonths = e.plan.tenure,
+                paidInstallments = e.plan.tenure - e.plan.pending,
+                paymentDayOfMonth = card.dueDayOfMonth,
+                createdAt = existing?.createdAt ?: now,
+                revision = (existing?.revision ?: 0) + 1
+            )
+            if (existing?.copy(updatedAt = loan.updatedAt, revision = loan.revision) != loan) updates += loan
+        }
+        val liveIds = emis.map { "ccemi-${it.key}" }.toSet()
+        val cardsWithStatements = emis.map { it.last4 }.toSet()
+        loans.filter { it.id.startsWith("ccemi-") && it.id !in liveIds && it.id.removePrefix("ccemi-").substringBefore('-') in cardsWithStatements && it.paidInstallments < it.tenureMonths }
+            .forEach { updates += it.copy(paidInstallments = it.tenureMonths, verifiedOutstandingPaise = 0, updatedAt = now, revision = it.revision + 1) }
+        val principals = emis.map { it.principalPaise }
+        loans.filter { !it.id.startsWith("ccemi-") && it.loanType == LoanType.CREDIT_CARD_EMI.name && principals.any { p -> kotlin.math.abs(p - it.originalPrincipalPaise) <= 10_000 } }
+            .forEach { updates += it.copy(isDeleted = true, updatedAt = now, revision = it.revision + 1) }
+        if (updates.isNotEmpty()) dao.upsertLoans(updates)
+        return updates.size
+    }
 
     private fun dayOfMonth(millis: Long): Int =
         java.util.Calendar.getInstance().apply { timeInMillis = millis }.get(java.util.Calendar.DAY_OF_MONTH)

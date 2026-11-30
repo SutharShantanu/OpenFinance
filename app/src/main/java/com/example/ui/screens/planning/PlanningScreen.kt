@@ -32,6 +32,8 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CreditCard
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Payments
 import androidx.compose.material.icons.filled.Savings
 import androidx.compose.material.icons.filled.Schedule
@@ -57,6 +59,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -96,6 +99,7 @@ import com.example.ui.components.ProvenanceBadge
 import com.example.ui.components.SectionHeader
 import com.example.ui.components.SlidingTabContent
 import com.example.ui.components.SplitButtonDropdownItem
+import com.example.ui.components.MoreActionsButton
 import com.example.ui.theme.ExpressiveHaptic
 import com.example.ui.theme.ExpressiveShapes
 import com.example.ui.theme.ExpressiveTextStyles
@@ -435,9 +439,7 @@ private fun BudgetsTab(
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
-                            IconButton(onClick = { onDeleteBudget(bp.budget) }, shapes = appIconButtonShapes()) {
-                                Icon(Icons.Filled.Delete, contentDescription = "Delete budget")
-                            }
+                            MoreActionsButton("More actions for ${bp.budget.name}", listOf("Delete budget" to { onDeleteBudget(bp.budget) }))
                         }
                         ExpressiveWavyProgressBar(progress = pct, activeColor = barColor)
                         Row(
@@ -497,7 +499,13 @@ private fun CardsTab(
                     cs.utilizationPercent >= 30 -> finColors.warning
                     else -> MaterialTheme.colorScheme.primary
                 }
+                var expanded by rememberSaveable(cs.card.id) { mutableStateOf(false) }
+                val cardEmis = state.loans.filter {
+                    it.loanType == com.example.data.local.entity.LoanType.CREDIT_CARD_EMI.name &&
+                        it.lender.endsWith("••${cs.card.lastFourDigits}") && it.paidInstallments < it.tenureMonths
+                }
                 Card(
+                    onClick = { expanded = !expanded },
                     shape = ExpressiveShapes.CardLarge,
                     colors = CardDefaults.cardColors(containerColor = container, contentColor = onContainer)
                 ) {
@@ -522,10 +530,18 @@ private fun CardsTab(
                                 Column {
                                     Text("${cs.card.bankName} ${cs.card.nickname}", style = MaterialTheme.typography.titleMediumEmphasized)
                                     Text("Card ••${cs.card.lastFourDigits} · Due in ${daysLeft.coerceAtLeast(0)}d", style = MaterialTheme.typography.labelSmall)
+                                    Text(
+                                        "Pay by ${DateUtils.formatDayMonth(cs.nextDueDateMillis)} · Bills on ${ordinal(cs.card.billingDayOfMonth)}",
+                                        style = MaterialTheme.typography.labelSmall
+                                    )
                                 }
                             }
-                            IconButton(onClick = { onDeleteCard(cs.card) }, shapes = appIconButtonShapes()) {
-                                Icon(Icons.Filled.Delete, contentDescription = "Remove card")
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(
+                                    if (expanded) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
+                                    contentDescription = if (expanded) "Hide details" else "Show details"
+                                )
+                                MoreActionsButton("More actions for card ${cs.card.lastFourDigits}", listOf("Remove card" to { onDeleteCard(cs.card) }))
                             }
                         }
 
@@ -554,6 +570,10 @@ private fun CardsTab(
                             CardStatPill("Unbilled", cs.unbilledPaise, state.prefs.hideBalances, Modifier.weight(1f))
                         }
 
+                        androidx.compose.animation.AnimatedVisibility(visible = expanded) {
+                            CardDetails(cs, cardEmis, state.prefs.hideBalances, onContainer)
+                        }
+
                         Button(
                             onClick = { onPayCard(cs) },
                             shapes = appButtonShapes(),
@@ -568,6 +588,60 @@ private fun CardsTab(
             }
         }
     }
+}
+
+/** Expanded part of a card: bill dates and amounts, then the EMIs billed on it. */
+@Composable
+private fun CardDetails(cs: CreditCardSummary, emis: List<LoanEntity>, masked: Boolean, onContainer: Color) {
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Text("THIS BILL", style = ExpressiveTextStyles.eyebrow, color = onContainer)
+        cs.card.lastStatementMillis?.let { DetailRow("Statement generated", DateUtils.formatShortDate(it)) }
+        DetailRow("Next statement", DateUtils.formatShortDate(DateUtils.nextOccurrenceForDayOfMonth(cs.card.billingDayOfMonth, System.currentTimeMillis())))
+        DetailRow("Pay by (last date)", DateUtils.formatShortDate(cs.nextDueDateMillis))
+        DetailRow("Total due", com.example.core.util.MoneyFormatter.formatPaise(cs.card.statementBalancePaise), masked)
+        DetailRow("Minimum due", com.example.core.util.MoneyFormatter.formatPaise(cs.card.minimumDuePaise), masked)
+
+        Text("EMIS ON THIS CARD", style = ExpressiveTextStyles.eyebrow, color = onContainer, modifier = Modifier.padding(top = 6.dp))
+        if (emis.isEmpty()) {
+            Text("No EMIs running on this card.", style = MaterialTheme.typography.bodySmall)
+        } else {
+            DetailRow("EMIs in each bill", com.example.core.util.MoneyFormatter.formatPaise(emis.sumOf { it.emiAmountPaise }), masked)
+            emis.forEach { loan ->
+                val left = loan.tenureMonths - loan.paidInstallments
+                Surface(shape = ExpressiveShapes.CardCompact, color = MaterialTheme.colorScheme.surface.copy(alpha = 0.58f)) {
+                    Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Row(horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
+                            Text(loan.name, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                            AmountText(paise = loan.emiAmountPaise, masked = masked, style = MaterialTheme.typography.titleSmall)
+                        }
+                        Text(
+                            "${loan.paidInstallments} of ${loan.tenureMonths} paid · $left left · " +
+                                (if (masked) "••••" else com.example.core.util.MoneyFormatter.formatPaise(LoanEmiCalculator.effectiveOutstandingPaise(loan))) + " to go",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        ExpressiveWavyProgressBar(progress = loan.paidInstallments / loan.tenureMonths.coerceAtLeast(1).toFloat())
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DetailRow(label: String, value: String, masked: Boolean = false) {
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+        Text(label, style = MaterialTheme.typography.bodyMedium)
+        Text(if (masked) "••••" else value, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+    }
+}
+
+private fun ordinal(day: Int): String = "$day" + when {
+    day in 11..13 -> "th"
+    day % 10 == 1 -> "st"
+    day % 10 == 2 -> "nd"
+    day % 10 == 3 -> "rd"
+    else -> "th"
 }
 
 @Composable
@@ -593,12 +667,14 @@ private fun LoansTab(
     onInspectLoan: (LoanEntity) -> Unit,
     onDeleteLoan: (LoanEntity) -> Unit
 ) {
+    // Card EMIs that the latest statement shows as finished drop off the list.
+    val loans = state.loans.filter { !(it.id.startsWith("ccemi-") && it.paidInstallments >= it.tenureMonths) }
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(bottom = 96.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        if (state.loans.isEmpty()) {
+        if (loans.isEmpty()) {
             item {
                 EmptyStateCard(
                     icon = Icons.Filled.AccountBalance,
@@ -609,7 +685,7 @@ private fun LoansTab(
                 )
             }
         } else {
-            itemsIndexed(state.loans, key = { _, l -> l.id }) { _, loan ->
+            itemsIndexed(loans, key = { _, l -> l.id }) { _, loan ->
                 val outstanding = LoanEmiCalculator.effectiveOutstandingPaise(loan)
                 val interestLeft = LoanEmiCalculator.totalInterestRemainingPaise(loan)
                 val ratio = (loan.paidInstallments.toFloat() / loan.tenureMonths.coerceAtLeast(1).toFloat()).coerceIn(0f, 1f)
@@ -649,7 +725,7 @@ private fun LoansTab(
                                         overflow = TextOverflow.Ellipsis
                                     )
                                     Text(
-                                        text = "${loan.lender} · ${loan.paidInstallments}/${loan.tenureMonths} EMIs",
+                                        text = "${loan.lender} · ${loan.paidInstallments} of ${loan.tenureMonths} paid · ${loan.tenureMonths - loan.paidInstallments} left",
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         maxLines = 1,
@@ -659,9 +735,7 @@ private fun LoansTab(
                             }
                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                                 ProvenanceBadge(provenance)
-                                IconButton(onClick = { onDeleteLoan(loan) }, shapes = appIconButtonShapes()) {
-                                    Icon(Icons.Filled.Delete, contentDescription = "Remove loan")
-                                }
+                                MoreActionsButton("More actions for ${loan.name}", listOf("Remove loan" to { onDeleteLoan(loan) }))
                             }
                         }
 
@@ -674,7 +748,11 @@ private fun LoansTab(
                             CardStatPill("Interest Left", interestLeft, state.prefs.hideBalances, Modifier.weight(1f))
                         }
 
-                        ExpressiveSplitButton(
+                        if (loan.id.startsWith("ccemi-")) Text(
+                            "Billed on the ${loan.lender} statement; updates from each new statement.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        ) else ExpressiveSplitButton(
                             primaryLabel = "Mark EMI Paid",
                             primaryIcon = Icons.Filled.Check,
                             onPrimaryClick = { onPayEmi(loan) },
@@ -763,9 +841,7 @@ private fun GoalsTab(
                             }
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 if (goal.isCompleted) ProvenanceBadge("Completed")
-                                IconButton(onClick = { onDeleteGoal(goal) }, shapes = appIconButtonShapes()) {
-                                    Icon(Icons.Filled.Delete, contentDescription = "Delete goal")
-                                }
+                                MoreActionsButton("More actions for ${goal.name}", listOf("Delete goal" to { onDeleteGoal(goal) }))
                             }
                         }
                         ExpressiveWavyProgressBar(

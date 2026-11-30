@@ -39,6 +39,7 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material3.Badge
@@ -1260,5 +1261,21 @@ fun ExpandableSection(
         exit = shrinkVertically(MaterialTheme.motionScheme.fastSpatialSpec()) + fadeOut(MaterialTheme.motionScheme.fastEffectsSpec())
     ) {
         content()
+    }
+}
+
+/** Overflow (⋮) button whose menu lists a row's secondary actions (delete, archive, …). */
+@Composable
+fun MoreActionsButton(contentDescription: String, actions: List<Pair<String, () -> Unit>>) {
+    var open by remember { mutableStateOf(false) }
+    Box {
+        IconButton(onClick = { open = true }, shapes = com.example.ui.theme.appIconButtonShapes()) {
+            Icon(androidx.compose.material.icons.Icons.Filled.MoreVert, contentDescription = contentDescription)
+        }
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            actions.forEach { (label, action) ->
+                androidx.compose.material3.DropdownMenuItem(text = { Text(label) }, onClick = { open = false; action() })
+            }
+        }
     }
 }

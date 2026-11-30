@@ -134,6 +134,7 @@ import com.example.domain.engine.SmsInsightEngine
 import com.example.domain.engine.StatementTextParser
 import com.example.platform.email.GmailStatements
 import com.example.ui.components.AmountText
+import com.example.ui.components.MoreActionsButton
 import com.example.ui.components.ConfirmDestructiveDialog
 import com.example.ui.components.ExpressiveLoadingIndicator
 import com.example.ui.components.ConnectedChoiceGroup
@@ -929,6 +930,14 @@ private fun SettingsDetailPane(
 ) {
     val p = state.prefs
     val context = LocalContext.current
+    var pendingBalanceSms by remember { mutableStateOf<Pair<String, String>?>(null) }
+    val sendSmsPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        val sms = pendingBalanceSms
+        pendingBalanceSms = null
+        if (sms != null) viewModel.showStatusMessage(
+            if (granted) sendBalanceSms(context, sms) else "SMS permission is needed to ask the bank for your balance."
+        )
+    }
     val isDark = when (p.themeMode) {
         ThemeMode.LIGHT -> false
         ThemeMode.DARK -> true
@@ -1065,13 +1074,23 @@ private fun SettingsDetailPane(
                                                         style = MaterialTheme.typography.titleSmallEmphasized
                                                     )
                                                     IconButton(onClick = {
-                                                        val number = balanceEnquiryNumber(summary.account.institution.ifBlank { summary.account.name })
-                                                        if (number != null) {
-                                                            context.startActivity(Intent(Intent.ACTION_DIAL, android.net.Uri.parse("tel:$number")))
-                                                            viewModel.showStatusMessage("Give the missed call; the bank's balance SMS updates this account automatically.")
-                                                        } else viewModel.syncFromSms()
+                                                        val bank = summary.account.institution.ifBlank { summary.account.name }
+                                                        val sms = balanceSms(bank)
+                                                        val number = balanceEnquiryNumber(bank)
+                                                        when {
+                                                            sms != null && androidx.core.content.ContextCompat.checkSelfPermission(context, android.Manifest.permission.SEND_SMS) ==
+                                                                android.content.pm.PackageManager.PERMISSION_GRANTED -> {
+                                                                viewModel.showStatusMessage(sendBalanceSms(context, sms))
+                                                            }
+                                                            sms != null -> { pendingBalanceSms = sms; sendSmsPermission.launch(android.Manifest.permission.SEND_SMS) }
+                                                            number != null -> {
+                                                                context.startActivity(Intent(Intent.ACTION_DIAL, android.net.Uri.parse("tel:$number")))
+                                                                viewModel.showStatusMessage("Give the missed call; the bank's balance SMS updates this account automatically.")
+                                                            }
+                                                            else -> viewModel.syncFromSms()
+                                                        }
                                                     }, shapes = appIconButtonShapes()) {
-                                                        Icon(Icons.Filled.Sync, contentDescription = "Refresh balance for ${summary.account.name}")
+                                                        Icon(Icons.Filled.Sync, contentDescription = "Check balance for ${summary.account.name}")
                                                     }
                                                     MoreActionsButton(
                                                         "More actions for ${summary.account.name}",
@@ -1748,22 +1767,6 @@ private fun ParserTestBenchDialog(
     )
 }
 
-/** Overflow (⋮) button whose menu lists secondary row actions. */
-@Composable
-private fun MoreActionsButton(contentDescription: String, actions: List<Pair<String, () -> Unit>>) {
-    var open by remember { mutableStateOf(false) }
-    Box {
-        IconButton(onClick = { open = true }, shapes = appIconButtonShapes()) {
-            Icon(Icons.Filled.MoreVert, contentDescription = contentDescription)
-        }
-        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-            actions.forEach { (label, action) ->
-                DropdownMenuItem(text = { Text(label) }, onClick = { open = false; action() })
-            }
-        }
-    }
-}
-
 /**
  * Opens an installed UPI app (chooser when several). The balance check itself, and the UPI PIN,
  * happen in that app: NPCI only lets registered UPI apps run a balance enquiry.
@@ -1780,6 +1783,29 @@ private fun openUpiApp(context: android.content.Context): Boolean {
     )
     return true
 }
+
+/**
+ * Balance-enquiry SMS (number to text): sent from the bank-registered SIM, the bank replies with
+ * the balance, and that reply updates the account like any bank SMS.
+ * ponytail: SBI, ICICI (primary account), HDFC only; other banks fall back to the missed call.
+ */
+private fun balanceSms(bank: String): Pair<String, String>? {
+    val b = bank.lowercase()
+    return when {
+        "state bank" in b || b.startsWith("sbi") -> "09223766666" to "BAL"
+        "icici" in b -> "9215676766" to "IBAL"
+        "hdfc" in b -> "7308080808" to "Balance"
+        else -> null
+    }
+}
+
+/** Sends the balance-enquiry SMS. Returns a status line for the user. */
+private fun sendBalanceSms(context: android.content.Context, sms: Pair<String, String>): String = runCatching {
+    val manager = if (android.os.Build.VERSION.SDK_INT >= 31) context.getSystemService(android.telephony.SmsManager::class.java)
+    else @Suppress("DEPRECATION") android.telephony.SmsManager.getDefault()
+    manager.sendTextMessage(sms.first, null, sms.second, null, null)
+    "Balance request sent. The bank's reply SMS updates this account in a minute or so."
+}.getOrElse { "Couldn't send the balance SMS: ${it.message ?: "SMS failed"}" }
 
 /**
  * Bank balance-enquiry missed-call numbers: the bank replies with a balance SMS, which the app reads.

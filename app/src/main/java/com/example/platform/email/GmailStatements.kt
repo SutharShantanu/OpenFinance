@@ -1,7 +1,6 @@
 package com.example.platform.email
 
 import android.content.Context
-import android.content.pm.ApplicationInfo
 import android.util.Base64
 import android.util.Log
 import com.example.domain.engine.SmsMessage
@@ -41,7 +40,8 @@ data class StatementFetchResult(
 object GmailStatements {
     private const val TAG = "OpenFinance"
     private const val API = "https://gmail.googleapis.com/gmail/v1/users/me"
-    private const val CACHE = "email_statements_v4.json" // bump when the parser changes so PDFs are re-read
+    private const val CACHE = "email_statements_v5.json" // bump when the parser changes so PDFs are re-read
+    private const val EMI_CACHE = "card_emis_v1.json" // statement id -> EMI plans, written with CACHE
 
     // ponytail: subject keyword + PDF filter; widen if a bank's subject lacks "statement".
     private const val QUERY = "(subject:statement OR subject:e-statement OR subject:estatement OR subject:smartstatement) filename:pdf newer_than:100d"
@@ -70,6 +70,7 @@ object GmailStatements {
             }
         }
         File(context.filesDir, CACHE).delete()
+        File(context.filesDir, EMI_CACHE).delete()
         File(context.filesDir, "debug_statements").deleteRecursively()
     }
 
@@ -80,6 +81,10 @@ object GmailStatements {
 
     /** Cached statements as messages; merged into every SMS sync. */
     fun cachedMessages(context: Context): List<SmsMessage> = loadCache(context).values.toList()
+
+    /** EMI plans still running on each card, from the cached statements. */
+    fun cardEmis(context: Context): List<com.example.domain.engine.CardEmi> =
+        com.example.domain.engine.CardEmiParser.active(loadEmis(context).values.toList())
 
     /** Blocking network + PDF work; call from Dispatchers.IO. */
     fun fetch(
@@ -93,8 +98,10 @@ object GmailStatements {
     ): StatementFetchResult {
         PDFBoxResourceLoader.init(context.applicationContext)
         val cache = loadCache(context).toMutableMap()
+        val emis = loadEmis(context).toMutableMap()
         val candidates = StatementTextParser.passwordCandidates(name, dob, cardLast4s)
-        val debug = (context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0
+        // Older debug builds kept unlocked statement text on disk; it holds personal data, so drop it.
+        File(context.filesDir, "debug_statements").deleteRecursively()
         var found = 0
         var parsed = 0
         var locked = 0
@@ -131,8 +138,11 @@ object GmailStatements {
                 val bytes = Base64.decode(data, Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING)
                 val text = unlock(bytes, tries)
                 if (text == null) { outcome = "locked"; continue }
-                if (debug) File(context.filesDir, "debug_statements").apply { mkdirs() }
-                    .resolve("$id-${filename.filter { it.isLetterOrDigit() || it == '.' }}.txt").writeText(text)
+                StatementTextParser.parse(text)?.let { st ->
+                    emis[id] = com.example.domain.engine.StatementEmis(
+                        st.last4, received, com.example.domain.engine.CardEmiParser.parse(text), com.example.domain.engine.CardEmiParser.purchases(text)
+                    )
+                }
                 val sms = StatementTextParser.parse(text)?.let { StatementTextParser.toSms(it, from, received) }
                     ?: StatementTextParser.parseAccount(text)?.let { StatementTextParser.toSms(it, from) }
                 if (sms == null) { outcome = "unreadable"; continue }
@@ -148,6 +158,7 @@ object GmailStatements {
             Log.i(TAG, "Statement $id from ${from.substringAfter('@').substringBefore('>')}: $outcome")
         }
         saveCache(context, cache)
+        saveEmis(context, emis.filterKeys { it in cache })
         return StatementFetchResult(found, parsed, locked, unreadable, lockedBanks, seenBanks)
     }
 
@@ -205,6 +216,44 @@ object GmailStatements {
                 o.getString("id") to SmsMessage(o.getString("a"), o.getString("b"), o.getLong("d"))
             }
         }.getOrDefault(emptyMap())
+    }
+
+    private fun loadEmis(context: Context): Map<String, com.example.domain.engine.StatementEmis> = runCatching {
+        val o = JSONObject(File(context.filesDir, EMI_CACHE).readText())
+        o.keys().asSequence().associateWith { id ->
+            val e = o.getJSONObject(id)
+            val plans = e.getJSONArray("plans").let { a ->
+                (0 until a.length()).map { i ->
+                    a.getJSONObject(i).let { p ->
+                        com.example.domain.engine.CardEmiPlan(
+                            p.getString("product"), p.getInt("tenure"), p.getString("booked"), p.getInt("pending"),
+                            p.getLong("emi"), p.getLong("outstanding"), p.optLong("principal", -1).takeIf { it >= 0 }
+                        )
+                    }
+                }
+            }
+            val buys = e.getJSONArray("purchases").let { a ->
+                (0 until a.length()).map { i -> a.getJSONObject(i).let { com.example.domain.engine.EmiPurchase(it.getString("name"), it.getLong("amount")) } }
+            }
+            com.example.domain.engine.StatementEmis(e.getString("last4"), e.getLong("millis"), plans, buys)
+        }
+    }.getOrDefault(emptyMap())
+
+    private fun saveEmis(context: Context, emis: Map<String, com.example.domain.engine.StatementEmis>) {
+        val o = JSONObject()
+        emis.forEach { (id, e) ->
+            o.put(id, JSONObject()
+                .put("last4", e.last4).put("millis", e.millis)
+                .put("plans", JSONArray().apply {
+                    e.plans.forEach { p ->
+                        put(JSONObject().put("product", p.product).put("tenure", p.tenure).put("booked", p.bookedMonthKey)
+                            .put("pending", p.pending).put("emi", p.emiPaise).put("outstanding", p.outstandingPaise)
+                            .apply { p.principalPaise?.let { put("principal", it) } })
+                    }
+                })
+                .put("purchases", JSONArray().apply { e.purchases.forEach { put(JSONObject().put("name", it.name).put("amount", it.amountPaise)) } }))
+        }
+        File(context.filesDir, EMI_CACHE).writeText(o.toString())
     }
 
     private fun saveCache(context: Context, cache: Map<String, SmsMessage>) {

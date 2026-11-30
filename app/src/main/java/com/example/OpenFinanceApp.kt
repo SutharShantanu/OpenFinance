@@ -54,6 +54,8 @@ class AppContainer(context: Context) {
                 val result = financeRepository.syncFromSms(
                     SmsInbox.readBankMessages(appContext) + GmailStatements.cachedMessages(appContext)
                 )
+                runCatching { financeRepository.syncCardEmis(GmailStatements.cardEmis(appContext)) }
+                    .onFailure { android.util.Log.w("OpenFinance", "Card EMI sync failed", it) }
                 _smsSyncStatus.value = SmsSyncStatus(lastResult = result, lastSyncMillis = System.currentTimeMillis())
                 result
             } catch (e: Exception) {
