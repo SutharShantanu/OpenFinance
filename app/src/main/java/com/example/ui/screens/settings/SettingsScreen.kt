@@ -763,7 +763,7 @@ private fun SettingsOverviewPane(
 
     Column(modifier = modifier) {
         TopAppBar(
-            title = { Text("Settings", style = MaterialTheme.typography.titleLarge) },
+            title = { Text("Settings", style = MaterialTheme.typography.headlineLarge) },
             colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background)
         )
 

@@ -548,15 +548,15 @@ fun CreateLoanSheet(
                 modifier = Modifier.weight(1f),
                 singleLine = true
             )
-            OutlinedTextField(
-                value = dueDayText,
-                onValueChange = { if (it.length <= 2) dueDayText = it.filter(Char::isDigit); errorMsg = null },
-                label = { Text("EMI Day (1-28)") },
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                modifier = Modifier.weight(1f),
-                singleLine = true
-            )
         }
+        // Day of the month the EMI is debited: a dial, since it's a value you turn to rather than type.
+        com.example.ui.components.RotaryDial(
+            value = dueDayText.toIntOrNull()?.coerceIn(1, 28) ?: 5,
+            onValueChange = { dueDayText = it.toString(); errorMsg = null },
+            range = 1..28,
+            label = "EMI day of the month",
+            format = { d -> d.toString() + when { d in 11..13 -> "th"; d % 10 == 1 -> "st"; d % 10 == 2 -> "nd"; d % 10 == 3 -> "rd"; else -> "th" } }
+        )
         OutlinedTextField(
             value = verifiedText,
             onValueChange = { verifiedText = it; errorMsg = null },

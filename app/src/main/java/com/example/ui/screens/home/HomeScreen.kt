@@ -271,25 +271,26 @@ fun HomeScreen(
                             horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
                             StatTile(
-                                label = "Income",
+                                label = "income",
                                 paise = state.monthlyCashFlow.incomePaise,
                                 accentColor = finColors.income,
                                 masked = state.prefs.hideBalances,
                                 modifier = Modifier.weight(1f)
                             )
                             StatTile(
-                                label = "Spent",
+                                label = "spent",
                                 paise = state.monthlyCashFlow.expensePaise,
                                 accentColor = finColors.expense,
                                 masked = state.prefs.hideBalances,
                                 modifier = Modifier.weight(1f)
                             )
                             StatTile(
-                                label = "Net",
+                                label = "net",
                                 paise = state.monthlyCashFlow.savingsPaise,
                                 accentColor = if (state.monthlyCashFlow.savingsPaise >= 0L) finColors.income else finColors.expense,
                                 masked = state.prefs.hideBalances,
                                 showPlus = true,
+                                strong = true,
                                 modifier = Modifier.weight(1f)
                             )
                         }
@@ -854,12 +855,14 @@ private fun StatTile(
     accentColor: Color,
     masked: Boolean,
     showPlus: Boolean = false,
+    /** At most one tile in a row gets the strong tone: the stat the screen celebrates. */
+    strong: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     Surface(
         modifier = modifier,
         shape = ExpressiveShapes.CardMedium,
-        color = MaterialTheme.colorScheme.surfaceContainerLow
+        color = if (strong) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerLow
     ) {
         Column(
             modifier = Modifier.padding(horizontal = 12.dp, vertical = 12.dp),

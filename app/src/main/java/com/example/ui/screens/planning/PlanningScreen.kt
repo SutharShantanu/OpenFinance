@@ -103,6 +103,9 @@ import com.example.ui.components.SectionHeader
 import com.example.ui.components.SlidingTabContent
 import com.example.ui.components.SplitButtonDropdownItem
 import com.example.ui.components.MoreActionsButton
+import com.example.ui.components.SummaryList
+import com.example.ui.components.SummaryRow
+import com.example.ui.components.SummaryTone
 import com.example.ui.components.BadgeTone
 import com.example.ui.components.DayBadge
 import com.example.ui.components.dueLabel
@@ -167,7 +170,7 @@ fun PlanningScreen(viewModel: PlanningViewModel) {
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {
             TopAppBar(
-                title = { Text("Planning", style = MaterialTheme.typography.titleLarge) },
+                title = { Text("Planning", style = MaterialTheme.typography.headlineLarge) },
                 colors = TopAppBarDefaults.topAppBarColors(
                     containerColor = MaterialTheme.colorScheme.background,
                     scrolledContainerColor = MaterialTheme.colorScheme.surfaceContainer
@@ -622,7 +625,8 @@ private fun CardsTab(
 
                         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             Text("CURRENT OUTSTANDING", style = ExpressiveTextStyles.eyebrow, color = onContainer)
-                            AmountText(
+                            // Digit roll: only the digits that change move when the balance updates.
+                            com.example.ui.components.OdometerAmountText(
                                 paise = cs.currentOutstandingPaise,
                                 masked = state.prefs.hideBalances,
                                 color = onContainer,
@@ -701,21 +705,26 @@ private fun CardDetails(cs: CreditCardSummary, emis: List<LoanEntity>, masked: B
         Text("THIS BILL", style = ExpressiveTextStyles.eyebrow, color = onContainer)
         val nextBill = DateUtils.nextOccurrenceForDayOfMonth(cs.card.billingDayOfMonth, System.currentTimeMillis())
         val dueIn = DateUtils.daysUntil(cs.nextDueDateMillis)
-        cs.card.lastStatementMillis?.let { DetailRow("Statement generated", DateUtils.formatShortDate(it)) }
-        DetailRow("Pay by (last date)", DateUtils.formatShortDate(cs.nextDueDateMillis)) {
-            if (cs.currentOutstandingPaise <= 0L) DayBadge("Paid", BadgeTone.Done) else DayBadge(dueLabel(dueIn), dueTone(dueIn))
+        fun m(p: Long) = if (masked) "••••" else com.example.core.util.MoneyFormatter.formatPaise(p)
+        SummaryList(containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.6f)) {
+            cs.card.lastStatementMillis?.let { SummaryRow("Statement generated", DateUtils.formatShortDate(it)) }
+            SummaryRow("Pay by (last date)", DateUtils.formatShortDate(cs.nextDueDateMillis)) {
+                if (cs.currentOutstandingPaise <= 0L) DayBadge("Paid", BadgeTone.Done) else DayBadge(dueLabel(dueIn), dueTone(dueIn))
+            }
+            SummaryRow("Next statement", DateUtils.formatShortDate(nextBill)) {
+                DayBadge("in ${days(DateUtils.daysUntil(nextBill).coerceAtLeast(0))}", BadgeTone.Neutral)
+            }
+            SummaryRow("Minimum due", m(cs.card.minimumDuePaise))
+            SummaryRow("Total due", m(cs.card.statementBalancePaise), total = true)
         }
-        DetailRow("Next statement", DateUtils.formatShortDate(nextBill)) {
-            DayBadge("in ${days(DateUtils.daysUntil(nextBill).coerceAtLeast(0))}", BadgeTone.Neutral)
-        }
-        DetailRow("Total due", com.example.core.util.MoneyFormatter.formatPaise(cs.card.statementBalancePaise), masked)
-        DetailRow("Minimum due", com.example.core.util.MoneyFormatter.formatPaise(cs.card.minimumDuePaise), masked)
 
         Text("EMIS ON THIS CARD", style = ExpressiveTextStyles.eyebrow, color = onContainer, modifier = Modifier.padding(top = 6.dp))
         if (emis.isEmpty()) {
             Text("No EMIs running on this card.", style = MaterialTheme.typography.bodySmall)
         } else {
-            DetailRow("EMIs in each bill", com.example.core.util.MoneyFormatter.formatPaise(emis.sumOf { it.emiAmountPaise }), masked)
+            SummaryList(containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.6f)) {
+                SummaryRow("EMIs in each bill", if (masked) "••••" else com.example.core.util.MoneyFormatter.formatPaise(emis.sumOf { it.emiAmountPaise }), total = false)
+            }
             emis.forEach { loan ->
                 val left = loan.tenureMonths - loan.paidInstallments
                 Surface(shape = ExpressiveShapes.CardCompact, color = MaterialTheme.colorScheme.surface.copy(alpha = 0.58f)) {
@@ -751,37 +760,31 @@ private fun LoanDetails(
     val left = (loan.tenureMonths - loan.paidInstallments).coerceAtLeast(0)
     val cardEmi = loan.id.startsWith("ccemi-")
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        fun m(p: Long) = if (masked) "••••" else money(p)
         Text("SCHEDULE", style = ExpressiveTextStyles.eyebrow)
-        DetailRow("Started", DateUtils.formatShortDate(loan.startDateMillis))
-        DetailRow("Ends", DateUtils.formatShortDate(DateUtils.addMonths(loan.startDateMillis, loan.tenureMonths - 1)))
-        if (left > 0) DetailRow(if (cardEmi) "Next EMI (in card bill)" else "Next EMI", DateUtils.formatShortDate(nextEmi)) {
-            DayBadge(dueLabel(nextIn), dueTone(nextIn))
+        SummaryList {
+            SummaryRow("Started", DateUtils.formatShortDate(loan.startDateMillis))
+            SummaryRow("Ends", DateUtils.formatShortDate(DateUtils.addMonths(loan.startDateMillis, loan.tenureMonths - 1)))
+            if (left > 0) SummaryRow(if (cardEmi) "Next EMI (in card bill)" else "Next EMI", DateUtils.formatShortDate(nextEmi)) {
+                DayBadge(dueLabel(nextIn), dueTone(nextIn))
+            }
+            SummaryRow("Instalments", "${loan.paidInstallments} paid · $left left", total = true)
         }
-        DetailRow("Instalments", "${loan.paidInstallments} paid · $left left of ${loan.tenureMonths}")
 
         Text("AMOUNTS", style = ExpressiveTextStyles.eyebrow, modifier = Modifier.padding(top = 6.dp))
-        DetailRow("Borrowed", money(loan.originalPrincipalPaise), masked)
-        DetailRow("Monthly EMI", money(loan.emiAmountPaise), masked)
-        DetailRow("Paid so far", money(loan.emiAmountPaise * loan.paidInstallments), masked)
-        DetailRow("Still to pay (EMIs)", money(loan.emiAmountPaise * left), masked)
-        DetailRow("Principal outstanding", money(outstanding), masked) {
-            DayBadge(if (provenance.startsWith("Verified")) "From statement" else "Estimated", if (provenance.startsWith("Verified")) BadgeTone.Done else BadgeTone.Neutral)
+        SummaryList(footnote = if (loan.interestRateBps > 0) "Interest rate ≈ %.2f%% p.a.".format(loan.interestRateBps / 100.0) else null) {
+            SummaryRow("Borrowed", m(loan.originalPrincipalPaise))
+            SummaryRow("Monthly EMI", m(loan.emiAmountPaise))
+            SummaryRow("Paid so far", m(loan.emiAmountPaise * loan.paidInstallments), tone = SummaryTone.Positive)
+            SummaryRow("Principal outstanding", m(outstanding)) {
+                DayBadge(if (provenance.startsWith("Verified")) "From statement" else "Estimated", if (provenance.startsWith("Verified")) BadgeTone.Done else BadgeTone.Neutral)
+            }
+            SummaryRow("Interest left", m(interestLeft))
+            SummaryRow("Still to pay (EMIs)", m(loan.emiAmountPaise * left), total = true)
         }
-        DetailRow("Interest left", money(interestLeft), masked)
-        if (loan.interestRateBps > 0) DetailRow("Interest rate", "%.2f%% p.a.".format(loan.interestRateBps / 100.0))
     }
 }
 
-@Composable
-private fun DetailRow(label: String, value: String, masked: Boolean = false, badge: (@Composable () -> Unit)? = null) {
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-        Text(label, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            badge?.invoke()
-            Text(if (masked) "••••" else value, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, fontFamily = com.example.ui.theme.MoneyFontFamily)
-        }
-    }
-}
 
 
 @Composable

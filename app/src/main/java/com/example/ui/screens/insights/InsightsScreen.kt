@@ -163,7 +163,7 @@ fun InsightsScreen(
         snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
             TopAppBar(
-                title = { Text("Insights", style = MaterialTheme.typography.titleLarge) },
+                title = { Text("Insights", style = MaterialTheme.typography.headlineLarge) },
                 actions = {
                     HeaderButtonGroup(
                         actions = listOf(
@@ -282,6 +282,24 @@ private fun OverviewTab(
                             summaries = state.monthlyTrend,
                             masked = state.prefs.hideBalances
                         )
+                        // Month-over-month change, as value pills (spending going up is bad news).
+                        val prevFlow = state.monthlyTrend.getOrNull(state.monthlyTrend.size - 2)
+                        if (currentFlow != null && prevFlow != null && !state.prefs.hideBalances) {
+                            fun pct(now: Long, before: Long) = if (before == 0L) null else ((now - before) * 100 / before).toInt()
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.padding(top = 12.dp)
+                            ) {
+                                Text("vs last month", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                pct(currentFlow.expensePaise, prevFlow.expensePaise)?.let { d ->
+                                    com.example.ui.components.ValuePill("spent ${kotlin.math.abs(d)}%", up = d >= 0, good = d < 0)
+                                }
+                                pct(currentFlow.incomePaise, prevFlow.incomePaise)?.let { d ->
+                                    com.example.ui.components.ValuePill("income ${kotlin.math.abs(d)}%", up = d >= 0, good = d >= 0)
+                                }
+                            }
+                        }
                     }
                 }
             }
