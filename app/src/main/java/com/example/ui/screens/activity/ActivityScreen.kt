@@ -222,12 +222,6 @@ fun ActivityScreen(viewModel: ActivityViewModel) {
                             HeaderButtonGroup(
                                 actions = listOf(
                                     MenuAction(
-                                        icon = Icons.Filled.Sms,
-                                        label = "Paste Bank SMS",
-                                        testTag = "paste_sms_button",
-                                        onClick = { showPasteSmsDialog = true }
-                                    ),
-                                    MenuAction(
                                         icon = Icons.Filled.DateRange,
                                         label = "Date Range",
                                         onClick = { showDatePicker = true }
