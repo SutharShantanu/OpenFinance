@@ -167,8 +167,6 @@ fun InsightsScreen(
                 actions = {
                     HeaderButtonGroup(
                         actions = listOf(
-                            MenuAction(Icons.Filled.TableView, "Export CSV", onClick = ::exportCsv),
-                            MenuAction(Icons.Filled.Download, "Export JSON", onClick = ::exportJson),
                             MenuAction(Icons.Filled.Settings, "AI Settings", onClick = onOpenAiSettings)
                         )
                     )

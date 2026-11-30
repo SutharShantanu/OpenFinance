@@ -933,6 +933,9 @@ private fun SettingsDetailPane(
 ) {
     val p = state.prefs
     val context = LocalContext.current
+    // Salary & PF header buttons ask the section below to act (its sheets and Drive sign-in live there).
+    var addSalaryRequest by remember { mutableStateOf(0) }
+    var slipSyncRequest by remember { mutableStateOf(0) }
     var pendingBalanceSms by remember { mutableStateOf<Pair<String, String>?>(null) }
     val sendSmsPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         val sms = pendingBalanceSms
@@ -967,6 +970,30 @@ private fun SettingsDetailPane(
                             icon = Icons.Filled.Sync,
                             label = if (p.gmailConnected) "Sync all (SMS + statements)" else "Sync all from SMS",
                             onClick = { if (p.gmailConnected) viewModel.syncEmailStatements() else viewModel.syncFromSms() }
+                        )
+                    ),
+                    modifier = Modifier.padding(end = 8.dp)
+                )
+                if (section == SettingsSection.SALARY) com.example.ui.components.HeaderButtonGroup(
+                    actions = listOf(
+                        com.example.ui.components.MenuAction(
+                            icon = Icons.Filled.Add,
+                            label = "Add salary record",
+                            testTag = "btn_add_salary",
+                            onClick = { addSalaryRequest++ }
+                        ),
+                        com.example.ui.components.MenuAction(
+                            icon = Icons.Filled.Sync,
+                            label = "Sync salary slips",
+                            spinTrigger = slipSyncRequest,
+                            onClick = { slipSyncRequest++ }
+                        ),
+                        com.example.ui.components.MenuAction(
+                            icon = Icons.Filled.Savings,
+                            label = "Check PF balance (EPFO missed call)",
+                            onClick = {
+                                context.startActivity(Intent(Intent.ACTION_DIAL, android.net.Uri.parse("tel:${com.example.platform.detection.EpfoSms.MISSED_CALL_NUMBER}")))
+                            }
                         )
                     ),
                     modifier = Modifier.padding(end = 8.dp)
@@ -1115,6 +1142,7 @@ private fun SettingsDetailPane(
                         var deleting by remember { mutableStateOf<com.example.data.local.entity.SalaryRecordEntity?>(null) }
                         val latest = salaries.firstOrNull()
                         var salaryTab by rememberSaveable { mutableStateOf(0) }
+                        androidx.compose.runtime.LaunchedEffect(addSalaryRequest) { if (addSalaryRequest > 0) creating = true }
                         ExpressiveConnectedButtonGroup(
                             options = listOf(ConnectedGroupOption(0, "Salary"), ConnectedGroupOption(1, "PF")),
                             selected = salaryTab,
@@ -1126,15 +1154,6 @@ private fun SettingsDetailPane(
                             PfPanel(monthlyPfPaise = latest?.pfContributionPaise ?: 0L, withdrawals = withdrawals)
                         } else {
                         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                            Button(
-                                onClick = { creating = true },
-                                shapes = appButtonShapes(),
-                                modifier = Modifier.fillMaxWidth().testTag("btn_add_salary")
-                            ) {
-                                Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(16.dp))
-                                Spacer(Modifier.width(6.dp))
-                                Text(if (latest == null) "Add salary record" else "Log new salary (hike / new job)")
-                            }
                             Column(verticalArrangement = Arrangement.spacedBy(ListStyle.Segmented.gap)) {
                                 salaries.forEachIndexed { i, rec ->
                                     ExpressiveSegmentedItem(
@@ -1146,15 +1165,19 @@ private fun SettingsDetailPane(
                                         onClick = { editing = rec },
                                         leading = { Icon(Icons.Filled.Work, contentDescription = null) },
                                         trailing = {
-                                            IconButton(onClick = { deleting = rec }) {
-                                                Icon(Icons.Filled.Delete, contentDescription = "Delete salary record")
-                                            }
+                                            MoreActionsButton(
+                                                "More actions for salary record",
+                                                listOf(
+                                                    com.example.ui.components.RowAction("Edit", Icons.Filled.Edit) { editing = rec },
+                                                    com.example.ui.components.RowAction("Delete", Icons.Filled.Delete, destructive = true) { deleting = rec }
+                                                )
+                                            )
                                         }
                                     )
                                 }
                             }
                         }
-                        MonthlyPaySection(viewModel, expectedInHandPaise = latest?.actualInHandPaise ?: 0L)
+                        MonthlyPaySection(viewModel, expectedInHandPaise = latest?.actualInHandPaise ?: 0L, syncRequest = slipSyncRequest)
                         }
                         if (creating) {
                             com.example.ui.screens.planning.CreateSalarySheet(
@@ -1925,16 +1948,11 @@ private fun PfPanel(monthlyPfPaise: Long, withdrawals: List<com.example.data.loc
                 index = 0, count = 3,
                 headline = "PF balance",
                 supporting = pf.balanceAtMillis?.let { "EPFO SMS · ${dateFmt.format(java.util.Date(it))}" }
-                    ?: "Tap sync to give EPFO a missed call from your UAN mobile",
+                    ?: "Tap the PF button at the top to give EPFO a missed call from your UAN mobile",
                 leading = { Icon(Icons.Filled.Savings, contentDescription = null) },
                 trailing = {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         pf.balancePaise?.let { AmountText(paise = it, masked = false, style = MaterialTheme.typography.titleSmallEmphasized) }
-                        IconButton(onClick = {
-                            context.startActivity(Intent(Intent.ACTION_DIAL, android.net.Uri.parse("tel:${com.example.platform.detection.EpfoSms.MISSED_CALL_NUMBER}")))
-                        }, shapes = appIconButtonShapes()) {
-                            Icon(Icons.Filled.Sync, contentDescription = "Check PF balance")
-                        }
                     }
                 }
             )
@@ -2004,7 +2022,7 @@ private fun PfPanel(monthlyPfPaise: Long, withdrawals: List<com.example.data.loc
  * account count), the salary credit for it and variable pay. Tapping a month opens its slip.
  */
 @Composable
-private fun MonthlyPaySection(viewModel: SettingsViewModel, expectedInHandPaise: Long) {
+private fun MonthlyPaySection(viewModel: SettingsViewModel, expectedInHandPaise: Long, syncRequest: Int) {
     val context = LocalContext.current
     val months by viewModel.payMonths.collectAsStateWithLifecycle()
     val loading by viewModel.slipsLoading.collectAsStateWithLifecycle()
@@ -2035,6 +2053,7 @@ private fun MonthlyPaySection(viewModel: SettingsViewModel, expectedInHandPaise:
         viewModel.loadCachedSlips(context)
         viewModel.autoSyncSlips(context)
     }
+    androidx.compose.runtime.LaunchedEffect(syncRequest) { if (syncRequest > 0) sync() }
     viewing?.let { slip -> SlipViewer(slip, onDismiss = { viewing = null }) }
 
     Column(modifier = Modifier.padding(top = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -2042,18 +2061,12 @@ private fun MonthlyPaySection(viewModel: SettingsViewModel, expectedInHandPaise:
             SectionHeader(
                 title = "Monthly pay",
                 subtitle = when {
-                    needConsent -> "Tap sync to read your salary slips from Google Drive"
+                    needConsent -> "Tap sync at the top to read your salary slips from Google Drive"
                     else -> "Slip, salary credit (around the ${SALARY_PAY_DAY}rd of next month) and variable pay"
                 },
                 modifier = Modifier.weight(1f)
             )
-            if (loading) {
-                ExpressiveLoadingIndicator(size = 40.dp)
-            } else {
-                IconButton(onClick = ::sync, shapes = appIconButtonShapes()) {
-                    Icon(Icons.Filled.Sync, contentDescription = "Sync salary slips")
-                }
-            }
+            if (loading) ExpressiveLoadingIndicator(size = 40.dp)
         }
         if (months.isEmpty()) {
             Text(
