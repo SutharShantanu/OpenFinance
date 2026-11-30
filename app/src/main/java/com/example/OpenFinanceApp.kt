@@ -57,6 +57,7 @@ class AppContainer(context: Context) {
                 runCatching { financeRepository.syncCardEmis(GmailStatements.cardEmis(appContext)) }
                     .onFailure { android.util.Log.w("OpenFinance", "Card EMI sync failed", it) }
                 _smsSyncStatus.value = SmsSyncStatus(lastResult = result, lastSyncMillis = System.currentTimeMillis())
+                com.example.platform.widgets.OpenFinanceWidgets.updateAll(appContext)
                 result
             } catch (e: Exception) {
                 android.util.Log.e("OpenFinance", "SMS sync failed", e)

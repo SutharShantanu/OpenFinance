@@ -62,6 +62,46 @@
                 <action android:name="android.provider.Telephony.SMS_RECEIVED" />
             </intent-filter>
         </receiver>
+        <!-- Home-screen widgets (Glance) -->
+        <receiver
+            android:name=".platform.widgets.BalanceWidgetReceiver"
+            android:exported="true"
+            android:label="@string/widget_balance_name">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_balance_info" />
+        </receiver>
+
+        <receiver
+            android:name=".platform.widgets.BillsWidgetReceiver"
+            android:exported="true"
+            android:label="@string/widget_bills_name">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_bills_info" />
+        </receiver>
+
+        <receiver
+            android:name=".platform.widgets.MonthWidgetReceiver"
+            android:exported="true"
+            android:label="@string/widget_month_name">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_month_info" />
+        </receiver>
+
+        <receiver
+            android:name=".platform.widgets.CardDueWidgetReceiver"
+            android:exported="true"
+            android:label="@string/widget_card_due_name">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_card_due_info" />
+        </receiver>
     </application>
 
 </manifest>

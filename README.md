@@ -112,6 +112,14 @@ adb install -r OpenFinance-vX.Y.Z.apk
 - **AI chat** in Insights remembers the conversation (encrypted, on the phone) for follow-up questions,
   and you can attach a PDF or text document to ask about it; its text is read on the phone.
 
+### Home-screen widgets
+- **Cash and debt**: available cash, how much of your debt your savings cover, net position, and a sync button.
+- **Upcoming bills**: next card bills, EMIs and bills with days left.
+- **This month**: spent against income, and the net.
+- **Next card bill**: the card due soonest, red when it's within 3 days.
+
+Widgets use your wallpaper's Material You colours, follow **Hide balances**, and refresh after each SMS sync.
+
 ### Experience
 - Material 3 Expressive: dynamic color, expressive shapes and motion, floating short navigation bar,
   connected button groups, segmented lists.

@@ -3,4 +3,12 @@
     <string name="notification_listener_label">OpenFinance Transaction Detector</string>
     <string name="notification_channel_alerts">Financial Alerts &amp; Reminders</string>
     <string name="notification_channel_alerts_desc">EMI due dates, credit card reminders, budget thresholds, and recurring bill alerts.</string>
+    <string name="widget_balance_name">Cash and debt</string>
+    <string name="widget_balance_desc">Available cash and how much of your debt your savings cover</string>
+    <string name="widget_bills_name">Upcoming bills</string>
+    <string name="widget_bills_desc">Next card bills, EMIs and bills with days left</string>
+    <string name="widget_month_name">This month</string>
+    <string name="widget_month_desc">Spent, income and net this month</string>
+    <string name="widget_card_due_name">Next card bill</string>
+    <string name="widget_card_due_desc">The card bill due soonest, with days left</string>
 </resources>
