@@ -26,6 +26,9 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.text.withStyle
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.AutoAwesome
@@ -231,6 +234,7 @@ fun InsightsScreen(
                     else -> HealthAndAiTab(
                         state = state,
                         onAskAi = viewModel::askAi,
+                        onClearChat = viewModel::clearAiChat,
                         onOpenAiSettings = onOpenAiSettings
                     )
                 }
@@ -557,6 +561,7 @@ private fun NetWorthPill(
 private fun HealthAndAiTab(
     state: InsightsUiState,
     onAskAi: (String) -> Unit,
+    onClearChat: () -> Unit,
     onOpenAiSettings: () -> Unit
 ) {
     var questionText by remember { mutableStateOf("") }
@@ -736,20 +741,32 @@ private fun HealthAndAiTab(
                         }
                     }
 
-                    Row(
+                    // Conversation: questions on the right, answers on the left; saved and used as context.
+                    state.aiChat.forEach { turn ->
+                        ChatBubble(text = turn.question, mine = true)
+                        AiAnswerBubble(turn)
+                    }
+                    if (state.aiLoading) {
+                        Surface(shape = ExpressiveShapes.CardMedium, color = MaterialTheme.colorScheme.surface) {
+                            Row(Modifier.padding(horizontal = 14.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                ExpressiveLoadingIndicator(size = 24.dp, contained = false)
+                                Text("Thinking with your numbers…", style = MaterialTheme.typography.bodySmall)
+                            }
+                        }
+                    }
+
+                    if (state.aiChat.isEmpty()) Row(
                         modifier = Modifier.horizontalScroll(rememberScrollState()),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         listOf(
                             "Where can I trim 15% this month?",
-                            "How fast can I clear credit debt?",
-                            "Evaluate my emergency runway"
+                            "How fast can I clear my debts?",
+                            "Am I saving enough against my loans?"
                         ).forEach { prompt ->
-                            FilterChip(
-                                selected = questionText == prompt,
+                            androidx.compose.material3.SuggestionChip(
                                 onClick = { questionText = prompt },
-                                label = { Text(prompt, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                                shape = CircleShape
+                                label = { Text(prompt, maxLines = 1, overflow = TextOverflow.Ellipsis) }
                             )
                         }
                     }
@@ -757,67 +774,88 @@ private fun HealthAndAiTab(
                     OutlinedTextField(
                         value = questionText,
                         onValueChange = { questionText = it },
-                        label = { Text("Ask about your monthly trends…") },
-                        shape = ExpressiveShapes.CardMedium,
+                        placeholder = { Text(if (state.aiChat.isEmpty()) "Ask about your money…" else "Ask a follow-up…") },
+                        shape = CircleShape,
+                        maxLines = 4,
+                        trailingIcon = {
+                            androidx.compose.material3.FilledIconButton(
+                                onClick = {
+                                    haptic(ExpressiveHaptic.Tap)
+                                    onAskAi(questionText.trim())
+                                    questionText = ""
+                                },
+                                enabled = questionText.isNotBlank() && !state.aiLoading,
+                                modifier = Modifier.padding(end = 4.dp)
+                            ) { Icon(Icons.AutoMirrored.Filled.Send, contentDescription = "Send") }
+                        },
+                        colors = androidx.compose.material3.OutlinedTextFieldDefaults.colors(
+                            focusedContainerColor = MaterialTheme.colorScheme.surface,
+                            unfocusedContainerColor = MaterialTheme.colorScheme.surface
+                        ),
                         modifier = Modifier.fillMaxWidth()
                     )
-
-                    Button(
-                        onClick = {
-                            haptic(ExpressiveHaptic.Tap)
-                            onAskAi(questionText)
-                        },
-                        enabled = questionText.isNotBlank() && !state.aiLoading,
-                        shapes = appButtonShapes(),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        if (state.aiLoading) {
-                            ExpressiveLoadingIndicator(size = 20.dp, contained = false, color = MaterialTheme.colorScheme.onPrimary)
-                            Spacer(Modifier.width(8.dp))
-                            Text("Analyzing…")
-                        } else {
-                            Icon(Icons.AutoMirrored.Filled.Send, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(8.dp))
-                            Text("Ask Private AI")
-                        }
-                    }
-
-                    state.aiError?.let { err ->
-                        Surface(
-                            shape = ExpressiveShapes.CardCompact,
-                            color = MaterialTheme.colorScheme.errorContainer
-                        ) {
-                            Text(
-                                text = err,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onErrorContainer,
-                                modifier = Modifier.padding(12.dp)
-                            )
-                        }
-                    }
-
-                    state.aiAnswer?.let { answer ->
-                        Surface(
-                            shape = ExpressiveShapes.CardMedium,
-                            color = MaterialTheme.colorScheme.surface
-                        ) {
-                            Column(
-                                modifier = Modifier.padding(14.dp),
-                                verticalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                Text(answer, style = MaterialTheme.typography.bodyMedium)
-                                state.aiDisclaimer?.let { disc ->
-                                    Text(
-                                        text = disc,
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
-                            }
-                        }
+                    if (state.aiChat.isNotEmpty()) Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            "Remembers this chat (on this phone) for follow-ups.",
+                            style = MaterialTheme.typography.labelSmall,
+                            modifier = Modifier.weight(1f)
+                        )
+                        androidx.compose.material3.TextButton(onClick = onClearChat) { Text("Clear chat") }
                     }
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun ChatBubble(text: String, mine: Boolean) {
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = if (mine) Arrangement.End else Arrangement.Start) {
+        Surface(
+            shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp, bottomStart = if (mine) 20.dp else 6.dp, bottomEnd = if (mine) 6.dp else 20.dp),
+            color = if (mine) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surface,
+            contentColor = if (mine) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier.widthIn(max = 300.dp)
+        ) {
+            Text(text, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp))
+        }
+    }
+}
+
+/** An AI answer, with light formatting: headings, "- " bullets and **bold**; model and disclaimer below. */
+@Composable
+private fun AiAnswerBubble(turn: com.example.ui.screens.insights.AiChatTurn) {
+    Surface(
+        shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp, bottomStart = 6.dp, bottomEnd = 20.dp),
+        color = if (turn.isError) MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.surface,
+        contentColor = if (turn.isError) MaterialTheme.colorScheme.onErrorContainer else MaterialTheme.colorScheme.onSurface,
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            turn.answer.lines().filter { it.isNotBlank() }.forEach { raw ->
+                val line = raw.trim()
+                when {
+                    line.startsWith("#") -> Text(richText(line.trimStart('#').trim()), style = MaterialTheme.typography.titleSmall)
+                    line.startsWith("- ") || line.startsWith("* ") || line.startsWith("• ") -> Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("•", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary)
+                        Text(richText(line.drop(2)), style = MaterialTheme.typography.bodyMedium)
+                    }
+                    else -> Text(richText(line), style = MaterialTheme.typography.bodyMedium)
+                }
+            }
+            Text(
+                if (turn.isError) "Couldn't get an answer" else listOf(turn.modelUsed, "AI estimate: check figures before big decisions").filter { it.isNotBlank() }.joinToString(" · "),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+    }
+}
+
+/** **bold** spans to bold text. */
+private fun richText(s: String): androidx.compose.ui.text.AnnotatedString = androidx.compose.ui.text.buildAnnotatedString {
+    val parts = s.split("**")
+    parts.forEachIndexed { i, part ->
+        if (i % 2 == 1) withStyle(androidx.compose.ui.text.SpanStyle(fontWeight = FontWeight.Bold)) { append(part) } else append(part)
     }
 }

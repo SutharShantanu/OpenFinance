@@ -52,10 +52,11 @@ data class InsightsUiState(
     val latestSalary: SalaryRecordEntity? = null,
     val healthReport: FinancialHealthReport = FinancialHealthReport(0, "Fair", emptyList()),
     val aiLoading: Boolean = false,
-    val aiAnswer: String? = null,
-    val aiDisclaimer: String? = null,
-    val aiError: String? = null
+    val aiChat: List<AiChatTurn> = emptyList()
 )
+
+/** One question and its answer (or error) in the AI chat. */
+data class AiChatTurn(val question: String, val answer: String, val isError: Boolean, val modelUsed: String, val atMillis: Long)
 
 class InsightsViewModel(
     private val repo: FinanceRepository,
@@ -65,7 +66,36 @@ class InsightsViewModel(
 
     private val selectedMonth = MutableStateFlow(DateUtils.currentMonthKey())
     private val aiLoadingFlow = MutableStateFlow(false)
-    private val aiResultFlow = MutableStateFlow<AiInsightResult?>(null)
+    private val aiResultFlow = MutableStateFlow<List<AiChatTurn>>(emptyList())
+
+    init {
+        // Restore the saved conversation so follow-ups keep their context across launches.
+        viewModelScope.launch {
+            aiResultFlow.value = runCatching {
+                val arr = org.json.JSONArray(prefsRepo.loadAiChat().ifBlank { "[]" })
+                (0 until arr.length()).map { i ->
+                    arr.getJSONObject(i).let { o ->
+                        AiChatTurn(o.getString("q"), o.getString("a"), o.optBoolean("e"), o.optString("m"), o.optLong("t"))
+                    }
+                }
+            }.getOrDefault(emptyList())
+        }
+    }
+
+    private suspend fun persistChat(turns: List<AiChatTurn>) {
+        val arr = org.json.JSONArray()
+        turns.takeLast(20).forEach { t ->
+            arr.put(org.json.JSONObject().put("q", t.question).put("a", t.answer).put("e", t.isError).put("m", t.modelUsed).put("t", t.atMillis))
+        }
+        prefsRepo.saveAiChat(arr.toString())
+    }
+
+    fun clearAiChat() {
+        viewModelScope.launch {
+            aiResultFlow.value = emptyList()
+            prefsRepo.saveAiChat("")
+        }
+    }
 
     val uiState: StateFlow<InsightsUiState> = combine(
         selectedMonth,
@@ -100,7 +130,8 @@ class InsightsViewModel(
         @Suppress("UNCHECKED_CAST")
         val salaryRecords = values[9] as List<SalaryRecordEntity>
         val aiLoading = values[10] as Boolean
-        val aiRes = values[11] as AiInsightResult?
+        @Suppress("UNCHECKED_CAST")
+        val aiChat = values[11] as List<AiChatTurn>
 
         val acctSummaries = accounts.filter { !it.isArchived }.map {
             AccountBalanceSummary(it, AccountingEngine.computeAccountBalancePaise(it, txs))
@@ -136,9 +167,7 @@ class InsightsViewModel(
                 recurringPayments = recurring
             ),
             aiLoading = aiLoading,
-            aiAnswer = (aiRes as? AiInsightResult.Success)?.answer,
-            aiDisclaimer = (aiRes as? AiInsightResult.Success)?.disclaimer,
-            aiError = (aiRes as? AiInsightResult.Failure)?.message
+            aiChat = aiChat
         )
     }.stateIn(
         scope = viewModelScope,
@@ -161,7 +190,7 @@ class InsightsViewModel(
     fun askAi(question: String) {
         viewModelScope.launch {
             aiLoadingFlow.value = true
-            aiResultFlow.value = null
+            val history = aiResultFlow.value.filter { !it.isError }.map { it.question to it.answer }
             val prefs = prefsRepo.preferences.first()
             val keys = prefsRepo.getAiKeys()
             val result = aiService.askFinancialQuestion(
@@ -176,9 +205,15 @@ class InsightsViewModel(
                 loans = repo.loans.first(),
                 goals = repo.savingsGoals.first(),
                 salaryRecords = repo.salaryRecords.first(),
-                recurringPayments = repo.recurringPayments.first()
+                recurringPayments = repo.recurringPayments.first(),
+                history = history
             )
-            aiResultFlow.value = result
+            val turn = when (result) {
+                is AiInsightResult.Success -> AiChatTurn(question, result.answer, false, result.modelUsed, System.currentTimeMillis())
+                is AiInsightResult.Failure -> AiChatTurn(question, result.message, true, "", System.currentTimeMillis())
+            }
+            aiResultFlow.value = (aiResultFlow.value + turn).takeLast(20)
+            persistChat(aiResultFlow.value)
             aiLoadingFlow.value = false
         }
     }

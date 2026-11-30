@@ -48,7 +48,9 @@ class ByokAiService {
         loans: List<LoanEntity>,
         goals: List<SavingsGoalEntity>,
         salaryRecords: List<SalaryRecordEntity> = emptyList(),
-        recurringPayments: List<RecurringPaymentEntity> = emptyList()
+        recurringPayments: List<RecurringPaymentEntity> = emptyList(),
+        /** Earlier question/answer pairs of this chat, oldest first, so follow-ups have context. */
+        history: List<Pair<String, String>> = emptyList()
     ): AiInsightResult = withContext(Dispatchers.IO) {
         if (!prefs.aiEnabled || !prefs.aiConsentGranted) {
             return@withContext AiInsightResult.Failure(
@@ -81,7 +83,7 @@ class ByokAiService {
             You are an optional financial assistant inside OpenFinance.
             Analyze ONLY the sanitized numeric summary provided below (Indian Rupees).
             Never invent missing figures. Present projections and suggestions clearly as estimates.
-            Keep your response concise, practical, and structured in short bullet points.
+            Keep your response concise, practical, and structured: a one-line answer first, then short bullet points (use "- "), **bold** for key numbers.
         """.trimIndent()
 
         val userPrompt = """
@@ -89,7 +91,11 @@ class ByokAiService {
             $summaryContext
 
             User Question: $question
-        """.trimIndent()
+        """.trimIndent().let { base ->
+            if (history.isEmpty()) base
+            else "Earlier in this conversation (for context):\n" +
+                history.takeLast(6).joinToString("\n") { (q, a) -> "Q: $q\nA: ${a.take(600)}" } + "\n\n" + base
+        }
 
         return@withContext complete(prefs, keys, systemInstruction, userPrompt)
     }
