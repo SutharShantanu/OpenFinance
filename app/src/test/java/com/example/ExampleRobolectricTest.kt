@@ -84,7 +84,8 @@ class ExampleRobolectricTest {
 
     @After
     fun teardown() {
-        db.close()
+        // Not closed: screen view models keep collecting Room flows briefly after a test, and querying a
+        // closed in-memory DB made these tests flaky ("connection pool has been closed").
     }
 
     @Test

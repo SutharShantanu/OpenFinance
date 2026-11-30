@@ -61,7 +61,7 @@ class ReadmeScreenshots {
     }
 
     @After
-    fun teardown() = db.close()
+    fun teardown() = Unit // see ExampleRobolectricTest.teardown
 
     private fun shoot(name: String, dark: Boolean = false, content: @Composable () -> Unit, before: () -> Unit = {}) {
         compose.setContent {
