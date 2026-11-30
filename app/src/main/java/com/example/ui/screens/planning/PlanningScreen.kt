@@ -639,6 +639,36 @@ private fun CardDetails(cs: CreditCardSummary, emis: List<LoanEntity>, masked: B
     }
 }
 
+/** Expanded part of a loan: dates, what's paid, what's left, and the rate. */
+@Composable
+private fun LoanDetails(
+    loan: LoanEntity, outstanding: Long, interestLeft: Long, nextEmi: Long, nextIn: Int, provenance: String, masked: Boolean
+) {
+    fun money(p: Long) = com.example.core.util.MoneyFormatter.formatPaise(p)
+    val left = (loan.tenureMonths - loan.paidInstallments).coerceAtLeast(0)
+    val cardEmi = loan.id.startsWith("ccemi-")
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Text("SCHEDULE", style = ExpressiveTextStyles.eyebrow)
+        DetailRow("Started", DateUtils.formatShortDate(loan.startDateMillis))
+        DetailRow("Ends", DateUtils.formatShortDate(DateUtils.addMonths(loan.startDateMillis, loan.tenureMonths - 1)))
+        if (left > 0) DetailRow(if (cardEmi) "Next EMI (in card bill)" else "Next EMI", DateUtils.formatShortDate(nextEmi)) {
+            DayBadge(dueLabel(nextIn), dueTone(nextIn))
+        }
+        DetailRow("Instalments", "${loan.paidInstallments} paid · $left left of ${loan.tenureMonths}")
+
+        Text("AMOUNTS", style = ExpressiveTextStyles.eyebrow, modifier = Modifier.padding(top = 6.dp))
+        DetailRow("Borrowed", money(loan.originalPrincipalPaise), masked)
+        DetailRow("Monthly EMI", money(loan.emiAmountPaise), masked)
+        DetailRow("Paid so far", money(loan.emiAmountPaise * loan.paidInstallments), masked)
+        DetailRow("Still to pay (EMIs)", money(loan.emiAmountPaise * left), masked)
+        DetailRow("Principal outstanding", money(outstanding), masked) {
+            DayBadge(if (provenance.startsWith("Verified")) "From statement" else "Estimated", if (provenance.startsWith("Verified")) BadgeTone.Done else BadgeTone.Neutral)
+        }
+        DetailRow("Interest left", money(interestLeft), masked)
+        if (loan.interestRateBps > 0) DetailRow("Interest rate", "%.2f%% p.a.".format(loan.interestRateBps / 100.0))
+    }
+}
+
 @Composable
 private fun DetailRow(label: String, value: String, masked: Boolean = false, badge: (@Composable () -> Unit)? = null) {
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
@@ -728,7 +758,12 @@ private fun LoansTab(
                 val ratio = (loan.paidInstallments.toFloat() / loan.tenureMonths.coerceAtLeast(1).toFloat()).coerceIn(0f, 1f)
                 val provenance = if (loan.verifiedOutstandingPaise != null) "Verified Balance" else "Scheduled Balance"
 
+                var expanded by rememberSaveable(loan.id) { mutableStateOf(false) }
+                val left = (loan.tenureMonths - loan.paidInstallments).coerceAtLeast(0)
+                val nextEmi = DateUtils.nextOccurrenceForDayOfMonth(loan.paymentDayOfMonth, System.currentTimeMillis())
+                val nextIn = DateUtils.daysUntil(nextEmi)
                 Card(
+                    onClick = { expanded = !expanded },
                     shape = ExpressiveShapes.CardLarge,
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)
                 ) {
@@ -762,16 +797,23 @@ private fun LoansTab(
                                         overflow = TextOverflow.Ellipsis
                                     )
                                     Text(
-                                        text = "${loan.lender} · ${loan.paidInstallments} of ${loan.tenureMonths} paid · ${loan.tenureMonths - loan.paidInstallments} left",
+                                        text = loan.lender,
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
+                                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(top = 4.dp)) {
+                                        DayBadge("${loan.paidInstallments}/${loan.tenureMonths} paid", BadgeTone.Done)
+                                        DayBadge(if (left == 1) "Last EMI" else "$left left", if (left <= 1) BadgeTone.Soon else BadgeTone.Neutral)
+                                    }
                                 }
                             }
                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                ProvenanceBadge(provenance)
+                                Icon(
+                                    if (expanded) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
+                                    contentDescription = if (expanded) "Hide details" else "Show details"
+                                )
                                 MoreActionsButton("More actions for ${loan.name}", listOf("Remove loan" to { onDeleteLoan(loan) }))
                             }
                         }
@@ -783,6 +825,10 @@ private fun LoansTab(
                             CardStatPill("Outstanding", outstanding, state.prefs.hideBalances, Modifier.weight(1f))
                             CardStatPill("Monthly EMI", loan.emiAmountPaise, state.prefs.hideBalances, Modifier.weight(1f))
                             CardStatPill("Interest Left", interestLeft, state.prefs.hideBalances, Modifier.weight(1f))
+                        }
+
+                        androidx.compose.animation.AnimatedVisibility(visible = expanded) {
+                            LoanDetails(loan, outstanding, interestLeft, nextEmi, nextIn, provenance, state.prefs.hideBalances)
                         }
 
                         if (loan.id.startsWith("ccemi-")) Text(
