@@ -936,6 +936,7 @@ private fun SettingsDetailPane(
     // Salary & PF header buttons ask the section below to act (its sheets and Drive sign-in live there).
     var addSalaryRequest by remember { mutableStateOf(0) }
     var slipSyncRequest by remember { mutableStateOf(0) }
+    var balanceCheckFor by remember { mutableStateOf<com.example.data.local.entity.AccountEntity?>(null) }
     var pendingBalanceSms by remember { mutableStateOf<Pair<String, String>?>(null) }
     val sendSmsPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         val sms = pendingBalanceSms
@@ -943,6 +944,52 @@ private fun SettingsDetailPane(
         if (sms != null) viewModel.showStatusMessage(
             if (granted) sendBalanceSms(context, sms) else "SMS permission is needed to ask the bank for your balance."
         )
+    }
+    balanceCheckFor?.let { account ->
+        val bank = account.institution.ifBlank { account.name }
+        val sms = balanceSms(bank)
+        val number = balanceEnquiryNumber(bank)
+        val used = remember(account.id) { BalanceCheckLimit.recent(context, account.id) }
+        val left = BalanceCheckLimit.MAX - used.size
+        if (left <= 0) {
+            val next = java.text.SimpleDateFormat("d MMM, h:mm a", java.util.Locale.getDefault())
+                .format(java.util.Date(used.min() + BalanceCheckLimit.WINDOW_MS))
+            androidx.compose.material3.AlertDialog(
+                onDismissRequest = { balanceCheckFor = null },
+                icon = { Icon(Icons.Filled.Info, contentDescription = null) },
+                title = { Text("Daily limit reached") },
+                text = { Text("You've checked ${account.name} ${BalanceCheckLimit.MAX} times in the last 24 hours. To avoid your bank flagging the account, the next check is available after $next.") },
+                confirmButton = { androidx.compose.material3.TextButton(onClick = { balanceCheckFor = null }) { Text("OK") } }
+            )
+        } else {
+            androidx.compose.material3.AlertDialog(
+                onDismissRequest = { balanceCheckFor = null },
+                icon = { Icon(Icons.Filled.Sync, contentDescription = null) },
+                title = { Text("Check ${account.name} balance?") },
+                text = {
+                    Text(
+                        (if (sms != null) "Sends \"${sms.second}\" by SMS to ${sms.first}. " else "Opens the dialer for a missed call to $number. ") +
+                            "The bank replies with your balance by SMS.\n\n$left of ${BalanceCheckLimit.MAX} checks left in the next 24 hours, to keep your account from being flagged."
+                    )
+                },
+                confirmButton = {
+                    androidx.compose.material3.TextButton(onClick = {
+                        balanceCheckFor = null
+                        BalanceCheckLimit.record(context, account.id)
+                        when {
+                            sms != null && androidx.core.content.ContextCompat.checkSelfPermission(context, android.Manifest.permission.SEND_SMS) ==
+                                android.content.pm.PackageManager.PERMISSION_GRANTED -> viewModel.showStatusMessage(sendBalanceSms(context, sms))
+                            sms != null -> { pendingBalanceSms = sms; sendSmsPermission.launch(android.Manifest.permission.SEND_SMS) }
+                            number != null -> {
+                                context.startActivity(Intent(Intent.ACTION_DIAL, android.net.Uri.parse("tel:$number")))
+                                viewModel.showStatusMessage("Give the missed call; the bank's balance SMS updates this account automatically.")
+                            }
+                        }
+                    }) { Text("Check balance") }
+                },
+                dismissButton = { androidx.compose.material3.TextButton(onClick = { balanceCheckFor = null }) { Text("Cancel") } }
+            )
+        }
     }
     val isDark = when (p.themeMode) {
         ThemeMode.LIGHT -> false
@@ -1094,20 +1141,9 @@ private fun SettingsDetailPane(
                                                     )
                                                     IconButton(onClick = {
                                                         val bank = summary.account.institution.ifBlank { summary.account.name }
-                                                        val sms = balanceSms(bank)
-                                                        val number = balanceEnquiryNumber(bank)
-                                                        when {
-                                                            sms != null && androidx.core.content.ContextCompat.checkSelfPermission(context, android.Manifest.permission.SEND_SMS) ==
-                                                                android.content.pm.PackageManager.PERMISSION_GRANTED -> {
-                                                                viewModel.showStatusMessage(sendBalanceSms(context, sms))
-                                                            }
-                                                            sms != null -> { pendingBalanceSms = sms; sendSmsPermission.launch(android.Manifest.permission.SEND_SMS) }
-                                                            number != null -> {
-                                                                context.startActivity(Intent(Intent.ACTION_DIAL, android.net.Uri.parse("tel:$number")))
-                                                                viewModel.showStatusMessage("Give the missed call; the bank's balance SMS updates this account automatically.")
-                                                            }
-                                                            else -> viewModel.syncFromSms()
-                                                        }
+                                                        // Banks without an SMS or missed-call number just re-read SMS: nothing to limit.
+                                                        if (balanceSms(bank) == null && balanceEnquiryNumber(bank) == null) viewModel.syncFromSms()
+                                                        else balanceCheckFor = summary.account
                                                     }, shapes = appIconButtonShapes()) {
                                                         Icon(Icons.Filled.Sync, contentDescription = "Check balance for ${summary.account.name}")
                                                     }
@@ -1878,6 +1914,23 @@ private fun openUpiApp(context: android.content.Context): Boolean {
         else Intent.createChooser(launches[0], "Check balance with").putExtra(Intent.EXTRA_INITIAL_INTENTS, launches.drop(1).toTypedArray())
     )
     return true
+}
+
+/**
+ * At most [MAX] manual balance checks per account in any 24 hours, so repeated enquiry SMS or
+ * missed calls don't get the account flagged by the bank. Kept per device in SharedPreferences.
+ */
+private object BalanceCheckLimit {
+    const val MAX = 2
+    const val WINDOW_MS = 24 * 60 * 60 * 1000L
+    private fun prefs(context: android.content.Context) = context.getSharedPreferences("balance_checks", android.content.Context.MODE_PRIVATE)
+
+    fun recent(context: android.content.Context, accountId: String, now: Long = System.currentTimeMillis()): List<Long> =
+        prefs(context).getString(accountId, "").orEmpty().split(',').mapNotNull { it.toLongOrNull() }.filter { now - it < WINDOW_MS }
+
+    fun record(context: android.content.Context, accountId: String, now: Long = System.currentTimeMillis()) {
+        prefs(context).edit().putString(accountId, (recent(context, accountId, now) + now).joinToString(",")).apply()
+    }
 }
 
 /**
