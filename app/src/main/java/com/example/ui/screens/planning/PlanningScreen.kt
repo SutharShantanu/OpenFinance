@@ -529,11 +529,13 @@ private fun CardsTab(
                                 }
                                 Column {
                                     Text("${cs.card.bankName} ${cs.card.nickname}", style = MaterialTheme.typography.titleMediumEmphasized)
-                                    Text("Card ••${cs.card.lastFourDigits} · Due in ${daysLeft.coerceAtLeast(0)}d", style = MaterialTheme.typography.labelSmall)
-                                    Text(
-                                        "Pay by ${DateUtils.formatDayMonth(cs.nextDueDateMillis)} · Bills on ${ordinal(cs.card.billingDayOfMonth)}",
-                                        style = MaterialTheme.typography.labelSmall
-                                    )
+                                    Text("Card ••${cs.card.lastFourDigits}", style = MaterialTheme.typography.labelSmall)
+                                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(top = 4.dp)) {
+                                        if (cs.currentOutstandingPaise <= 0L) DayBadge("Paid", BadgeTone.Done)
+                                        else DayBadge(dueLabel(daysLeft), dueTone(daysLeft))
+                                        val billIn = DateUtils.daysUntil(DateUtils.nextOccurrenceForDayOfMonth(cs.card.billingDayOfMonth, System.currentTimeMillis()))
+                                        DayBadge(if (billIn <= 0) "Bills today" else "Bills in ${days(billIn)}", BadgeTone.Neutral)
+                                    }
                                 }
                             }
                             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -595,9 +597,15 @@ private fun CardsTab(
 private fun CardDetails(cs: CreditCardSummary, emis: List<LoanEntity>, masked: Boolean, onContainer: Color) {
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Text("THIS BILL", style = ExpressiveTextStyles.eyebrow, color = onContainer)
+        val nextBill = DateUtils.nextOccurrenceForDayOfMonth(cs.card.billingDayOfMonth, System.currentTimeMillis())
+        val dueIn = DateUtils.daysUntil(cs.nextDueDateMillis)
         cs.card.lastStatementMillis?.let { DetailRow("Statement generated", DateUtils.formatShortDate(it)) }
-        DetailRow("Next statement", DateUtils.formatShortDate(DateUtils.nextOccurrenceForDayOfMonth(cs.card.billingDayOfMonth, System.currentTimeMillis())))
-        DetailRow("Pay by (last date)", DateUtils.formatShortDate(cs.nextDueDateMillis))
+        DetailRow("Pay by (last date)", DateUtils.formatShortDate(cs.nextDueDateMillis)) {
+            if (cs.currentOutstandingPaise <= 0L) DayBadge("Paid", BadgeTone.Done) else DayBadge(dueLabel(dueIn), dueTone(dueIn))
+        }
+        DetailRow("Next statement", DateUtils.formatShortDate(nextBill)) {
+            DayBadge("in ${days(DateUtils.daysUntil(nextBill).coerceAtLeast(0))}", BadgeTone.Neutral)
+        }
         DetailRow("Total due", com.example.core.util.MoneyFormatter.formatPaise(cs.card.statementBalancePaise), masked)
         DetailRow("Minimum due", com.example.core.util.MoneyFormatter.formatPaise(cs.card.minimumDuePaise), masked)
 
@@ -614,12 +622,15 @@ private fun CardDetails(cs: CreditCardSummary, emis: List<LoanEntity>, masked: B
                             Text(loan.name, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
                             AmountText(paise = loan.emiAmountPaise, masked = masked, style = MaterialTheme.typography.titleSmall)
                         }
-                        Text(
-                            "${loan.paidInstallments} of ${loan.tenureMonths} paid · $left left · " +
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                            DayBadge("${loan.paidInstallments}/${loan.tenureMonths} paid", BadgeTone.Done)
+                            DayBadge(if (left == 1) "Last EMI" else "$left left", if (left <= 1) BadgeTone.Soon else BadgeTone.Neutral)
+                            Text(
                                 (if (masked) "••••" else com.example.core.util.MoneyFormatter.formatPaise(LoanEmiCalculator.effectiveOutstandingPaise(loan))) + " to go",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
                         ExpressiveWavyProgressBar(progress = loan.paidInstallments / loan.tenureMonths.coerceAtLeast(1).toFloat())
                     }
                 }
@@ -629,19 +640,45 @@ private fun CardDetails(cs: CreditCardSummary, emis: List<LoanEntity>, masked: B
 }
 
 @Composable
-private fun DetailRow(label: String, value: String, masked: Boolean = false) {
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-        Text(label, style = MaterialTheme.typography.bodyMedium)
-        Text(if (masked) "••••" else value, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+private fun DetailRow(label: String, value: String, masked: Boolean = false, badge: (@Composable () -> Unit)? = null) {
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+        Text(label, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            badge?.invoke()
+            Text(if (masked) "••••" else value, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+        }
     }
 }
 
-private fun ordinal(day: Int): String = "$day" + when {
-    day in 11..13 -> "th"
-    day % 10 == 1 -> "st"
-    day % 10 == 2 -> "nd"
-    day % 10 == 3 -> "rd"
-    else -> "th"
+private enum class BadgeTone { Urgent, Soon, Neutral, Done }
+
+/** Small pill for "Due in 3 days"-style status; colour says how urgent it is. */
+@Composable
+private fun DayBadge(text: String, tone: BadgeTone) {
+    val (bg, fg) = when (tone) {
+        BadgeTone.Urgent -> MaterialTheme.colorScheme.errorContainer to MaterialTheme.colorScheme.onErrorContainer
+        BadgeTone.Soon -> MaterialTheme.colorScheme.tertiaryContainer to MaterialTheme.colorScheme.onTertiaryContainer
+        BadgeTone.Done -> MaterialTheme.colorScheme.primaryContainer to MaterialTheme.colorScheme.onPrimaryContainer
+        BadgeTone.Neutral -> MaterialTheme.colorScheme.surface to MaterialTheme.colorScheme.onSurface
+    }
+    Surface(shape = ExpressiveShapes.CardCompact, color = bg, contentColor = fg) {
+        Text(text, style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp))
+    }
+}
+
+private fun days(n: Int) = if (n == 1) "1 day" else "$n days"
+
+private fun dueLabel(daysLeft: Int) = when {
+    daysLeft < 0 -> "Overdue ${days(-daysLeft)}"
+    daysLeft == 0 -> "Due today"
+    daysLeft == 1 -> "Due tomorrow"
+    else -> "Due in ${days(daysLeft)}"
+}
+
+private fun dueTone(daysLeft: Int) = when {
+    daysLeft <= 3 -> BadgeTone.Urgent
+    daysLeft <= 7 -> BadgeTone.Soon
+    else -> BadgeTone.Neutral
 }
 
 @Composable

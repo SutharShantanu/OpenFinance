@@ -63,7 +63,10 @@ object BillPlanner {
             }
         }
 
-        for (l in loans.filter { !it.isDeleted && it.paidInstallments < it.tenureMonths }) {
+        // Card EMIs are billed inside the card statement above, so they aren't separate bills.
+        for (l in loans.filter {
+            !it.isDeleted && it.paidInstallments < it.tenureMonths && it.loanType != com.example.data.local.entity.LoanType.CREDIT_CARD_EMI.name
+        }) {
             val first = DateUtils.nextOccurrenceForDayOfMonth(l.paymentDayOfMonth, nowMillis)
             val title = if (l.name.contains("EMI", true)) l.name else "${l.name} EMI"
             items += BillItem("l-${l.id}", title, BillKind.EMI, l.emiAmountPaise, first, loan = l)
