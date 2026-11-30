@@ -40,7 +40,8 @@ adb install -r OpenFinance-vX.Y.Z.apk
 ### Accounts and cards from SMS
 - Bank accounts, balances and transactions detected from bank SMS, including the newer `.bank.in` senders.
 - Credit cards with statement balance, minimum due, due date and unbilled spends.
-- One-tap balance check per account: opens the bank's missed-call balance number; the reply SMS updates the account.
+- Balance check per account: the bank's missed-call number (the reply SMS updates the account), an installed UPI app,
+  or `*99#`, both with your UPI PIN (entered in the UPI app's own screen; OpenFinance never sees it).
 - Payment-app notifications (UPI apps) are read too, so nothing is missed when a bank skips an SMS.
 
 ### Card and account statements from Gmail
@@ -58,7 +59,8 @@ adb install -r OpenFinance-vX.Y.Z.apk
 - **Monthly pay**: one list per month, grouped by year, with the payslip's net, gross and PF, the salary
   credit that arrived for it (around the 3rd of the next month) and whether it matches, plus variable pay.
 - Payslips sync automatically from a Google Drive folder named like "Salary Slips", including folders
-  another account shared with you, and open inside the app.
+  another account shared with you, and open inside the app, from the month's row or from the salary
+  credit in Activity.
 - **PF**: EPFO balance via missed call (the reply SMS is read back), monthly contributions from EPFO SMS,
   and withdrawals (EPFO credits are filed as *PF Withdrawal* automatically).
 

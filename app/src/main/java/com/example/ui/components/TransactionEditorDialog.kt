@@ -25,6 +25,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AttachFile
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Description
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DropdownMenuItem
@@ -203,6 +204,27 @@ fun TransactionEditorSheet(
                 ) {
                     Icon(Icons.Filled.Close, contentDescription = "Close")
                 }
+            }
+
+            // Salary credit: open the payslip for the month it pays (same matching as Settings → Salary).
+            val context = androidx.compose.ui.platform.LocalContext.current
+            val payslip by androidx.compose.runtime.produceState<com.example.platform.drive.SalarySlip?>(null, initialTransaction?.id) {
+                val tx = initialTransaction ?: return@produceState
+                if (tx.type != TransactionType.INCOME.name) return@produceState
+                value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    val slips = com.example.platform.drive.SalarySlips.cached(context)
+                    com.example.ui.screens.settings.payMonths(listOf(tx), 0L, slips)
+                        .firstOrNull { it.salaryAtMillis == tx.timestampMillis }?.slip
+                }
+            }
+            var viewingSlip by remember { mutableStateOf(false) }
+            payslip?.let { slip ->
+                androidx.compose.material3.OutlinedButton(onClick = { viewingSlip = true }, modifier = Modifier.fillMaxWidth()) {
+                    Icon(Icons.Filled.Description, contentDescription = null)
+                    Spacer(Modifier.width(8.dp))
+                    Text("View payslip · ${slip.monthKey}")
+                }
+                if (viewingSlip) SlipViewer(slip, onDismiss = { viewingSlip = false })
             }
 
             // Manual entries only record Expenses; auto-detected/imported transactions can be reclassified.

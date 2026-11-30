@@ -21,6 +21,8 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -131,6 +133,7 @@ import com.example.domain.engine.SmsInsightEngine
 import com.example.domain.engine.StatementTextParser
 import com.example.platform.email.GmailStatements
 import com.example.ui.components.AmountText
+import com.example.ui.components.SlipViewer
 import com.example.ui.components.ConfirmDestructiveDialog
 import com.example.ui.components.ExpressiveLoadingIndicator
 import com.example.ui.components.ConnectedChoiceGroup
@@ -1060,14 +1063,38 @@ private fun SettingsDetailPane(
                                                         masked = p.hideBalances,
                                                         style = MaterialTheme.typography.titleSmallEmphasized
                                                     )
-                                                    IconButton(onClick = {
-                                                        val number = balanceEnquiryNumber(summary.account.institution.ifBlank { summary.account.name })
-                                                        if (number != null) {
-                                                            context.startActivity(Intent(Intent.ACTION_DIAL, android.net.Uri.parse("tel:$number")))
-                                                            viewModel.showStatusMessage("Give the missed call; the bank's balance SMS updates this account automatically.")
-                                                        } else viewModel.syncFromSms()
-                                                    }, shapes = appIconButtonShapes()) {
-                                                        Icon(Icons.Filled.Sync, contentDescription = "Refresh balance for ${summary.account.name}")
+                                                    var balanceMenu by remember { mutableStateOf(false) }
+                                                    Box {
+                                                        IconButton(onClick = { balanceMenu = true }, shapes = appIconButtonShapes()) {
+                                                            Icon(Icons.Filled.Sync, contentDescription = "Check balance for ${summary.account.name}")
+                                                        }
+                                                        DropdownMenu(expanded = balanceMenu, onDismissRequest = { balanceMenu = false }) {
+                                                            val number = balanceEnquiryNumber(summary.account.institution.ifBlank { summary.account.name })
+                                                            DropdownMenuItem(
+                                                                text = { Text(if (number != null) "Missed call (updates here)" else "Re-scan bank SMS") },
+                                                                onClick = {
+                                                                    balanceMenu = false
+                                                                    if (number != null) {
+                                                                        context.startActivity(Intent(Intent.ACTION_DIAL, android.net.Uri.parse("tel:$number")))
+                                                                        viewModel.showStatusMessage("Give the missed call; the bank's balance SMS updates this account automatically.")
+                                                                    } else viewModel.syncFromSms()
+                                                                }
+                                                            )
+                                                            DropdownMenuItem(
+                                                                text = { Text("UPI app (UPI PIN)") },
+                                                                onClick = {
+                                                                    balanceMenu = false
+                                                                    if (!openUpiApp(context)) viewModel.showStatusMessage("No UPI app found. Try *99# instead.")
+                                                                }
+                                                            )
+                                                            DropdownMenuItem(
+                                                                text = { Text("*99# (UPI PIN, no internet)") },
+                                                                onClick = {
+                                                                    balanceMenu = false
+                                                                    context.startActivity(Intent(Intent.ACTION_DIAL, android.net.Uri.parse("tel:" + android.net.Uri.encode("*99#"))))
+                                                                }
+                                                            )
+                                                        }
                                                     }
                                                     IconButton(onClick = { onDeleteAccount(summary.account) }, shapes = appIconButtonShapes()) {
                                                         Icon(Icons.Filled.Delete, contentDescription = "Archive account")
@@ -1736,6 +1763,22 @@ private fun ParserTestBenchDialog(
 }
 
 /**
+ * Opens an installed UPI app (chooser when several) so the user checks the balance with their UPI PIN.
+ * The PIN is entered in the UPI app's NPCI screen; this app never sees it or the result.
+ */
+private fun openUpiApp(context: android.content.Context): Boolean {
+    val pm = context.packageManager
+    val launches = pm.queryIntentActivities(Intent(Intent.ACTION_VIEW, android.net.Uri.parse("upi://pay")), 0)
+        .map { it.activityInfo.packageName }.distinct()
+        .mapNotNull { pm.getLaunchIntentForPackage(it) }
+    if (launches.isEmpty()) return false
+    val intent = if (launches.size == 1) launches[0]
+    else Intent.createChooser(launches[0], "Check balance with").putExtra(Intent.EXTRA_INITIAL_INTENTS, launches.drop(1).toTypedArray())
+    context.startActivity(intent)
+    return true
+}
+
+/**
  * Bank balance-enquiry missed-call numbers: the bank replies with a balance SMS, which the app reads.
  * ponytail: hard-coded public numbers for major banks; unknown banks fall back to an SMS re-scan.
  */
@@ -1958,59 +2001,3 @@ private fun MonthlyPaySection(viewModel: SettingsViewModel, expectedInHandPaise:
     }
 }
 
-/** Full-screen view of a saved payslip PDF, rendered with the platform PdfRenderer. */
-@Composable
-private fun SlipViewer(slip: com.example.platform.drive.SalarySlip, onDismiss: () -> Unit) {
-    val context = LocalContext.current
-    val widthPx = with(androidx.compose.ui.platform.LocalDensity.current) {
-        androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp.dp.roundToPx()
-    }
-    val pages by androidx.compose.runtime.produceState<List<android.graphics.Bitmap>?>(null, slip.fileId) {
-        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-            runCatching {
-                val file = com.example.platform.drive.SalarySlips.pdfFile(context, slip.fileId) ?: return@runCatching emptyList()
-                android.os.ParcelFileDescriptor.open(file, android.os.ParcelFileDescriptor.MODE_READ_ONLY).use { fd ->
-                    android.graphics.pdf.PdfRenderer(fd).use { r ->
-                        (0 until r.pageCount).map { i ->
-                            r.openPage(i).use { page ->
-                                val bmp = android.graphics.Bitmap.createBitmap(widthPx, widthPx * page.height / page.width, android.graphics.Bitmap.Config.ARGB_8888)
-                                bmp.eraseColor(android.graphics.Color.WHITE)
-                                page.render(bmp, null, null, android.graphics.pdf.PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
-                                bmp
-                            }
-                        }
-                    }
-                }
-            }.getOrDefault(emptyList())
-        }
-    }
-    androidx.compose.ui.window.Dialog(
-        onDismissRequest = onDismiss,
-        properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)
-    ) {
-        Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-            Column {
-                TopAppBar(
-                    title = { Text(slip.fileName.removeSuffix(".pdf"), maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                    navigationIcon = { RoundBackButton(onClick = onDismiss) }
-                )
-                when {
-                    pages == null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { ExpressiveLoadingIndicator() }
-                    pages!!.isEmpty() -> Box(Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
-                        Text("This slip isn't saved on the phone yet. Tap Refresh payslips, then open it again.", textAlign = TextAlign.Center)
-                    }
-                    else -> LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        items(pages!!.size) { i ->
-                            androidx.compose.foundation.Image(
-                                bitmap = pages!![i].asImageBitmap(),
-                                contentDescription = "Page ${i + 1} of ${slip.fileName}",
-                                modifier = Modifier.fillMaxWidth(),
-                                contentScale = androidx.compose.ui.layout.ContentScale.FillWidth
-                            )
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
