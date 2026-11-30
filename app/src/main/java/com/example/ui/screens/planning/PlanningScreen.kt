@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
@@ -102,6 +103,11 @@ import com.example.ui.components.SectionHeader
 import com.example.ui.components.SlidingTabContent
 import com.example.ui.components.SplitButtonDropdownItem
 import com.example.ui.components.MoreActionsButton
+import com.example.ui.components.BadgeTone
+import com.example.ui.components.DayBadge
+import com.example.ui.components.dueLabel
+import com.example.ui.components.dueTone
+import com.example.ui.components.days
 import com.example.ui.components.RowAction
 import com.example.ui.theme.ExpressiveHaptic
 import com.example.ui.theme.ExpressiveShapes
@@ -131,6 +137,7 @@ fun PlanningScreen(viewModel: PlanningViewModel) {
     var showCreateBudget by remember { mutableStateOf(false) }
     var showCreateCard by remember { mutableStateOf(false) }
     var showCreateLoan by remember { mutableStateOf(false) }
+    var convertingEmi by remember { mutableStateOf<com.example.data.local.entity.RecurringPaymentEntity?>(null) }
     var inspectingLoan by remember { mutableStateOf<LoanEntity?>(null) }
     var historyLoan by remember { mutableStateOf<LoanEntity?>(null) }
     var showCreateGoal by remember { mutableStateOf(false) }
@@ -260,6 +267,7 @@ fun PlanningScreen(viewModel: PlanningViewModel) {
                     PlanningSection.LOANS -> LoansTab(
                         state = state,
                         onAddLoan = { showCreateLoan = true },
+                        onConvertEmi = { convertingEmi = it },
                         onPayEmi = { loan ->
                             payTarget = com.example.domain.engine.BillItem(
                                 "l-${loan.id}", if (loan.name.contains("EMI", true)) loan.name else "${loan.name} EMI", com.example.domain.engine.BillKind.EMI,
@@ -324,6 +332,16 @@ fun PlanningScreen(viewModel: PlanningViewModel) {
                 payTarget = null
             },
             onDismiss = { payTarget = null }
+        )
+    }
+    convertingEmi?.let { r ->
+        CreateLoanSheet(
+            accounts = state.accounts,
+            prefillName = r.title,
+            prefillEmiPaise = r.amountPaise,
+            prefillDay = java.util.Calendar.getInstance().apply { timeInMillis = r.nextDueDateMillis }.get(java.util.Calendar.DAY_OF_MONTH),
+            onSave = { viewModel.saveLoan(it); viewModel.deleteRecurring(r); convertingEmi = null },
+            onDismiss = { convertingEmi = null }
         )
     }
     if (showCreateLoan) {
@@ -765,36 +783,6 @@ private fun DetailRow(label: String, value: String, masked: Boolean = false, bad
     }
 }
 
-private enum class BadgeTone { Urgent, Soon, Neutral, Done }
-
-/** Small pill for "Due in 3 days"-style status; colour says how urgent it is. */
-@Composable
-private fun DayBadge(text: String, tone: BadgeTone) {
-    val (bg, fg) = when (tone) {
-        BadgeTone.Urgent -> MaterialTheme.colorScheme.errorContainer to MaterialTheme.colorScheme.onErrorContainer
-        BadgeTone.Soon -> MaterialTheme.colorScheme.tertiaryContainer to MaterialTheme.colorScheme.onTertiaryContainer
-        BadgeTone.Done -> MaterialTheme.colorScheme.primaryContainer to MaterialTheme.colorScheme.onPrimaryContainer
-        BadgeTone.Neutral -> MaterialTheme.colorScheme.surface to MaterialTheme.colorScheme.onSurface
-    }
-    Surface(shape = ExpressiveShapes.CardCompact, color = bg, contentColor = fg) {
-        Text(text, style = MaterialTheme.typography.labelMedium, fontFamily = com.example.ui.theme.MoneyFontFamily, modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp))
-    }
-}
-
-private fun days(n: Int) = if (n == 1) "1 day" else "$n days"
-
-private fun dueLabel(daysLeft: Int) = when {
-    daysLeft < 0 -> "Overdue ${days(-daysLeft)}"
-    daysLeft == 0 -> "Due today"
-    daysLeft == 1 -> "Due tomorrow"
-    else -> "Due in ${days(daysLeft)}"
-}
-
-private fun dueTone(daysLeft: Int) = when {
-    daysLeft <= 3 -> BadgeTone.Urgent
-    daysLeft <= 7 -> BadgeTone.Soon
-    else -> BadgeTone.Neutral
-}
 
 @Composable
 private fun CardStatPill(label: String, paise: Long, masked: Boolean, modifier: Modifier = Modifier) {
@@ -815,6 +803,7 @@ private fun CardStatPill(label: String, paise: Long, masked: Boolean, modifier: 
 private fun LoansTab(
     state: PlanningUiState,
     onAddLoan: () -> Unit,
+    onConvertEmi: (com.example.data.local.entity.RecurringPaymentEntity) -> Unit,
     onPayEmi: (LoanEntity) -> Unit,
     onInspectLoan: (LoanEntity) -> Unit,
     onLoanHistory: (LoanEntity) -> Unit,
@@ -828,7 +817,38 @@ private fun LoansTab(
         contentPadding = PaddingValues(bottom = 96.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        if (loans.isEmpty()) {
+        // EMIs known only from SMS (amount and day, no tenure) until the user adds the loan details.
+        val bareEmis = state.recurringPayments.filter {
+            !it.isDeleted && it.isActive && it.categoryId == "cat_emi" && loans.none { l -> kotlin.math.abs(l.emiAmountPaise - it.amountPaise) <= 100 }
+        }
+        items(bareEmis, key = { "r-${it.id}" }) { r ->
+            val dueIn = DateUtils.daysUntil(r.nextDueDateMillis)
+            Card(shape = ExpressiveShapes.CardLarge, colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
+                Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text(r.title, style = MaterialTheme.typography.titleMediumEmphasized)
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(top = 4.dp)) {
+                                DayBadge(dueLabel(dueIn), dueTone(dueIn))
+                                DayBadge("Tenure unknown", BadgeTone.Neutral)
+                            }
+                        }
+                        AmountText(paise = r.amountPaise, masked = state.prefs.hideBalances, style = MaterialTheme.typography.titleMedium)
+                    }
+                    Text(
+                        "Found from SMS: monthly amount and due day only. Add the loan amount and tenure to track paid and left.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    androidx.compose.material3.FilledTonalButton(onClick = { onConvertEmi(r) }, modifier = Modifier.fillMaxWidth()) {
+                        Icon(Icons.Filled.Edit, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text("Add loan details")
+                    }
+                }
+            }
+        }
+        if (loans.isEmpty() && bareEmis.isEmpty()) {
             item {
                 EmptyStateCard(
                     icon = Icons.Filled.AccountBalance,

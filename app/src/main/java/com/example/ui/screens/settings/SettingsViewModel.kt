@@ -88,6 +88,11 @@ class SettingsViewModel(
     }
 
     /** Cards as detected from SMS / statements, with live outstanding for the Accounts section. */
+    /** Loans, so card rows can count EMI balances blocked against each card's limit. */
+    val loans: StateFlow<List<com.example.data.local.entity.LoanEntity>> = repo.loans
+        .map { list -> list.filter { !it.isDeleted } }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
     val cardSummaries: StateFlow<List<com.example.domain.engine.CreditCardSummary>> =
         combine(repo.creditCards, repo.transactions) { cards, txs ->
             cards.filter { !it.isDeleted }.map { AccountingEngine.computeCreditCardSummary(it, txs) }

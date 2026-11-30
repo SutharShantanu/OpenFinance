@@ -719,6 +719,8 @@ class FinanceRepository(
                         emisTouched++
                     }
                 } else {
+                    // Already tracked as a loan (the user added its details): don't bring the bare EMI back.
+                    if (existingLoans.any { kotlin.math.abs(it.emiAmountPaise - emi.emiPaise) <= 100L }) continue
                     val existing = existingRecurring.firstOrNull { it.title == title && kotlin.math.abs(it.amountPaise - emi.emiPaise) <= 100L }
                     val alreadyPaidForCycle = existing?.lastPaidMillis != null && existing.nextDueDateMillis > nowMillis
                     val payment = (existing ?: RecurringPaymentEntity(

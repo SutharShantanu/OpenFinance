@@ -457,15 +457,20 @@ fun PayCardBillSheet(
 fun CreateLoanSheet(
     accounts: List<AccountEntity>,
     onSave: (LoanEntity) -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    /** Pre-fill from an EMI the app already tracks (name, monthly amount, day). */
+    prefillName: String = "",
+    prefillEmiPaise: Long? = null,
+    prefillDay: Int? = null
 ) {
-    var name by remember { mutableStateOf("") }
+    var name by remember { mutableStateOf(prefillName) }
     var lender by remember { mutableStateOf("") }
     var principalText by remember { mutableStateOf("") }
-    var rateText by remember { mutableStateOf("9.5") }
-    var tenureText by remember { mutableStateOf("36") }
+    var emiText by remember { mutableStateOf(prefillEmiPaise?.let { MoneyFormatter.paiseToEditableString(it) }.orEmpty()) }
+    var rateText by remember { mutableStateOf(if (prefillEmiPaise != null) "" else "9.5") }
+    var tenureText by remember { mutableStateOf(if (prefillEmiPaise != null) "" else "36") }
     var paidText by remember { mutableStateOf("0") }
-    var dueDayText by remember { mutableStateOf("5") }
+    var dueDayText by remember { mutableStateOf((prefillDay ?: 5).toString()) }
     var verifiedText by remember { mutableStateOf("") }
     var loanType by remember { mutableStateOf(LoanType.PERSONAL) }
     var rateType by remember { mutableStateOf(InterestRateType.FIXED) }
@@ -502,6 +507,16 @@ fun CreateLoanSheet(
             label = { Text("Original Principal (INR)") },
             prefix = { Text("₹ ") },
             isError = errorMsg != null && MoneyFormatter.parsePositiveRupeesToPaise(principalText) == null,
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth()
+        )
+        OutlinedTextField(
+            value = emiText,
+            onValueChange = { emiText = it; errorMsg = null },
+            label = { Text("Monthly EMI (optional)") },
+            supportingText = { Text("With the EMI, the interest rate can be left blank: it's worked out for you.") },
+            prefix = { Text("₹ ") },
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
             singleLine = true,
             modifier = Modifier.fillMaxWidth()
@@ -588,9 +603,13 @@ fun CreateLoanSheet(
                     errorMsg = "Enter a valid positive principal amount."
                     return@Button
                 }
+                val emiGiven = if (emiText.isBlank()) null else MoneyFormatter.parsePositiveRupeesToPaise(emiText) ?: run {
+                    errorMsg = "Enter a valid monthly EMI."
+                    return@Button
+                }
                 val rateVal = rateText.toDoubleOrNull()
-                if (rateVal == null || rateVal < 0.0 || rateVal > 60.0) {
-                    errorMsg = "Enter a valid annual interest rate (0–60%)."
+                if ((rateVal == null && emiGiven == null) || (rateVal != null && (rateVal < 0.0 || rateVal > 60.0))) {
+                    errorMsg = "Enter a valid annual interest rate (0–60%), or the monthly EMI."
                     return@Button
                 }
                 val tenure = tenureText.toIntOrNull()
@@ -616,8 +635,8 @@ fun CreateLoanSheet(
                         return@Button
                     }
                 }
-                val rateBps = (rateVal * 100.0).toInt()
-                val emi = LoanEmiCalculator.calculateMonthlyEmiPaise(principal, rateBps, tenure)
+                val rateBps = rateVal?.let { (it * 100.0).toInt() } ?: impliedRateBps(principal, emiGiven!!, tenure)
+                val emi = emiGiven ?: LoanEmiCalculator.calculateMonthlyEmiPaise(principal, rateBps, tenure)
                 onSave(
                     LoanEntity(
                         name = name.trim(),
@@ -1542,4 +1561,16 @@ private fun loanHistory(
     rows += if (origin != null) LoanHistoryRow("Purchase converted to EMI", origin.merchant, origin.timestampMillis, origin.amountPaise, HistoryKind.Started)
     else LoanHistoryRow(if (card != null) "EMI booked" else "Loan started", loan.lender, loan.startDateMillis, loan.originalPrincipalPaise, HistoryKind.Started)
     return rows
+}
+
+/** Annual rate (bps) at which the standard EMI formula gives [emi]. Bisection over 0–60%. */
+private fun impliedRateBps(principal: Long, emi: Long, months: Int): Int {
+    if (emi * months <= principal) return 0
+    var lo = 0
+    var hi = 6000
+    while (hi - lo > 1) {
+        val mid = (lo + hi) / 2
+        if (LoanEmiCalculator.calculateMonthlyEmiPaise(principal, mid, months) < emi) lo = mid else hi = mid
+    }
+    return hi
 }

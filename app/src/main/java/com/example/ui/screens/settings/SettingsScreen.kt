@@ -1009,34 +1009,20 @@ private fun SettingsDetailPane(
                                     Spacer(Modifier.width(6.dp))
                                     Text(if (p.gmailConnected) "Sync all cards (SMS + statements)" else "Sync all cards from SMS")
                                 }
+                                val loans by viewModel.loans.collectAsStateWithLifecycle()
                                 Column(verticalArrangement = Arrangement.spacedBy(ListStyle.Segmented.gap)) {
-                                    cards.forEachIndexed { idx, cs ->
-                                        ExpressiveSegmentedItem(
-                                            index = idx,
-                                            count = cards.size,
-                                            headline = "${cs.card.bankName} ••${cs.card.lastFourDigits}",
-                                            supporting = buildString {
-                                                append("Due ${com.example.core.util.DateUtils.formatDayMonth(cs.nextDueDateMillis)}")
-                                                if (cs.card.creditLimitPaise > 0) append(" · ${cs.utilizationPercent}% of ${com.example.core.util.MoneyFormatter.formatCompactPaise(cs.card.creditLimitPaise, p.hideBalances)} limit")
-                                                append(" · from SMS & statements")
-                                            },
-                                            leading = { Icon(Icons.Filled.CreditCard, contentDescription = null) },
-                                            trailing = {
-                                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                                    AmountText(
-                                                        paise = cs.currentOutstandingPaise,
-                                                        masked = p.hideBalances,
-                                                        style = MaterialTheme.typography.titleSmallEmphasized
-                                                    )
-                                                    IconButton(onClick = syncCards, shapes = appIconButtonShapes()) {
-                                                        Icon(Icons.Filled.Sync, contentDescription = "Sync card ${cs.card.lastFourDigits}")
-                                                    }
-                                                    MoreActionsButton(
-                                                        "More actions for card ${cs.card.lastFourDigits}",
-                                                        listOf(com.example.ui.components.RowAction("Remove card", androidx.compose.material.icons.Icons.Filled.Delete, destructive = true) { viewModel.archiveCard(cs.card) })
-                                                    )
-                                                }
-                                            }
+                                    cards.forEach { cs ->
+                                        val emis = loans.filter {
+                                            it.loanType == com.example.data.local.entity.LoanType.CREDIT_CARD_EMI.name &&
+                                                it.lender.endsWith("••${cs.card.lastFourDigits}") && it.paidInstallments < it.tenureMonths
+                                        }
+                                        CardSummaryRow(
+                                            cs = cs,
+                                            emiLeftPaise = emis.sumOf { com.example.domain.engine.LoanEmiCalculator.effectiveOutstandingPaise(it) },
+                                            emiCount = emis.size,
+                                            masked = p.hideBalances,
+                                            onSync = syncCards,
+                                            onRemove = { viewModel.archiveCard(cs.card) }
                                         )
                                     }
                                 }
@@ -1768,6 +1754,87 @@ private fun ParserTestBenchDialog(
             }
         }
     )
+}
+
+/**
+ * A credit card in Accounts & Cards: due and billing badges, limit used (bill + EMI balances, as
+ * banks count it) with a progress bar, and this bill's total / minimum due.
+ */
+@Composable
+private fun CardSummaryRow(
+    cs: com.example.domain.engine.CreditCardSummary,
+    emiLeftPaise: Long,
+    emiCount: Int,
+    masked: Boolean,
+    onSync: () -> Unit,
+    onRemove: () -> Unit
+) {
+    fun money(p: Long) = if (masked) "••••" else com.example.core.util.MoneyFormatter.formatPaise(p)
+    val dueIn = com.example.core.util.DateUtils.daysUntil(cs.nextDueDateMillis)
+    val billIn = com.example.core.util.DateUtils.daysUntil(
+        com.example.core.util.DateUtils.nextOccurrenceForDayOfMonth(cs.card.billingDayOfMonth, System.currentTimeMillis())
+    )
+    val used = cs.currentOutstandingPaise + emiLeftPaise
+    val limit = cs.card.creditLimitPaise
+    val pct = if (limit > 0) (used * 100 / limit).toInt() else 0
+    val fin = com.example.ui.theme.LocalFinancialColors.current
+    Surface(shape = com.example.ui.theme.ExpressiveShapes.CardCompact, color = MaterialTheme.colorScheme.surfaceContainerLow) {
+        Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Filled.CreditCard, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                Spacer(Modifier.width(12.dp))
+                Column(Modifier.weight(1f)) {
+                    Text("${cs.card.bankName} ••${cs.card.lastFourDigits}", style = MaterialTheme.typography.titleSmallEmphasized)
+                    AmountText(paise = cs.currentOutstandingPaise, masked = masked, style = MaterialTheme.typography.titleMedium)
+                }
+                IconButton(onClick = onSync, shapes = appIconButtonShapes()) {
+                    Icon(Icons.Filled.Sync, contentDescription = "Sync card ${cs.card.lastFourDigits}")
+                }
+                MoreActionsButton(
+                    "More actions for card ${cs.card.lastFourDigits}",
+                    listOf(com.example.ui.components.RowAction("Remove card", Icons.Filled.Delete, destructive = true) { onRemove() })
+                )
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                if (cs.currentOutstandingPaise <= 0L) com.example.ui.components.DayBadge("Paid", com.example.ui.components.BadgeTone.Done)
+                else com.example.ui.components.DayBadge(com.example.ui.components.dueLabel(dueIn), com.example.ui.components.dueTone(dueIn))
+                com.example.ui.components.DayBadge(
+                    if (billIn <= 0) "Bills today" else "Bills in ${com.example.ui.components.days(billIn)}",
+                    com.example.ui.components.BadgeTone.Neutral
+                )
+            }
+            if (limit > 0) {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(
+                        "Limit used ${money(used)} of ${money(limit)} · $pct%",
+                        style = MaterialTheme.typography.labelMedium,
+                        fontFamily = com.example.ui.theme.MoneyFontFamily
+                    )
+                    com.example.ui.components.ExpressiveWavyProgressBar(
+                        progress = (pct / 100f).coerceIn(0f, 1f),
+                        activeColor = when {
+                            pct >= 50 -> fin.expense
+                            pct >= 30 -> fin.warning
+                            else -> MaterialTheme.colorScheme.primary
+                        }
+                    )
+                    if (emiCount > 0) Text(
+                        "Includes ${money(emiLeftPaise)} left on $emiCount EMI${if (emiCount > 1) "s" else ""}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+            Text(
+                "Bill ${money(cs.card.statementBalancePaise)} · Min ${money(cs.card.minimumDuePaise)} · Pay by " +
+                    com.example.core.util.DateUtils.formatDayMonth(cs.nextDueDateMillis) +
+                    " · Bills on ${cs.card.billingDayOfMonth}",
+                style = MaterialTheme.typography.bodySmall,
+                fontFamily = com.example.ui.theme.MoneyFontFamily,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+    }
 }
 
 /**
