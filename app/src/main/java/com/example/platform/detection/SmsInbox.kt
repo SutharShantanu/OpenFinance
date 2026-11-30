@@ -61,7 +61,20 @@ class BankSmsReceiver : BroadcastReceiver() {
             try {
                 // The new SMS may not be in the provider yet; include it explicitly.
                 val live = SmsMessage(sender, parts.joinToString("") { it.messageBody.orEmpty() }, System.currentTimeMillis())
-                app.container.financeRepository.syncFromSms(SmsInbox.readBankMessages(context) + live)
+                val started = System.currentTimeMillis()
+                val repo = app.container.financeRepository
+                repo.syncFromSms(SmsInbox.readBankMessages(context) + live)
+                // Rules and AI ran inside the sync; whatever is still uncategorised needs the user.
+                repo.uncategorizedSince(started).take(3).forEach { tx ->
+                    val amount = com.example.core.util.MoneyFormatter.formatPaise(tx.amountPaise)
+                    val verb = if (tx.type == com.example.data.local.entity.TransactionType.INCOME.name) "from" else "at"
+                    com.example.platform.notifications.AlertNotificationHelper.showReminderNotification(
+                        context,
+                        notificationId = ("uncat-" + tx.id).hashCode(),
+                        title = "Which category is $amount $verb ${tx.merchant}?",
+                        body = "OpenFinance couldn't tell what this was. Tap to pick a category; similar payments will follow it."
+                    )
+                }
             } finally {
                 pending.finish()
             }

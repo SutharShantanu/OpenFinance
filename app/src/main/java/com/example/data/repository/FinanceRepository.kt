@@ -352,6 +352,13 @@ class FinanceRepository(
         return updates.size
     }
 
+    /** Income/expense transactions added since [sinceMillis] that rules and AI couldn't categorise. */
+    suspend fun uncategorizedSince(sinceMillis: Long): List<TransactionEntity> =
+        dao.getTransactionsOnce().filter {
+            !it.isDeleted && it.createdAt >= sinceMillis && it.categoryId == null && !it.isReviewed &&
+                (it.type == TransactionType.EXPENSE.name || it.type == TransactionType.INCOME.name)
+        }
+
     private fun linkNote(existing: String, what: String) =
         listOf(existing.trim(), "$LINKED_PAYMENT_PREFIX$what").filter { it.isNotEmpty() }.joinToString(" · ")
 
