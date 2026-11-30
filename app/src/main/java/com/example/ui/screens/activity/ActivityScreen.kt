@@ -37,6 +37,7 @@ import androidx.compose.material.icons.automirrored.filled.CompareArrows
 import androidx.compose.material.icons.automirrored.filled.ReceiptLong
 import androidx.compose.material.icons.automirrored.filled.Undo
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Sync
 import androidx.compose.material.icons.filled.ArrowDownward
 import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.Category
@@ -50,6 +51,7 @@ import androidx.compose.material.icons.filled.FilterList
 import androidx.compose.material.icons.filled.MarkEmailUnread
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Sms
+import androidx.compose.material.icons.filled.Sync
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.BottomSheetDefaults
@@ -153,6 +155,7 @@ fun ActivityScreen(viewModel: ActivityViewModel) {
     var deletingCategory by remember { mutableStateOf<CategoryEntity?>(null) }
     var editingDetection by remember { mutableStateOf<DetectionRecordEntity?>(null) }
     var showPasteSmsDialog by remember { mutableStateOf(false) }
+    var syncSpin by remember { mutableStateOf(0) }
     var showAddCategoryDialog by remember { mutableStateOf(false) }
     var selectedTxIds by remember { mutableStateOf<Set<String>>(emptySet()) }
 
@@ -221,6 +224,12 @@ fun ActivityScreen(viewModel: ActivityViewModel) {
                         actions = {
                             HeaderButtonGroup(
                                 actions = listOf(
+                                    MenuAction(
+                                        icon = Icons.Filled.Sync,
+                                        label = "Sync bank SMS",
+                                        spinTrigger = syncSpin,
+                                        onClick = { syncSpin++; viewModel.syncFromSms() }
+                                    ),
                                     MenuAction(
                                         icon = Icons.Filled.DateRange,
                                         label = "Date Range",

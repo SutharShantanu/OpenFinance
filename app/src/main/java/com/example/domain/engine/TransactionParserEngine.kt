@@ -31,7 +31,9 @@ object TransactionParserEngine {
 
     private val debitKeywords = listOf(
         "debited", "spent", "paid", "sent", "withdrawn", "purchase",
-        "charged", "deducted", "txn of", "payment of", "autopay"
+        "charged", "deducted", "txn of", "payment of", "autopay",
+        // HDFC card alerts: "Txn Rs.656.00 On HDFC Bank Card 1234 At ... by UPI ..."
+        "txn rs", "txn inr"
     )
 
     private val creditKeywords = listOf(

@@ -25,7 +25,8 @@ class OpenFinanceViewModelFactory(
             ) as T
             modelClass.isAssignableFrom(ActivityViewModel::class.java) -> ActivityViewModel(
                 repo = container.financeRepository,
-                prefsRepo = container.preferencesRepository
+                prefsRepo = container.preferencesRepository,
+                syncSms = container::syncSmsNow
             ) as T
             modelClass.isAssignableFrom(InsightsViewModel::class.java) -> InsightsViewModel(
                 repo = container.financeRepository,

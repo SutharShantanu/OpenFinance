@@ -60,8 +60,14 @@ data class ActivityUiState(
 
 class ActivityViewModel(
     private val repo: FinanceRepository,
-    private val prefsRepo: UserPreferencesRepository
+    private val prefsRepo: UserPreferencesRepository,
+    private val syncSms: suspend () -> com.example.data.repository.SmsSyncResult? = { null }
 ) : ViewModel() {
+
+    /** Re-reads bank SMS (and cached statements) so new transactions show up. */
+    fun syncFromSms() {
+        viewModelScope.launch { syncSms() }
+    }
 
     private val filtersFlow = MutableStateFlow(ActivityFilterState())
     private val bannerFlow = MutableStateFlow<String?>(null)
