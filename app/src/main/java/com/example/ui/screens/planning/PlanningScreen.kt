@@ -207,16 +207,27 @@ fun PlanningScreen(viewModel: PlanningViewModel) {
             )
 
             // Six sections within one page: tabs, not a connected button group.
+            // M3 primary tabs: active label and short rounded indicator in primary, inactive labels onSurfaceVariant.
             androidx.compose.material3.PrimaryScrollableTabRow(
                 selectedTabIndex = activeSection,
                 containerColor = MaterialTheme.colorScheme.background,
-                edgePadding = 0.dp
+                contentColor = MaterialTheme.colorScheme.primary,
+                edgePadding = 0.dp,
+                indicator = {
+                    androidx.compose.material3.TabRowDefaults.PrimaryIndicator(
+                        modifier = Modifier.tabIndicatorOffset(activeSection, matchContentSize = true),
+                        width = androidx.compose.ui.unit.Dp.Unspecified,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                }
             ) {
                 PlanningSection.entries.forEachIndexed { idx, section ->
                     androidx.compose.material3.Tab(
                         selected = activeSection == idx,
                         onClick = { activeSection = idx },
-                        text = { Text(section.title) }
+                        selectedContentColor = MaterialTheme.colorScheme.primary,
+                        unselectedContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                        text = { Text(section.title, style = MaterialTheme.typography.titleSmall) }
                     )
                 }
             }
