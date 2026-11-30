@@ -479,7 +479,8 @@ internal fun pickColorScheme(
         } else null
         when {
             dynamic != null && isColourful(dynamic.primary) -> dynamic
-            wallpaper != null && isColourful(Color(wallpaper.primaryColor.toArgb())) -> {
+            // WallpaperColors only exists on 8.1+ (rememberWallpaperColors returns null below that).
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1 && wallpaper != null && isColourful(Color(wallpaper.primaryColor.toArgb())) -> {
                 val primary = wallpaper.primaryColor.toArgb()
                 val secondary = wallpaper.secondaryColor?.toArgb() ?: primary
                 val tertiary = wallpaper.tertiaryColor?.toArgb() ?: secondary

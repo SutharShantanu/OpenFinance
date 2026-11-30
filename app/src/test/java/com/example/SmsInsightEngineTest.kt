@@ -34,7 +34,7 @@ class SmsInsightEngineTest {
         sms("JX-ATMSBI-S", "Dear SBI Customer, Rs.2000 withdrawn at ICI ATM 00000ATM from A/cX5678 on 02Oct26 Transaction Number 100000000002. Available Balance Rs.1025.06."),
         sms("JD-CBSSBI-S", "Your A/C XXXXX925678 has credit for UPI/REVERSAL/100000000003/2010 of Rs 1.00 on 22/10/26. Avl Bal Rs 130.06.-SBI"),
         sms("TX-CREDIN-S", "CRED cash: EMI reminder  EMI of INR 1,874 towards your CRED cash EMI is due tomorrow. Delayed payment will result in late fees."),
-        sms("JX-PRPELL-S", "Your payment of Loan EMI Rs.8333 has been received, the same has been updated on Propelld(BBTPRL) dashboard."),
+        sms("JX-PRPELL-S", "Your payment of Loan EMI Rs.7500 has been received, the same has been updated on Propelld(BBTPRL) dashboard."),
         sms("AD-ICICIT-S", "Your account is not debited with Rs 2500.00 towards CRED WALLET for MerchantMandate due to cbs rejection 0116"),
         sms("AD-HDFCBK-S", "Your OTP for txn of Rs 500 is 123456. Do not share.")
     )
@@ -72,7 +72,7 @@ class SmsInsightEngineTest {
         assertEquals(426_380L, flexi.emiPaise)
         assertEquals(3_532_700L, flexi.principalPaise)
         assertTrue(r.emis.any { it.lender == "CRED cash" && it.emiPaise == 187_400L })
-        assertTrue(r.emis.any { it.lender == "Propelld" && it.emiPaise == 833_300L })
+        assertTrue(r.emis.any { it.lender == "Propelld" && it.emiPaise == 750_000L })
     }
 
     @Test

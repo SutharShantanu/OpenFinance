@@ -25,3 +25,6 @@ __pycache__/
 # Signing keys (CI writes them from secrets)
 my-upload-key.jks
 *.jks
+
+# Local device test scripts (contain device serial / paths)
+test_device_suite.py

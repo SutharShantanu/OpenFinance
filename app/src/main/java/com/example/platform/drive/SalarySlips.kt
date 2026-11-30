@@ -50,7 +50,7 @@ object SalarySlips {
     private val months = listOf("jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec")
     private val monthYear = Regex("""(?i)\b(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?\s*['’`\-_ ]?\s*(\d{4}|\d{2})\b""")
 
-    /** "Sept'26 Shantanu.pdf" / "Shantanu Feb'26.pdf" / "Payslip March 2026.pdf" to "2026-09" etc. */
+    /** "Sept'26 Asha.pdf" / "Asha Feb'26.pdf" / "Payslip March 2026.pdf" to "2026-09" etc. */
     fun monthKeyFromName(name: String): String? {
         val m = monthYear.find(name) ?: return null
         val month = months.indexOf(m.groupValues[1].lowercase().take(3)) + 1

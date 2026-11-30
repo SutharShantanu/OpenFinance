@@ -13,6 +13,7 @@ tracking. Nothing is sent to a server we run, because there isn't one.
 ![Android 7.0+](https://img.shields.io/badge/Android-7.0%2B-3DDC84?logo=android&logoColor=white)
 ![Kotlin](https://img.shields.io/badge/Kotlin-2.2-7F52FF?logo=kotlin&logoColor=white)
 ![Material 3](https://img.shields.io/badge/Material-3%20Expressive-6750A4)
+[![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)](LICENSE)
 
 **[Download latest APK](https://github.com/SutharShantanu/OpenFinance/releases/latest)** &nbsp;·&nbsp;
 [Nightly build](https://github.com/SutharShantanu/OpenFinance/releases/download/nightly/OpenFinance.apk) &nbsp;·&nbsp;
@@ -69,14 +70,18 @@ adb install -r OpenFinance-vX.Y.Z.apk
 
 ### Privacy and security
 - All data stays in an on-device Room database. No analytics, no backend.
+- Android Auto Backup is turned off, so your data never goes to Google's device backup; use the app's own
+  encrypted backups below.
 - App lock with a 4-digit PIN and fingerprint unlock.
 - Backups: Google Drive app-data folder (hidden, only this app can read it; daily automatic option) or an
   encrypted `.pwbackup` file you keep yourself.
 
 ### AI, bring your own key (optional)
-- Gemini, OpenAI, Anthropic, OpenRouter, Groq or any OpenAI-compatible endpoint.
-- **Load models** lists what your key can use and picks the newest stable model.
-- The key is stored encrypted with the Android Keystore and only ever sent to that provider.
+- Gemini, OpenAI, Anthropic, OpenRouter, Groq or any OpenAI-compatible endpoint; add a key for as many as you like.
+- Each question uses the newest model your key can reach. When its quota runs out it falls back to a free
+  model, then to your other keys.
+- Keys are stored encrypted with the Android Keystore and only ever sent to their provider. Only summary
+  totals and payee names are shared, never raw SMS.
 
 ### Experience
 - Material 3 Expressive: dynamic color, expressive shapes and motion, floating short navigation bar,
@@ -107,8 +112,14 @@ Requirements: JDK 21 and the Android SDK (compileSdk 37).
 ```
 
 Debug builds sign with `./debug.keystore` when present, otherwise the standard Android debug key.
-Release builds sign with `my-upload-key.jks` (`KEYSTORE_PATH`, `STORE_PASSWORD`, `KEY_PASSWORD`) when
-provided, otherwise with the debug key.
+Release builds are shrunk with R8 and sign with `my-upload-key.jks` (`KEYSTORE_PATH`, `STORE_PASSWORD`,
+`KEY_PASSWORD`) when provided, otherwise with the same debug key, so they install over debug builds.
+
+### Distribution note
+
+OpenFinance reads, receives and (for balance enquiries) sends bank SMS. Google Play only allows these
+permissions for default SMS apps, so the app is distributed as signed APKs on GitHub Releases rather than
+on Play. F-Droid-style sideloading works as usual.
 
 ## CI and releases
 
@@ -143,3 +154,13 @@ app/src/main/java/com/example/
   platform/    SMS/notification detection, Gmail statements, Drive payslips and backup, EPFO, updates
   ui/          Compose screens (home, activity, insights, planning, settings), components, theme
 ```
+
+## Contributing
+
+Issues and pull requests are welcome. Please run `./gradlew :app:testDebugUnitTest` before opening a PR,
+and never include real SMS, statements, payslips or account numbers in tests: use made-up values.
+
+## License
+
+OpenFinance is free software under the [GNU General Public License v3.0](LICENSE): you can use, study,
+change and share it, and builds or forks you distribute must stay open under the same licence.

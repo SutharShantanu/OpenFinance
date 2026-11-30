@@ -1481,10 +1481,17 @@ private fun SettingsDetailPane(
                                 }
                                 .addOnFailureListener { viewModel.showStatusMessage("Google Drive sign-in failed: ${it.message}") }
                         }
-                        val biometricAvailable = Build.VERSION.SDK_INT >= Build.VERSION_CODES.P &&
-                            (context.getSystemService(android.hardware.biometrics.BiometricManager::class.java)
-                                ?.canAuthenticate(android.hardware.biometrics.BiometricManager.Authenticators.BIOMETRIC_STRONG) ==
-                                android.hardware.biometrics.BiometricManager.BIOMETRIC_SUCCESS)
+                        // BiometricManager exists from Android 10 and canAuthenticate(int) from 11; on Android 9 the
+                        // fingerprint prompt still works, so fall back to "has a fingerprint sensor".
+                        val biometricAvailable = when {
+                            Build.VERSION.SDK_INT >= Build.VERSION_CODES.R ->
+                                context.getSystemService(android.hardware.biometrics.BiometricManager::class.java)
+                                    ?.canAuthenticate(android.hardware.biometrics.BiometricManager.Authenticators.BIOMETRIC_STRONG) ==
+                                    android.hardware.biometrics.BiometricManager.BIOMETRIC_SUCCESS
+                            Build.VERSION.SDK_INT >= Build.VERSION_CODES.P ->
+                                context.packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_FINGERPRINT)
+                            else -> false
+                        }
                         Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
                             SectionHeader(title = "App lock")
                             Column(verticalArrangement = Arrangement.spacedBy(ListStyle.Segmented.gap)) {

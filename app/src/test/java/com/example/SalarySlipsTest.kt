@@ -7,10 +7,10 @@ import org.junit.Test
 class SalarySlipsTest {
     @Test
     fun monthFromFileNames() {
-        assertEquals("2026-09", SalarySlips.monthKeyFromName("Sept'26 Shantanu.pdf"))
-        assertEquals("2026-02", SalarySlips.monthKeyFromName("Shantanu Feb'26.pdf"))
-        assertEquals("2026-03", SalarySlips.monthKeyFromName("March'26 Shantanu.pdf"))
-        assertEquals("2026-07", SalarySlips.monthKeyFromName("July'26 Shantanu.pdf"))
+        assertEquals("2026-09", SalarySlips.monthKeyFromName("Sept'26 Asha.pdf"))
+        assertEquals("2026-02", SalarySlips.monthKeyFromName("Asha Feb'26.pdf"))
+        assertEquals("2026-03", SalarySlips.monthKeyFromName("March'26 Asha.pdf"))
+        assertEquals("2026-07", SalarySlips.monthKeyFromName("July'26 Asha.pdf"))
         assertEquals("2025-12", SalarySlips.monthKeyFromName("Payslip December 2025.pdf"))
     }
 
