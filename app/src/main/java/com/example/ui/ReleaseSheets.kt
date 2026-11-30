@@ -104,13 +104,7 @@ fun ReleaseSheetsHost(prefs: UserPreferencesRepository) {
                     Text("YOU HAVE $current", style = ExpressiveTextStyles.eyebrow, color = MaterialTheme.colorScheme.primary)
                     Text("Update available: ${r.name}", style = MaterialTheme.typography.headlineSmall)
                     if (r.changes.isNotBlank()) MarkdownText(r.changes)
-                    Button(
-                        onClick = {
-                            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(r.apkUrl ?: r.pageUrl)))
-                            sheet = null
-                        },
-                        modifier = Modifier.fillMaxWidth()
-                    ) { Text(if (r.apkUrl != null) "Download update" else "Open release") }
+                    UpdateButton(r, Modifier.fillMaxWidth())
                     TextButton(
                         onClick = { scope.launch { prefs.setDismissedUpdateTag(r.tag) }; sheet = null },
                         modifier = Modifier.fillMaxWidth()
@@ -118,5 +112,52 @@ fun ReleaseSheetsHost(prefs: UserPreferencesRepository) {
                 }
             }
         }
+    }
+}
+
+/**
+ * Downloads the release APK inside the app and opens Android's installer (asks once for the
+ * "install unknown apps" permission). Falls back to the release page when there is no APK.
+ */
+@Composable
+fun UpdateButton(release: Release, modifier: Modifier = Modifier) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var progress by remember { mutableStateOf<Float?>(null) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var file by remember { mutableStateOf<java.io.File?>(null) }
+    val apkUrl = release.apkUrl
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Button(
+            enabled = progress == null,
+            modifier = Modifier.fillMaxWidth(),
+            onClick = {
+                error = null
+                when {
+                    apkUrl == null -> context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(release.pageUrl)))
+                    !com.example.platform.update.AppUpdater.canInstall(context) -> com.example.platform.update.AppUpdater.openInstallPermission(context)
+                    file != null -> runCatching { com.example.platform.update.AppUpdater.install(context, file!!) }.onFailure { error = it.message }
+                    else -> scope.launch {
+                        progress = 0f
+                        runCatching { com.example.platform.update.AppUpdater.download(context, apkUrl) { p -> progress = p } }
+                            .onSuccess { f -> file = f; com.example.platform.update.AppUpdater.install(context, f) }
+                            .onFailure { error = it.message ?: "Download failed" }
+                        progress = null
+                    }
+                }
+            }
+        ) {
+            Text(
+                when {
+                    apkUrl == null -> "Open release"
+                    progress != null -> progress!!.let { if (it < 0) "Downloading…" else "Downloading ${(it * 100).toInt()}%" }
+                    !com.example.platform.update.AppUpdater.canInstall(context) -> "Allow installing updates"
+                    file != null -> "Install update"
+                    else -> "Download and install"
+                }
+            )
+        }
+        progress?.takeIf { it >= 0 }?.let { androidx.compose.material3.LinearProgressIndicator(progress = { it }, modifier = Modifier.fillMaxWidth()) }
+        error?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
     }
 }

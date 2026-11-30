@@ -1677,12 +1677,9 @@ private fun SettingsDetailPane(
                                         style = MaterialTheme.typography.titleMediumEmphasized
                                     )
                                     releaseError?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+                                    if (hasUpdate) com.example.ui.UpdateButton(newest!!, Modifier.fillMaxWidth())
                                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                        if (hasUpdate) {
-                                            Button(onClick = {
-                                                context.startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(newest!!.apkUrl ?: newest.pageUrl)))
-                                            }, shapes = appButtonShapes()) { Text(if (newest!!.apkUrl != null) "Download update" else "Open release") }
-                                        }
+
                                         OutlinedButton(onClick = { checkTick++ }, shapes = appButtonShapes()) { Text("Check again") }
                                         TextButton(onClick = {
                                             context.startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(com.example.platform.update.GitHubReleases.REPO_URL)))
