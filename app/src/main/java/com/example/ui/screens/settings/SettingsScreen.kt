@@ -953,6 +953,25 @@ private fun SettingsDetailPane(
             navigationIcon = {
                 if (showBack) RoundBackButton(onClick = onBack)
             },
+            actions = {
+                // Accounts & Cards: scan bank SMS and sync all cards as one connected button group (like Home's header).
+                if (section == SettingsSection.ACCOUNTS) com.example.ui.components.HeaderButtonGroup(
+                    actions = listOf(
+                        com.example.ui.components.MenuAction(
+                            icon = Icons.Filled.Sms,
+                            label = "Scan bank SMS",
+                            testTag = "btn_link_bank_sim",
+                            onClick = onOpenDiscovery
+                        ),
+                        com.example.ui.components.MenuAction(
+                            icon = Icons.Filled.Sync,
+                            label = if (p.gmailConnected) "Sync all (SMS + statements)" else "Sync all from SMS",
+                            onClick = { if (p.gmailConnected) viewModel.syncEmailStatements() else viewModel.syncFromSms() }
+                        )
+                    ),
+                    modifier = Modifier.padding(end = 8.dp)
+                )
+            },
             colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background)
         )
 
@@ -970,17 +989,6 @@ private fun SettingsDetailPane(
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
-                            Button(
-                                onClick = onOpenDiscovery,
-                                shapes = appButtonShapes(),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .testTag("btn_link_bank_sim")
-                            ) {
-                                Icon(Icons.Filled.Sms, contentDescription = null, modifier = Modifier.size(16.dp))
-                                Spacer(Modifier.width(6.dp))
-                                Text("Scan bank SMS now", maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            }
                         }
                     }
 
@@ -1004,11 +1012,6 @@ private fun SettingsDetailPane(
                                 )
                             } else {
                                 val syncCards = { if (p.gmailConnected) viewModel.syncEmailStatements() else viewModel.syncFromSms() }
-                                FilledTonalButton(onClick = syncCards, shapes = appButtonShapes(), modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp)) {
-                                    Icon(Icons.Filled.Sync, contentDescription = null, modifier = Modifier.size(16.dp))
-                                    Spacer(Modifier.width(6.dp))
-                                    Text(if (p.gmailConnected) "Sync all cards (SMS + statements)" else "Sync all cards from SMS")
-                                }
                                 val loans by viewModel.loans.collectAsStateWithLifecycle()
                                 Column(verticalArrangement = Arrangement.spacedBy(ListStyle.Segmented.gap)) {
                                     cards.forEach { cs ->
