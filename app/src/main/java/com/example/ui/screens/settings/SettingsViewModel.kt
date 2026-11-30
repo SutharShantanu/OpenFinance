@@ -217,12 +217,6 @@ class SettingsViewModel(
 
     private val aiService = com.example.data.ai.ByokAiService()
 
-    /** Live model list for the chosen provider; uses the stored key when no new key was typed. */
-    suspend fun loadAiModels(provider: AiProviderType, baseUrl: String, typedKey: String): List<String> {
-        val key = typedKey.trim().ifBlank { prefsRepo.getDecryptedAiKey() }
-        require(key.isNotBlank()) { "Enter your API key first" }
-        return aiService.listModels(provider, baseUrl.ifBlank { provider.defaultBaseUrl }, key)
-    }
 
     // Salary lives in Settings: it is a baseline (drives Health & income), not a monthly plan.
     val salaryRecords: StateFlow<List<com.example.data.local.entity.SalaryRecordEntity>> = repo.salaryRecords
@@ -387,23 +381,13 @@ class SettingsViewModel(
         }
     }
 
-    fun saveAiConfig(
-        enabled: Boolean,
-        provider: AiProviderType,
-        modelName: String,
-        baseUrl: String,
-        rawApiKey: String?,
-        consentGranted: Boolean,
-        shareCategories: Boolean,
-        shareBudgets: Boolean,
-        shareDebt: Boolean
-    ) {
+    fun saveAiConfig(u: AiSettingsUpdate) {
         viewModelScope.launch {
             prefsRepo.saveAiConfig(
-                enabled, provider, modelName, baseUrl, rawApiKey,
-                consentGranted, shareCategories, shareBudgets, shareDebt
+                u.enabled, u.primary, u.baseUrl, u.newKeys, u.removedKeys,
+                u.consent, u.shareCategories, u.shareBudgets, u.shareDebt
             )
-            messageFlow.value = "AI configuration saved securely via Android Keystore."
+            messageFlow.value = "AI settings saved; keys are encrypted with the Android Keystore."
         }
     }
 

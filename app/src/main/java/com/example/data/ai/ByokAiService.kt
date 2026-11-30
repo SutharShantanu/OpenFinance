@@ -25,7 +25,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 sealed interface AiInsightResult {
-    data class Success(val answer: String, val disclaimer: String) : AiInsightResult
+    data class Success(val answer: String, val disclaimer: String, val modelUsed: String = "") : AiInsightResult
     data class Failure(val message: String) : AiInsightResult
 }
 
@@ -40,7 +40,7 @@ class ByokAiService {
         question: String,
         monthKey: String,
         prefs: UserPreferences,
-        apiKey: String,
+        keys: Map<AiProviderType, String>,
         transactions: List<TransactionEntity>,
         categories: List<CategoryEntity>,
         budgets: List<BudgetEntity>,
@@ -55,7 +55,7 @@ class ByokAiService {
                 "AI Assistant is disabled or privacy consent has not been granted."
             )
         }
-        if (apiKey.isBlank()) {
+        if (keys.isEmpty()) {
             return@withContext AiInsightResult.Failure(
                 "No API key saved. Configure your BYOK key in Settings > AI Assistant."
             )
@@ -91,22 +91,48 @@ class ByokAiService {
             User Question: $question
         """.trimIndent()
 
-        return@withContext when (prefs.aiProvider) {
-            AiProviderType.GEMINI -> callGemini(
-                baseUrl = prefs.aiBaseUrl,
-                model = prefs.aiModelName,
-                apiKey = apiKey,
-                systemInstruction = systemInstruction,
-                userPrompt = userPrompt
-            )
-            else -> callOpenAiCompatible(
-                baseUrl = prefs.aiBaseUrl,
-                model = prefs.aiModelName,
-                apiKey = apiKey,
-                systemInstruction = systemInstruction,
-                userPrompt = userPrompt
-            )
+        return@withContext complete(prefs, keys, systemInstruction, userPrompt)
+    }
+
+    // Newest-first chat models per provider+key, listed once per app run.
+    private val modelCache = java.util.concurrent.ConcurrentHashMap<String, List<String>>()
+
+    private fun isQuotaError(msg: String) =
+        Regex("""(?i)quota|rate.?limit|429|exceeded|exhausted|insufficient|billing|credit balance|too many requests""").containsMatchIn(msg)
+
+    /** Models a provider gives away on a free tier, best first, from its live list. */
+    private fun freeModels(provider: AiProviderType, models: List<String>): List<String> = when (provider) {
+        AiProviderType.GEMINI -> models.filter { it.contains("flash-lite", true) } + models.filter { it.contains("flash", true) && !it.contains("lite", true) }
+        AiProviderType.OPENROUTER -> models.filter { it.endsWith(":free") }
+        AiProviderType.GROQ -> models.drop(1) // Groq's models all have a free tier
+        else -> emptyList()
+    }
+
+    /**
+     * Runs one prompt with automatic model choice and fallback: the primary provider's newest model,
+     * then its free-tier models when the quota is used up, then the same for every other provider
+     * the user saved a key for. Returns the first answer, or the last error.
+     */
+    private suspend fun complete(prefs: UserPreferences, keys: Map<AiProviderType, String>, system: String, user: String): AiInsightResult {
+        val order = listOf(prefs.aiProvider) + keys.keys.filter { it != prefs.aiProvider }
+        var last: AiInsightResult = AiInsightResult.Failure("No API key saved. Configure your BYOK key in Settings > AI Assistant.")
+        for (provider in order) {
+            val key = keys[provider] ?: continue
+            val base = if (provider == prefs.aiProvider) prefs.aiBaseUrl else provider.defaultBaseUrl
+            val models = runCatching { modelCache.getOrPut("${provider.name}:${key.hashCode()}") { listModels(provider, base, key) } }
+                .getOrDefault(emptyList())
+                .ifEmpty { listOf(provider.defaultModel) }
+            val candidates = (listOf(models.first()) + freeModels(provider, models)).distinct().take(4)
+            for (model in candidates) {
+                val r = if (provider == AiProviderType.GEMINI) callGemini(base, model, key, system, user)
+                else callOpenAiCompatible(base, model, key, system, user)
+                if (r is AiInsightResult.Success) return r.copy(modelUsed = "${provider.label} · $model")
+                last = r
+                // Only a used-up quota is worth another model from the same provider.
+                if (r is AiInsightResult.Failure && !isQuotaError(r.message)) break
+            }
         }
+        return last
     }
 
     private fun buildSanitizedAggregateContext(
@@ -271,11 +297,11 @@ class ByokAiService {
      */
     suspend fun categorizePayees(
         prefs: UserPreferences,
-        apiKey: String,
+        keys: Map<AiProviderType, String>,
         payees: List<Pair<String, Boolean>>, // name to isIncome
         categories: List<CategoryEntity>
     ): Map<String, String>? = withContext(Dispatchers.IO) {
-        if (!prefs.aiEnabled || !prefs.aiConsentGranted || apiKey.isBlank() || payees.isEmpty()) return@withContext null
+        if (!prefs.aiEnabled || !prefs.aiConsentGranted || keys.isEmpty() || payees.isEmpty()) return@withContext null
         val catList = categories.joinToString("\n") { "${it.id}: ${it.name} (${it.type.lowercase()})" }
         val system = """
             You file Indian bank and UPI transactions into categories using only the payee name.
@@ -287,8 +313,7 @@ class ByokAiService {
         """.trimIndent()
         val user = "Categories:\n$catList\n\nPayees:\n" +
             payees.joinToString("\n") { (name, income) -> "- $name (${if (income) "income" else "expense"})" }
-        val result = if (prefs.aiProvider == AiProviderType.GEMINI) callGemini(prefs.aiBaseUrl, prefs.aiModelName, apiKey, system, user)
-        else callOpenAiCompatible(prefs.aiBaseUrl, prefs.aiModelName, apiKey, system, user)
+        val result = complete(prefs, keys, system, user)
         if (result is AiInsightResult.Failure) android.util.Log.w("OpenFinance", "AI categorize failed: ${result.message}")
         val text = (result as? AiInsightResult.Success)?.answer ?: return@withContext null
         parsePayeeCategories(text, categories.map { it.id }.toSet())

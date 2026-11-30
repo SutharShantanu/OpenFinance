@@ -163,12 +163,12 @@ class InsightsViewModel(
             aiLoadingFlow.value = true
             aiResultFlow.value = null
             val prefs = prefsRepo.preferences.first()
-            val key = prefsRepo.getDecryptedAiKey()
+            val keys = prefsRepo.getAiKeys()
             val result = aiService.askFinancialQuestion(
                 question = question,
                 monthKey = selectedMonth.value,
                 prefs = prefs,
-                apiKey = key,
+                keys = keys,
                 transactions = repo.transactions.first(),
                 categories = repo.categories.first(),
                 budgets = repo.budgets.first(),

@@ -15,9 +15,15 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.StarBorder
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
@@ -35,6 +41,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.Surface
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
@@ -73,36 +80,48 @@ private fun DialogErrorText(errorMsg: String?) {
     }
 }
 
+/** What the AI settings sheet saves: primary provider, keys added or removed, consent and data scope. */
+data class AiSettingsUpdate(
+    val enabled: Boolean,
+    val primary: AiProviderType,
+    val baseUrl: String,
+    val newKeys: Map<AiProviderType, String>,
+    val removedKeys: Set<AiProviderType>,
+    val consent: Boolean,
+    val shareCategories: Boolean,
+    val shareBudgets: Boolean,
+    val shareDebt: Boolean
+)
+
+/**
+ * Private AI (bring your own key). One key per provider, as many providers as you like; the
+ * starred one is asked first. The model is picked automatically (newest available), and when its
+ * quota runs out the assistant falls back to a free model, then to your other keys.
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ByokAiConfigSheet(
     prefs: UserPreferences,
-    onSave: (Boolean, AiProviderType, String, String, String?, Boolean, Boolean, Boolean, Boolean) -> Unit,
+    onSave: (AiSettingsUpdate) -> Unit,
     onDisconnect: () -> Unit,
-    onDismiss: () -> Unit,
-    loadModels: suspend (AiProviderType, String, String) -> List<String> = { _, _, _ -> emptyList() }
+    onDismiss: () -> Unit
 ) {
     var enabled by remember { mutableStateOf(prefs.aiEnabled) }
-    var models by remember { mutableStateOf<List<String>>(emptyList()) }
-    var loadingModels by remember { mutableStateOf(false) }
-    val modelScope = androidx.compose.runtime.rememberCoroutineScope()
-    var provider by remember { mutableStateOf(prefs.aiProvider) }
-    var modelName by remember { mutableStateOf(prefs.aiModelName) }
+    var primary by remember { mutableStateOf(prefs.aiProvider) }
     var baseUrl by remember { mutableStateOf(prefs.aiBaseUrl) }
-    var apiKeyInput by remember { mutableStateOf("") }
+    var newKeys by remember { mutableStateOf(mapOf<AiProviderType, String>()) }
+    var removed by remember { mutableStateOf(setOf<AiProviderType>()) }
+    var editing by remember { mutableStateOf<AiProviderType?>(if (prefs.aiKeyProviders.isEmpty()) prefs.aiProvider else null) }
+    var keyInput by remember { mutableStateOf("") }
     var keyVisible by remember { mutableStateOf(false) }
     var consent by remember { mutableStateOf(prefs.aiConsentGranted) }
     var shareCat by remember { mutableStateOf(prefs.aiShareCategories) }
     var shareBud by remember { mutableStateOf(prefs.aiShareBudgets) }
     var shareDebt by remember { mutableStateOf(prefs.aiShareDebt) }
     var errorMsg by remember { mutableStateOf<String?>(null) }
+    fun hasKey(p: AiProviderType) = p in newKeys || (p in prefs.aiKeyProviders && p !in removed)
 
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = sheetState
-    ) {
+    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -111,216 +130,172 @@ fun ByokAiConfigSheet(
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp)
                 .padding(bottom = 24.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text("Private AI", style = MaterialTheme.typography.titleLarge)
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("Private AI", style = MaterialTheme.typography.headlineSmall)
                     Text(
-                        "Use your own API key. Requests go straight from this phone to the provider.",
+                        "Your own API keys. Requests go straight from this phone to the provider.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
-                IconButton(
-                    onClick = onDismiss,
-                    modifier = Modifier.minimumInteractiveComponentSize()
-                ) {
+                IconButton(onClick = onDismiss, modifier = Modifier.minimumInteractiveComponentSize()) {
                     Icon(Icons.Filled.Close, contentDescription = "Close")
                 }
             }
 
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 48.dp)
-                    .toggleable(value = enabled, role = Role.Switch, onValueChange = { enabled = it; errorMsg = null }),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text("Enable AI Assistant", style = MaterialTheme.typography.titleSmall)
-                Switch(checked = enabled, onCheckedChange = null)
+            Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainerHigh) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 56.dp)
+                        .toggleable(value = enabled, role = Role.Switch, onValueChange = { enabled = it; errorMsg = null })
+                        .padding(horizontal = 16.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("AI Assistant", style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
+                    Switch(checked = enabled, onCheckedChange = null)
+                }
             }
 
-            Row(
-                modifier = Modifier.horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                AiProviderType.entries.forEach { p ->
-                    FilterChip(
-                        selected = provider == p,
-                        onClick = {
-                            provider = p
-                            modelName = p.defaultModel
-                            baseUrl = p.defaultBaseUrl
-                            models = emptyList()
-                            errorMsg = null
-                        },
-                        label = { Text(p.label) }
+            // How the model is chosen: nothing to pick or load.
+            Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.secondaryContainer, contentColor = MaterialTheme.colorScheme.onSecondaryContainer) {
+                Row(Modifier.padding(14.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Icon(Icons.Filled.AutoAwesome, contentDescription = null)
+                    Text(
+                        "Always uses the newest model your key can reach. If its quota runs out, it switches to a free model, then to your other keys, in the order below.",
+                        style = MaterialTheme.typography.bodySmall
                     )
                 }
             }
 
-            if (provider == AiProviderType.OPENAI_COMPATIBLE) {
-                OutlinedTextField(
-                    value = baseUrl,
-                    onValueChange = { baseUrl = it; errorMsg = null },
-                    label = { Text("Base URL (OpenAI-compatible)") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-            }
-            OutlinedTextField(
-                value = apiKeyInput,
-                onValueChange = { apiKeyInput = it; errorMsg = null },
-                label = { Text(if (prefs.hasAiKey) "Replace API Key (Stored Encrypted)" else "API Key") },
-                visualTransformation = if (keyVisible) VisualTransformation.None else PasswordVisualTransformation(),
-                trailingIcon = {
-                    IconButton(onClick = { keyVisible = !keyVisible }) {
-                        Icon(
-                            if (keyVisible) Icons.Filled.VisibilityOff else Icons.Filled.Visibility,
-                            contentDescription = if (keyVisible) "Hide API key" else "Show API key"
-                        )
+            Text("API keys", style = MaterialTheme.typography.titleSmall)
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                AiProviderType.entries.forEachIndexed { i, p ->
+                    val saved = hasKey(p)
+                    val shape = when {
+                        AiProviderType.entries.size == 1 -> MaterialTheme.shapes.large
+                        i == 0 -> RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp, bottomStart = 6.dp, bottomEnd = 6.dp)
+                        i == AiProviderType.entries.lastIndex -> RoundedCornerShape(topStart = 6.dp, topEnd = 6.dp, bottomStart = 20.dp, bottomEnd = 20.dp)
+                        else -> RoundedCornerShape(6.dp)
                     }
-                },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth()
-            )
-
-            // Model: load the provider's live list with this key and preselect the newest.
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(
-                    enabled = !loadingModels && (apiKeyInput.isNotBlank() || prefs.hasAiKey),
-                    onClick = {
-                        loadingModels = true
-                        errorMsg = null
-                        modelScope.launch {
-                            runCatching { loadModels(provider, baseUrl, apiKeyInput) }
-                                .onSuccess { list ->
-                                    models = list.take(12)
-                                    list.firstOrNull()?.let { modelName = it }
-                                    if (list.isEmpty()) errorMsg = "No chat models returned for this key."
+                    Surface(
+                        onClick = { editing = if (editing == p) null else p; keyInput = ""; errorMsg = null },
+                        shape = shape,
+                        color = if (editing == p) MaterialTheme.colorScheme.surfaceContainerHighest else MaterialTheme.colorScheme.surfaceContainerLow
+                    ) {
+                        Column(Modifier.padding(horizontal = 14.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Column(Modifier.weight(1f)) {
+                                    Text(p.label, style = MaterialTheme.typography.titleSmall)
+                                    Text(
+                                        when {
+                                            !saved -> "No key"
+                                            primary == p -> "Key saved · asked first"
+                                            else -> "Key saved · fallback"
+                                        },
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = if (saved) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
                                 }
-                                .onFailure { errorMsg = it.message ?: "Couldn't load models" }
-                            loadingModels = false
+                                if (saved) IconButton(onClick = { primary = p }) {
+                                    Icon(
+                                        if (primary == p) Icons.Filled.Star else Icons.Filled.StarBorder,
+                                        contentDescription = if (primary == p) "${p.label} is asked first" else "Ask ${p.label} first",
+                                        tint = if (primary == p) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                Icon(if (editing == p) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore, contentDescription = null)
+                            }
+                            if (editing == p) {
+                                if (p == AiProviderType.OPENAI_COMPATIBLE) OutlinedTextField(
+                                    value = baseUrl,
+                                    onValueChange = { baseUrl = it },
+                                    label = { Text("Base URL") },
+                                    singleLine = true,
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                                OutlinedTextField(
+                                    value = keyInput,
+                                    onValueChange = { keyInput = it; errorMsg = null },
+                                    label = { Text(if (saved) "Replace ${p.label} key" else "${p.label} API key") },
+                                    visualTransformation = if (keyVisible) VisualTransformation.None else PasswordVisualTransformation(),
+                                    trailingIcon = {
+                                        IconButton(onClick = { keyVisible = !keyVisible }) {
+                                            Icon(if (keyVisible) Icons.Filled.VisibilityOff else Icons.Filled.Visibility, contentDescription = if (keyVisible) "Hide API key" else "Show API key")
+                                        }
+                                    },
+                                    singleLine = true,
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    androidx.compose.material3.FilledTonalButton(
+                                        enabled = keyInput.isNotBlank(),
+                                        onClick = {
+                                            newKeys = newKeys + (p to keyInput.trim())
+                                            removed = removed - p
+                                            if (!hasKey(primary) || primary !in prefs.aiKeyProviders && primary !in newKeys) primary = p
+                                            editing = null
+                                            keyInput = ""
+                                        }
+                                    ) { Text(if (saved) "Replace key" else "Add key") }
+                                    if (saved) TextButton(onClick = {
+                                        newKeys = newKeys - p
+                                        removed = removed + p
+                                        if (primary == p) primary = AiProviderType.entries.firstOrNull { it != p && hasKey(it) } ?: p
+                                        editing = null
+                                    }) { Text("Remove", color = MaterialTheme.colorScheme.error) }
+                                }
+                            }
                         }
-                    }
-                ) { Text(if (loadingModels) "Loading…" else "Load models") }
-                Text(
-                    "Model: $modelName",
-                    style = MaterialTheme.typography.bodySmall,
-                    maxLines = 1,
-                    modifier = Modifier.weight(1f)
-                )
-            }
-            if (models.isNotEmpty()) {
-                Row(
-                    modifier = Modifier.horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    models.forEachIndexed { idx, m ->
-                        FilterChip(
-                            selected = modelName == m,
-                            onClick = { modelName = m },
-                            label = { Text(if (idx == 0) "$m · newest" else m) }
-                        )
                     }
                 }
             }
 
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 48.dp)
-                    .toggleable(value = consent, role = Role.Checkbox, onValueChange = { consent = it; errorMsg = null }),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Checkbox(checked = consent, onCheckedChange = null)
-                Text(
-                    "I consent to sending selected summary totals (never raw SMS/notifications) to this provider.",
-                    style = MaterialTheme.typography.bodySmall,
-                    modifier = Modifier.weight(1f)
-                )
-            }
-
-            Text("Data Scope", style = MaterialTheme.typography.labelLarge)
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 48.dp)
-                    .toggleable(value = shareCat, role = Role.Checkbox, onValueChange = { shareCat = it }),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Checkbox(checked = shareCat, onCheckedChange = null)
-                Text("Category Totals", style = MaterialTheme.typography.bodySmall)
-            }
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 48.dp)
-                    .toggleable(value = shareBud, role = Role.Checkbox, onValueChange = { shareBud = it }),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Checkbox(checked = shareBud, onCheckedChange = null)
-                Text("Budgets & Goals", style = MaterialTheme.typography.bodySmall)
-            }
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 48.dp)
-                    .toggleable(value = shareDebt, role = Role.Checkbox, onValueChange = { shareDebt = it }),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Checkbox(checked = shareDebt, onCheckedChange = null)
-                Text("Card & Loan Debt Summary", style = MaterialTheme.typography.bodySmall)
+            Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainerLow) {
+                Column(Modifier.padding(vertical = 6.dp)) {
+                    listOf(
+                        Triple("I consent to sending summary totals (never raw SMS) to these providers", consent) { v: Boolean -> consent = v; errorMsg = null },
+                        Triple("Share category totals", shareCat) { v: Boolean -> shareCat = v },
+                        Triple("Share budgets & goals", shareBud) { v: Boolean -> shareBud = v },
+                        Triple("Share card & loan debt", shareDebt) { v: Boolean -> shareDebt = v }
+                    ).forEach { (label, checked, set) ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 48.dp)
+                                .toggleable(value = checked, role = Role.Checkbox, onValueChange = set)
+                                .padding(horizontal = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Checkbox(checked = checked, onCheckedChange = null)
+                            Text(label, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+                        }
+                    }
+                }
             }
 
             DialogErrorText(errorMsg)
 
-            if (prefs.hasAiKey) {
-                OutlinedButton(
-                    onClick = { onDisconnect(); onDismiss() },
-                    shape = CircleShape,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = 48.dp)
-                ) {
-                    Text("Disconnect & Wipe Stored Key")
-                }
-            }
-
             Button(
                 onClick = {
-                    if (enabled) {
-                        if (!consent) {
-                            errorMsg = "Please grant consent to enable the AI Assistant."
-                            return@Button
-                        }
-                        if (modelName.isBlank() || baseUrl.isBlank()) {
-                            errorMsg = "Model ID and Base URL are required."
-                            return@Button
-                        }
-                        if (!prefs.hasAiKey && apiKeyInput.isBlank()) {
-                            errorMsg = "Enter an API key or disable the AI Assistant."
-                            return@Button
-                        }
-                    }
-                    onSave(
-                        enabled, provider, modelName.trim(), baseUrl.trim(),
-                        apiKeyInput.trim().takeIf { it.isNotBlank() },
-                        consent, shareCat, shareBud, shareDebt
-                    )
+                    val anyKey = AiProviderType.entries.any { hasKey(it) }
+                    if (enabled && !consent) { errorMsg = "Please grant consent to enable the AI Assistant."; return@Button }
+                    if (enabled && !anyKey) { errorMsg = "Add at least one API key, or turn the assistant off."; return@Button }
+                    val first = if (hasKey(primary)) primary else AiProviderType.entries.firstOrNull { hasKey(it) } ?: primary
+                    onSave(AiSettingsUpdate(enabled, first, baseUrl.trim(), newKeys, removed, consent, shareCat, shareBud, shareDebt))
                     onDismiss()
                 },
                 shape = CircleShape,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 50.dp)
-            ) { Text("Save AI Settings") }
+                modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp)
+            ) { Text("Save") }
+
+            if (prefs.hasAiKey) TextButton(
+                onClick = { onDisconnect(); onDismiss() },
+                modifier = Modifier.fillMaxWidth()
+            ) { Text("Turn off and wipe all keys", color = MaterialTheme.colorScheme.error) }
         }
     }
 }

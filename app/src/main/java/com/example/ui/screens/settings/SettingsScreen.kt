@@ -494,17 +494,16 @@ fun SettingsScreen(
     if (showAiConfig) {
         ByokAiConfigSheet(
             prefs = state.prefs,
-            onSave = { enabled, provider, modelName, baseUrl, key, consent, cats, budgets, debt ->
+            onSave = { update ->
                 haptic(ExpressiveHaptic.Confirm)
-                viewModel.saveAiConfig(enabled, provider, modelName, baseUrl, key, consent, cats, budgets, debt)
+                viewModel.saveAiConfig(update)
                 showAiConfig = false
             },
             onDisconnect = {
                 viewModel.disconnectAi()
                 showAiConfig = false
             },
-            onDismiss = { showAiConfig = false },
-            loadModels = viewModel::loadAiModels
+            onDismiss = { showAiConfig = false }
         )
     }
 
@@ -1423,7 +1422,7 @@ private fun SettingsDetailPane(
                                 index = 0,
                                 count = 1,
                                 headline = "Private AI (bring your own key)",
-                                supporting = if (p.aiEnabled && p.hasAiKey) "${p.aiProvider.label} · ${p.aiModelName}" else "Optional: ask questions about your money with your own API key",
+                                supporting = if (p.aiEnabled && p.hasAiKey) "${p.aiProvider.label} first" + (if (p.aiKeyProviders.size > 1) " · ${p.aiKeyProviders.size - 1} fallback key${if (p.aiKeyProviders.size > 2) "s" else ""}" else "") + " · newest model, auto" else "Optional: ask questions about your money with your own API key",
                                 onClick = onOpenAiConfig,
                                 leading = { Icon(Icons.Filled.AutoAwesome, contentDescription = null) },
                                 trailing = { ProvenanceBadge(if (p.aiEnabled && p.hasAiKey) "On" else "Set up") }

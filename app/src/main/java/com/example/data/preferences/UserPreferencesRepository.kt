@@ -77,6 +77,8 @@ data class UserPreferences(
     val aiModelName: String = AiProviderType.GEMINI.defaultModel,
     val aiBaseUrl: String = AiProviderType.GEMINI.defaultBaseUrl,
     val hasAiKey: Boolean = false,
+    /** Providers with a saved API key; the AI falls back through them in order after [aiProvider]. */
+    val aiKeyProviders: Set<AiProviderType> = emptySet(),
     val aiConsentGranted: Boolean = false,
     val aiShareCategories: Boolean = true,
     val aiShareBudgets: Boolean = true,
@@ -125,7 +127,9 @@ class UserPreferencesRepository(private val context: Context) {
         val AI_PROVIDER = stringPreferencesKey("ai_provider")
         val AI_MODEL = stringPreferencesKey("ai_model")
         val AI_BASE_URL = stringPreferencesKey("ai_base_url")
-        val AI_ENCRYPTED_KEY = stringPreferencesKey("ai_encrypted_key")
+        val AI_ENCRYPTED_KEY = stringPreferencesKey("ai_encrypted_key") // legacy single key, read as the primary provider's
+        val AI_KEYS_ENC = stringPreferencesKey("ai_keys_enc") // Keystore-encrypted JSON {provider: key}
+        val AI_KEY_PROVIDERS = stringSetPreferencesKey("ai_key_providers") // which providers have a key (no secrets)
         val AI_CONSENT = booleanPreferencesKey("ai_consent")
         val AI_SHARE_CATEGORIES = booleanPreferencesKey("ai_share_categories")
         val AI_SHARE_BUDGETS = booleanPreferencesKey("ai_share_budgets")
@@ -180,7 +184,9 @@ class UserPreferencesRepository(private val context: Context) {
             aiProvider = provider,
             aiModelName = prefs[Keys.AI_MODEL]?.takeIf { it.isNotBlank() } ?: provider.defaultModel,
             aiBaseUrl = prefs[Keys.AI_BASE_URL]?.takeIf { it.isNotBlank() } ?: provider.defaultBaseUrl,
-            hasAiKey = !prefs[Keys.AI_ENCRYPTED_KEY].isNullOrEmpty(),
+            hasAiKey = !prefs[Keys.AI_ENCRYPTED_KEY].isNullOrEmpty() || !prefs[Keys.AI_KEY_PROVIDERS].isNullOrEmpty(),
+            aiKeyProviders = (prefs[Keys.AI_KEY_PROVIDERS].orEmpty().mapNotNull { n -> AiProviderType.entries.firstOrNull { it.name == n } } +
+                listOfNotNull(provider.takeIf { !prefs[Keys.AI_ENCRYPTED_KEY].isNullOrEmpty() })).toSet(),
             aiConsentGranted = prefs[Keys.AI_CONSENT] ?: false,
             aiShareCategories = prefs[Keys.AI_SHARE_CATEGORIES] ?: true,
             aiShareBudgets = prefs[Keys.AI_SHARE_BUDGETS] ?: true,
@@ -279,25 +285,32 @@ class UserPreferencesRepository(private val context: Context) {
         return matched
     }
 
+    /**
+     * Saves AI settings. [newKeys] adds or replaces keys per provider, [removedKeys] deletes them;
+     * all keys live in one Keystore-encrypted JSON blob. The model is no longer stored: the newest
+     * one is picked at call time.
+     */
     suspend fun saveAiConfig(
         enabled: Boolean,
-        provider: AiProviderType,
-        modelName: String,
+        primary: AiProviderType,
         baseUrl: String,
-        rawApiKey: String?,
+        newKeys: Map<AiProviderType, String>,
+        removedKeys: Set<AiProviderType>,
         consentGranted: Boolean,
         shareCategories: Boolean,
         shareBudgets: Boolean,
         shareDebt: Boolean
     ) {
+        val keys = (getAiKeys() - removedKeys + newKeys.mapValues { it.value.trim() }).filterValues { it.isNotBlank() }
         context.dataStore.edit { prefs ->
             prefs[Keys.AI_ENABLED] = enabled
-            prefs[Keys.AI_PROVIDER] = provider.name
-            prefs[Keys.AI_MODEL] = modelName.ifBlank { provider.defaultModel }
-            prefs[Keys.AI_BASE_URL] = baseUrl.ifBlank { provider.defaultBaseUrl }
-            if (rawApiKey != null && rawApiKey.isNotBlank()) {
-                prefs[Keys.AI_ENCRYPTED_KEY] = KeystoreCryptoManager.encrypt(rawApiKey.trim())
-            }
+            prefs[Keys.AI_PROVIDER] = primary.name
+            prefs[Keys.AI_BASE_URL] = baseUrl.ifBlank { primary.defaultBaseUrl }
+            prefs[Keys.AI_KEYS_ENC] = KeystoreCryptoManager.encrypt(
+                org.json.JSONObject().apply { keys.forEach { (p, k) -> put(p.name, k) } }.toString()
+            )
+            prefs[Keys.AI_KEY_PROVIDERS] = keys.keys.map { it.name }.toSet()
+            prefs.remove(Keys.AI_ENCRYPTED_KEY) // migrated into AI_KEYS_ENC
             prefs[Keys.AI_CONSENT] = consentGranted
             prefs[Keys.AI_SHARE_CATEGORIES] = shareCategories
             prefs[Keys.AI_SHARE_BUDGETS] = shareBudgets
@@ -310,16 +323,26 @@ class UserPreferencesRepository(private val context: Context) {
             prefs[Keys.AI_ENABLED] = false
             prefs[Keys.AI_CONSENT] = false
             prefs.remove(Keys.AI_ENCRYPTED_KEY)
+            prefs.remove(Keys.AI_KEYS_ENC)
+            prefs.remove(Keys.AI_KEY_PROVIDERS)
         }
     }
 
-    suspend fun getDecryptedAiKey(): String {
-        var key = ""
-        context.dataStore.edit { prefs ->
-            val encrypted = prefs[Keys.AI_ENCRYPTED_KEY].orEmpty()
-            key = KeystoreCryptoManager.decrypt(encrypted)
+    /** Every saved API key by provider (decrypted, on-device only). A legacy single key counts as the primary's. */
+    suspend fun getAiKeys(): Map<AiProviderType, String> {
+        val prefs = context.dataStore.data.first()
+        val map = mutableMapOf<AiProviderType, String>()
+        prefs[Keys.AI_KEYS_ENC]?.takeIf { it.isNotBlank() }?.let { enc ->
+            runCatching {
+                val o = org.json.JSONObject(KeystoreCryptoManager.decrypt(enc))
+                o.keys().forEach { n -> AiProviderType.entries.firstOrNull { it.name == n }?.let { map[it] = o.getString(n) } }
+            }
         }
-        return key
+        prefs[Keys.AI_ENCRYPTED_KEY]?.takeIf { it.isNotBlank() }?.let { legacy ->
+            val primary = AiProviderType.entries.firstOrNull { it.name == prefs[Keys.AI_PROVIDER] } ?: AiProviderType.GEMINI
+            map.putIfAbsent(primary, KeystoreCryptoManager.decrypt(legacy))
+        }
+        return map.filterValues { it.isNotBlank() }
     }
 
     suspend fun setDemoDataLoaded(loaded: Boolean) {

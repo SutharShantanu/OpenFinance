@@ -337,7 +337,7 @@ class FinanceRepository(
             .filter { merchantKey(it.merchant) !in aiAsked }.take(60)
         if (ask.isEmpty()) return 0
         val payees = ask.map { it.merchant.trim() to (it.type == TransactionType.INCOME.name) }
-        val answer = ai.categorizePayees(prefs, prefsRepo.getDecryptedAiKey(), payees, cats) ?: return 0
+        val answer = ai.categorizePayees(prefs, prefsRepo.getAiKeys(), payees, cats) ?: return 0
         ask.forEach { tx -> merchantKey(tx.merchant)?.let(aiAsked::add) }
         val picks = answer.mapNotNull { (name, id) -> merchantKey(name)?.let { it to id } }.toMap()
         val byId = cats.associateBy { it.id }
