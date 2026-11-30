@@ -50,7 +50,9 @@ class ByokAiService {
         salaryRecords: List<SalaryRecordEntity> = emptyList(),
         recurringPayments: List<RecurringPaymentEntity> = emptyList(),
         /** Earlier question/answer pairs of this chat, oldest first, so follow-ups have context. */
-        history: List<Pair<String, String>> = emptyList()
+        history: List<Pair<String, String>> = emptyList(),
+        /** A document the user attached (name to text), read on-device; its text goes with this question only. */
+        document: Pair<String, String>? = null
     ): AiInsightResult = withContext(Dispatchers.IO) {
         if (!prefs.aiEnabled || !prefs.aiConsentGranted) {
             return@withContext AiInsightResult.Failure(
@@ -90,6 +92,7 @@ class ByokAiService {
             Sanitized Financial Summary ($monthKey):
             $summaryContext
 
+            ${document?.let { (n, t) -> "Attached document \"$n\" (text extracted on the user's phone):\n<<<\n$t\n>>>\n" } ?: ""}
             User Question: $question
         """.trimIndent().let { base ->
             if (history.isEmpty()) base

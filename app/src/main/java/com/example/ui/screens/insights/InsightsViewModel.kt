@@ -56,7 +56,11 @@ data class InsightsUiState(
 )
 
 /** One question and its answer (or error) in the AI chat. */
-data class AiChatTurn(val question: String, val answer: String, val isError: Boolean, val modelUsed: String, val atMillis: Long)
+data class AiChatTurn(
+    val question: String, val answer: String, val isError: Boolean, val modelUsed: String, val atMillis: Long,
+    /** Name of a document attached to this question, if any (its text isn't kept). */
+    val attachmentName: String = ""
+)
 
 class InsightsViewModel(
     private val repo: FinanceRepository,
@@ -75,7 +79,7 @@ class InsightsViewModel(
                 val arr = org.json.JSONArray(prefsRepo.loadAiChat().ifBlank { "[]" })
                 (0 until arr.length()).map { i ->
                     arr.getJSONObject(i).let { o ->
-                        AiChatTurn(o.getString("q"), o.getString("a"), o.optBoolean("e"), o.optString("m"), o.optLong("t"))
+                        AiChatTurn(o.getString("q"), o.getString("a"), o.optBoolean("e"), o.optString("m"), o.optLong("t"), o.optString("f"))
                     }
                 }
             }.getOrDefault(emptyList())
@@ -85,7 +89,7 @@ class InsightsViewModel(
     private suspend fun persistChat(turns: List<AiChatTurn>) {
         val arr = org.json.JSONArray()
         turns.takeLast(20).forEach { t ->
-            arr.put(org.json.JSONObject().put("q", t.question).put("a", t.answer).put("e", t.isError).put("m", t.modelUsed).put("t", t.atMillis))
+            arr.put(org.json.JSONObject().put("q", t.question).put("a", t.answer).put("e", t.isError).put("m", t.modelUsed).put("t", t.atMillis).put("f", t.attachmentName))
         }
         prefsRepo.saveAiChat(arr.toString())
     }
@@ -187,7 +191,7 @@ class InsightsViewModel(
         }
     }
 
-    fun askAi(question: String) {
+    fun askAi(question: String, document: com.example.platform.files.AttachedDocument? = null) {
         viewModelScope.launch {
             aiLoadingFlow.value = true
             val history = aiResultFlow.value.filter { !it.isError }.map { it.question to it.answer }
@@ -206,11 +210,12 @@ class InsightsViewModel(
                 goals = repo.savingsGoals.first(),
                 salaryRecords = repo.salaryRecords.first(),
                 recurringPayments = repo.recurringPayments.first(),
-                history = history
+                history = history,
+                document = document?.let { it.name to it.text }
             )
             val turn = when (result) {
-                is AiInsightResult.Success -> AiChatTurn(question, result.answer, false, result.modelUsed, System.currentTimeMillis())
-                is AiInsightResult.Failure -> AiChatTurn(question, result.message, true, "", System.currentTimeMillis())
+                is AiInsightResult.Success -> AiChatTurn(question, result.answer, false, result.modelUsed, System.currentTimeMillis(), document?.name.orEmpty())
+                is AiInsightResult.Failure -> AiChatTurn(question, result.message, true, "", System.currentTimeMillis(), document?.name.orEmpty())
             }
             aiResultFlow.value = (aiResultFlow.value + turn).takeLast(20)
             persistChat(aiResultFlow.value)

@@ -30,6 +30,9 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Description
+import androidx.compose.material.icons.filled.AttachFile
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Download
@@ -233,7 +236,7 @@ fun InsightsScreen(
 
                     else -> HealthAndAiTab(
                         state = state,
-                        onAskAi = viewModel::askAi,
+                        onAskAi = { q, doc -> viewModel.askAi(q, doc) },
                         onClearChat = viewModel::clearAiChat,
                         onOpenAiSettings = onOpenAiSettings
                     )
@@ -560,7 +563,7 @@ private fun NetWorthPill(
 @Composable
 private fun HealthAndAiTab(
     state: InsightsUiState,
-    onAskAi: (String) -> Unit,
+    onAskAi: (String, com.example.platform.files.AttachedDocument?) -> Unit,
     onClearChat: () -> Unit,
     onOpenAiSettings: () -> Unit
 ) {
@@ -568,6 +571,26 @@ private fun HealthAndAiTab(
     val haptic = rememberHaptics()
     val finColors = LocalFinancialColors.current
     val report = state.healthReport
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    var attachment by remember { mutableStateOf<com.example.platform.files.AttachedDocument?>(null) }
+    var attachError by remember { mutableStateOf<String?>(null) }
+    var reading by remember { mutableStateOf(false) }
+    val pickDocument = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            reading = true
+            attachError = null
+            scope.launch {
+                val r = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    runCatching { com.example.platform.files.DocumentText.read(context, uri) }
+                }
+                r.onSuccess { attachment = it }.onFailure { attachError = it.message ?: "Couldn't read that file" }
+                reading = false
+            }
+        }
+    }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -743,7 +766,7 @@ private fun HealthAndAiTab(
 
                     // Conversation: questions on the right, answers on the left; saved and used as context.
                     state.aiChat.forEach { turn ->
-                        ChatBubble(text = turn.question, mine = true)
+                        ChatBubble(text = if (turn.attachmentName.isNotBlank()) "📎 ${turn.attachmentName}\n${turn.question}" else turn.question, mine = true)
                         AiAnswerBubble(turn)
                     }
                     if (state.aiLoading) {
@@ -771,18 +794,39 @@ private fun HealthAndAiTab(
                         }
                     }
 
+                    // Attached document: read on the phone; only its text goes to your AI provider, with this question.
+                    attachment?.let { doc ->
+                        androidx.compose.material3.InputChip(
+                            selected = true,
+                            onClick = { attachment = null },
+                            label = { Text("${doc.name} · ${doc.text.length / 1000}k chars", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                            leadingIcon = { Icon(Icons.Filled.Description, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                            trailingIcon = { Icon(Icons.Filled.Close, contentDescription = "Remove ${doc.name}", modifier = Modifier.size(18.dp)) }
+                        )
+                    }
+                    if (reading) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        ExpressiveLoadingIndicator(size = 20.dp, contained = false)
+                        Text("Reading document…", style = MaterialTheme.typography.bodySmall)
+                    }
+                    attachError?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
                     OutlinedTextField(
                         value = questionText,
                         onValueChange = { questionText = it },
-                        placeholder = { Text(if (state.aiChat.isEmpty()) "Ask about your money…" else "Ask a follow-up…") },
+                        placeholder = { Text(if (attachment != null) "Ask about this document…" else if (state.aiChat.isEmpty()) "Ask about your money…" else "Ask a follow-up…") },
+                        leadingIcon = {
+                            androidx.compose.material3.IconButton(onClick = { pickDocument.launch(arrayOf("application/pdf", "text/*")) }, enabled = !state.aiLoading && !reading) {
+                                Icon(Icons.Filled.AttachFile, contentDescription = "Attach a PDF or text document")
+                            }
+                        },
                         shape = CircleShape,
                         maxLines = 4,
                         trailingIcon = {
                             androidx.compose.material3.FilledIconButton(
                                 onClick = {
                                     haptic(ExpressiveHaptic.Tap)
-                                    onAskAi(questionText.trim())
+                                    onAskAi(questionText.trim(), attachment)
                                     questionText = ""
+                                    attachment = null
                                 },
                                 enabled = questionText.isNotBlank() && !state.aiLoading,
                                 modifier = Modifier.padding(end = 4.dp)
