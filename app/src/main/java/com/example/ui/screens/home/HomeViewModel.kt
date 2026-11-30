@@ -156,7 +156,8 @@ class HomeViewModel(
 
         val now = System.currentTimeMillis()
         val upcomingObligations = buildList {
-            activeLoans.forEach { loan ->
+            // Card EMIs are paid inside the card bill listed below, so they aren't separate obligations.
+            activeLoans.filter { it.loanType != com.example.data.local.entity.LoanType.CREDIT_CARD_EMI.name }.forEach { loan ->
                 val nextDue = DateUtils.nextOccurrenceForDayOfMonth(loan.paymentDayOfMonth, now)
                 add(
                     UpcomingObligationUi(
