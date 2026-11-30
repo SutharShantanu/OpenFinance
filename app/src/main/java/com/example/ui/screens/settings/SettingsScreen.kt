@@ -5,6 +5,9 @@
 
 package com.example.ui.screens.settings
 
+import androidx.compose.material.icons.filled.Archive
+import androidx.compose.material.icons.filled.Dialpad
+import androidx.compose.material.icons.filled.AccountBalanceWallet
 import android.Manifest
 import android.app.Activity
 import android.content.Intent
@@ -1030,7 +1033,7 @@ private fun SettingsDetailPane(
                                                     }
                                                     MoreActionsButton(
                                                         "More actions for card ${cs.card.lastFourDigits}",
-                                                        listOf("Remove card" to { viewModel.archiveCard(cs.card) })
+                                                        listOf(com.example.ui.components.RowAction("Remove card", androidx.compose.material.icons.Icons.Filled.Delete, destructive = true) { viewModel.archiveCard(cs.card) })
                                                     )
                                                 }
                                             }
@@ -1095,13 +1098,13 @@ private fun SettingsDetailPane(
                                                     MoreActionsButton(
                                                         "More actions for ${summary.account.name}",
                                                         listOf(
-                                                            "Check balance in UPI app" to {
+                                                            com.example.ui.components.RowAction("Check balance in UPI app", androidx.compose.material.icons.Icons.Filled.AccountBalanceWallet) {
                                                                 if (!openUpiApp(context)) viewModel.showStatusMessage("No UPI app installed. Try *99# instead.")
                                                             },
-                                                            "Check balance via *99#" to {
+                                                            com.example.ui.components.RowAction("Check balance via *99#", androidx.compose.material.icons.Icons.Filled.Dialpad) {
                                                                 context.startActivity(Intent(Intent.ACTION_DIAL, android.net.Uri.parse("tel:" + android.net.Uri.encode("*99#"))))
                                                             },
-                                                            "Archive account" to { onDeleteAccount(summary.account) }
+                                                            com.example.ui.components.RowAction("Archive account", androidx.compose.material.icons.Icons.Filled.Archive, destructive = true) { onDeleteAccount(summary.account) }
                                                         )
                                                     )
                                                 }

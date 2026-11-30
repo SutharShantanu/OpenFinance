@@ -5,6 +5,8 @@
 
 package com.example.ui.screens.planning
 
+import androidx.compose.material.icons.filled.Calculate
+import androidx.compose.material.icons.filled.History
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -100,6 +102,7 @@ import com.example.ui.components.SectionHeader
 import com.example.ui.components.SlidingTabContent
 import com.example.ui.components.SplitButtonDropdownItem
 import com.example.ui.components.MoreActionsButton
+import com.example.ui.components.RowAction
 import com.example.ui.theme.ExpressiveHaptic
 import com.example.ui.theme.ExpressiveShapes
 import com.example.ui.theme.ExpressiveTextStyles
@@ -129,6 +132,7 @@ fun PlanningScreen(viewModel: PlanningViewModel) {
     var showCreateCard by remember { mutableStateOf(false) }
     var showCreateLoan by remember { mutableStateOf(false) }
     var inspectingLoan by remember { mutableStateOf<LoanEntity?>(null) }
+    var historyLoan by remember { mutableStateOf<LoanEntity?>(null) }
     var showCreateGoal by remember { mutableStateOf(false) }
     var contributingGoal by remember { mutableStateOf<SavingsGoalEntity?>(null) }
     var showCreateRecurring by remember { mutableStateOf(false) }
@@ -249,6 +253,7 @@ fun PlanningScreen(viewModel: PlanningViewModel) {
                             )
                         },
                         onInspectLoan = { inspectingLoan = it },
+                        onLoanHistory = { historyLoan = it },
                         onDeleteLoan = { pendingDeleteLoan = it }
                     )
 
@@ -312,6 +317,10 @@ fun PlanningScreen(viewModel: PlanningViewModel) {
             onSave = { viewModel.saveLoan(it); showCreateLoan = false },
             onDismiss = { showCreateLoan = false }
         )
+    }
+    historyLoan?.let { loan ->
+        val txs by viewModel.transactions.collectAsStateWithLifecycle()
+        LoanHistorySheet(loan, txs, state.cardSummaries, state.prefs.hideBalances, onDismiss = { historyLoan = null })
     }
     inspectingLoan?.let { loan ->
         LoanScheduleAndPrepaySheet(
@@ -439,7 +448,7 @@ private fun BudgetsTab(
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
-                            MoreActionsButton("More actions for ${bp.budget.name}", listOf("Delete budget" to { onDeleteBudget(bp.budget) }))
+                            MoreActionsButton("More actions for ${bp.budget.name}", listOf(RowAction("Delete budget", androidx.compose.material.icons.Icons.Filled.Delete, destructive = true) { onDeleteBudget(bp.budget) }))
                         }
                         ExpressiveWavyProgressBar(progress = pct, activeColor = barColor)
                         Row(
@@ -543,7 +552,7 @@ private fun CardsTab(
                                     if (expanded) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
                                     contentDescription = if (expanded) "Hide details" else "Show details"
                                 )
-                                MoreActionsButton("More actions for card ${cs.card.lastFourDigits}", listOf("Remove card" to { onDeleteCard(cs.card) }))
+                                MoreActionsButton("More actions for card ${cs.card.lastFourDigits}", listOf(RowAction("Remove card", androidx.compose.material.icons.Icons.Filled.Delete, destructive = true) { onDeleteCard(cs.card) }))
                             }
                         }
 
@@ -628,6 +637,7 @@ private fun CardDetails(cs: CreditCardSummary, emis: List<LoanEntity>, masked: B
                             Text(
                                 (if (masked) "••••" else com.example.core.util.MoneyFormatter.formatPaise(LoanEmiCalculator.effectiveOutstandingPaise(loan))) + " to go",
                                 style = MaterialTheme.typography.bodySmall,
+                                fontFamily = com.example.ui.theme.MoneyFontFamily,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
@@ -675,7 +685,7 @@ private fun DetailRow(label: String, value: String, masked: Boolean = false, bad
         Text(label, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             badge?.invoke()
-            Text(if (masked) "••••" else value, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+            Text(if (masked) "••••" else value, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, fontFamily = com.example.ui.theme.MoneyFontFamily)
         }
     }
 }
@@ -692,7 +702,7 @@ private fun DayBadge(text: String, tone: BadgeTone) {
         BadgeTone.Neutral -> MaterialTheme.colorScheme.surface to MaterialTheme.colorScheme.onSurface
     }
     Surface(shape = ExpressiveShapes.CardCompact, color = bg, contentColor = fg) {
-        Text(text, style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp))
+        Text(text, style = MaterialTheme.typography.labelMedium, fontFamily = com.example.ui.theme.MoneyFontFamily, modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp))
     }
 }
 
@@ -732,6 +742,7 @@ private fun LoansTab(
     onAddLoan: () -> Unit,
     onPayEmi: (LoanEntity) -> Unit,
     onInspectLoan: (LoanEntity) -> Unit,
+    onLoanHistory: (LoanEntity) -> Unit,
     onDeleteLoan: (LoanEntity) -> Unit
 ) {
     // Card EMIs that the latest statement shows as finished drop off the list.
@@ -814,7 +825,14 @@ private fun LoansTab(
                                     if (expanded) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
                                     contentDescription = if (expanded) "Hide details" else "Show details"
                                 )
-                                MoreActionsButton("More actions for ${loan.name}", listOf("Remove loan" to { onDeleteLoan(loan) }))
+                                MoreActionsButton(
+                                    "More actions for ${loan.name}",
+                                    listOf(
+                                        RowAction("Payment history", androidx.compose.material.icons.Icons.Filled.History) { onLoanHistory(loan) },
+                                        RowAction("Schedule & prepay simulator", androidx.compose.material.icons.Icons.Filled.Calculate) { onInspectLoan(loan) },
+                                        RowAction("Remove loan", androidx.compose.material.icons.Icons.Filled.Delete, destructive = true) { onDeleteLoan(loan) }
+                                    )
+                                )
                             }
                         }
 
@@ -924,7 +942,7 @@ private fun GoalsTab(
                             }
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 if (goal.isCompleted) ProvenanceBadge("Completed")
-                                MoreActionsButton("More actions for ${goal.name}", listOf("Delete goal" to { onDeleteGoal(goal) }))
+                                MoreActionsButton("More actions for ${goal.name}", listOf(RowAction("Delete goal", androidx.compose.material.icons.Icons.Filled.Delete, destructive = true) { onDeleteGoal(goal) }))
                             }
                         }
                         ExpressiveWavyProgressBar(

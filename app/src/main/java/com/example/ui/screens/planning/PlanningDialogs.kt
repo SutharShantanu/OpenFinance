@@ -1,5 +1,12 @@
 package com.example.ui.screens.planning
 
+import androidx.compose.material.icons.filled.ShoppingBag
+import androidx.compose.material.icons.filled.Event
+import androidx.compose.material.icons.filled.Schedule
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -1360,4 +1367,164 @@ fun PickPaymentTransactionSheet(
             }
         }
     }
+}
+
+private enum class HistoryKind { Due, Upcoming, Paid, Started }
+
+/** One line of a loan's history. */
+private data class LoanHistoryRow(val title: String, val detail: String, val millis: Long, val amountPaise: Long, val kind: HistoryKind)
+
+/**
+ * A loan's history: a paid-so-far summary, then a timeline of the next EMI, the ones still to
+ * come, every instalment paid (with the bank transaction that paid it when one is linked) and the
+ * purchase or disbursal it started from.
+ */
+@Composable
+fun LoanHistorySheet(
+    loan: LoanEntity,
+    transactions: List<com.example.data.local.entity.TransactionEntity>,
+    cards: List<com.example.domain.engine.CreditCardSummary>,
+    masked: Boolean,
+    onDismiss: () -> Unit
+) {
+    val rows = androidx.compose.runtime.remember(loan, transactions, cards) { loanHistory(loan, transactions, cards) }
+    fun money(p: Long) = if (masked) "••••" else MoneyFormatter.formatPaise(p)
+    val left = (loan.tenureMonths - loan.paidInstallments).coerceAtLeast(0)
+    val sections = listOf(
+        "NEXT" to rows.filter { it.kind == HistoryKind.Due },
+        "COMING UP" to rows.filter { it.kind == HistoryKind.Upcoming },
+        "PAID" to rows.filter { it.kind == HistoryKind.Paid },
+        "HOW IT STARTED" to rows.filter { it.kind == HistoryKind.Started }
+    ).filter { it.second.isNotEmpty() }
+
+    PlanningModalSheet(title = loan.name, onDismiss = onDismiss, scrollableContent = false) {
+        LazyColumn(modifier = Modifier.fillMaxWidth()) {
+            item {
+                Surface(
+                    shape = MaterialTheme.shapes.extraLarge,
+                    color = MaterialTheme.colorScheme.primaryContainer,
+                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                    modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp)
+                ) {
+                    Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Text(loan.lender, style = MaterialTheme.typography.labelLarge)
+                        Text("PAID SO FAR", style = com.example.ui.theme.ExpressiveTextStyles.eyebrow)
+                        Row(verticalAlignment = androidx.compose.ui.Alignment.Bottom) {
+                            Text(money(loan.emiAmountPaise * loan.paidInstallments), style = MaterialTheme.typography.headlineMedium, fontFamily = com.example.ui.theme.MoneyFontFamily)
+                            Text(
+                                "  of ${money(loan.emiAmountPaise * loan.tenureMonths)}",
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontFamily = com.example.ui.theme.MoneyFontFamily,
+                                modifier = Modifier.padding(bottom = 4.dp)
+                            )
+                        }
+                        com.example.ui.components.ExpressiveWavyProgressBar(
+                            progress = loan.paidInstallments / loan.tenureMonths.coerceAtLeast(1).toFloat()
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            SummaryChip("${loan.paidInstallments}/${loan.tenureMonths} paid")
+                            SummaryChip(if (left == 0) "Closed" else "$left left")
+                            SummaryChip("Ends ${java.text.SimpleDateFormat("MMM yyyy", java.util.Locale.getDefault())
+                                .format(java.util.Date(DateUtils.addMonths(loan.startDateMillis, loan.tenureMonths - 1)))}")
+                        }
+                    }
+                }
+            }
+            sections.forEach { (header, list) ->
+                item {
+                    Text(
+                        header,
+                        style = com.example.ui.theme.ExpressiveTextStyles.eyebrow,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(top = 16.dp, bottom = 8.dp)
+                    )
+                }
+                items(list.size) { idx -> TimelineRow(list[idx], isLast = idx == list.lastIndex, amount = money(list[idx].amountPaise)) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SummaryChip(text: String) {
+    Surface(shape = MaterialTheme.shapes.small, color = MaterialTheme.colorScheme.surface.copy(alpha = 0.6f)) {
+        Text(text, style = MaterialTheme.typography.labelMedium, fontFamily = com.example.ui.theme.MoneyFontFamily, modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp))
+    }
+}
+
+/** Timeline entry: a status dot (with a line to the next entry) and the instalment's details. */
+@Composable
+private fun TimelineRow(r: LoanHistoryRow, isLast: Boolean, amount: String) {
+    val style: Triple<androidx.compose.ui.graphics.vector.ImageVector, androidx.compose.ui.graphics.Color, androidx.compose.ui.graphics.Color> = when (r.kind) {
+        HistoryKind.Paid -> Triple(androidx.compose.material.icons.Icons.Filled.Check, MaterialTheme.colorScheme.primary, MaterialTheme.colorScheme.onPrimary)
+        HistoryKind.Due -> Triple(androidx.compose.material.icons.Icons.Filled.Schedule, MaterialTheme.colorScheme.tertiary, MaterialTheme.colorScheme.onTertiary)
+        HistoryKind.Upcoming -> Triple(androidx.compose.material.icons.Icons.Filled.Event, MaterialTheme.colorScheme.surfaceContainerHighest, MaterialTheme.colorScheme.onSurfaceVariant)
+        HistoryKind.Started -> Triple(androidx.compose.material.icons.Icons.Filled.ShoppingBag, MaterialTheme.colorScheme.secondary, MaterialTheme.colorScheme.onSecondary)
+    }
+    val (icon, bg, fg) = style
+    Row(Modifier.fillMaxWidth().height(androidx.compose.foundation.layout.IntrinsicSize.Min)) {
+        Column(horizontalAlignment = androidx.compose.ui.Alignment.CenterHorizontally, modifier = Modifier.width(36.dp)) {
+            Surface(shape = CircleShape, color = bg, contentColor = fg, modifier = Modifier.size(32.dp)) {
+                androidx.compose.foundation.layout.Box(contentAlignment = androidx.compose.ui.Alignment.Center) {
+                    Icon(icon, contentDescription = null, modifier = Modifier.size(18.dp))
+                }
+            }
+            if (!isLast) androidx.compose.foundation.layout.Box(
+                Modifier.width(2.dp).weight(1f).background(MaterialTheme.colorScheme.outlineVariant)
+            )
+        }
+        Row(
+            Modifier.weight(1f).padding(start = 12.dp, bottom = if (isLast) 0.dp else 16.dp),
+            verticalAlignment = androidx.compose.ui.Alignment.Top
+        ) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(r.title, style = MaterialTheme.typography.titleSmall)
+                Text(DateUtils.formatShortDate(r.millis), style = MaterialTheme.typography.bodySmall, fontFamily = com.example.ui.theme.MoneyFontFamily, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (r.detail.isNotBlank()) Text(r.detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            Text(amount, style = MaterialTheme.typography.titleSmall, fontFamily = com.example.ui.theme.MoneyFontFamily)
+        }
+    }
+}
+
+private fun loanHistory(
+    loan: LoanEntity,
+    transactions: List<com.example.data.local.entity.TransactionEntity>,
+    cards: List<com.example.domain.engine.CreditCardSummary>
+): List<LoanHistoryRow> {
+    val live = transactions.filter { !it.isDeleted }
+    val day = 86_400_000L
+    val card = cards.firstOrNull { loan.lender.endsWith("••${it.card.lastFourDigits}") }
+    // Card EMIs fall on their booking day (or the statement day); other loans on their payment day.
+    val dueDay = loan.paymentDayOfMonth
+    fun instalmentDate(i: Int): Long {
+        val month = DateUtils.addMonths(loan.startDateMillis, i - 1)
+        return java.util.Calendar.getInstance().apply {
+            timeInMillis = month
+            set(java.util.Calendar.DAY_OF_MONTH, dueDay.coerceIn(1, getActualMaximum(java.util.Calendar.DAY_OF_MONTH)))
+        }.timeInMillis
+    }
+    val billedOn = card?.let { "Billed on ${it.card.bankName} ••${it.card.lastFourDigits}" }
+    val rows = mutableListOf<LoanHistoryRow>()
+    for (n in loan.paidInstallments + 1..loan.tenureMonths) {
+        val kind = if (n == loan.paidInstallments + 1) HistoryKind.Due else HistoryKind.Upcoming
+        rows += LoanHistoryRow("EMI $n of ${loan.tenureMonths}", billedOn ?: "Auto-debit", instalmentDate(n), loan.emiAmountPaise, kind)
+    }
+    for (i in loan.paidInstallments downTo 1) {
+        val paidBy = live.firstOrNull { it.notes.contains("${loan.name} EMI #$i") }
+        val detail = when {
+            paidBy != null -> "Paid via ${paidBy.merchant.ifBlank { "bank debit" }}"
+            billedOn != null -> billedOn
+            else -> ""
+        }
+        rows += LoanHistoryRow("EMI $i of ${loan.tenureMonths}", detail, paidBy?.timestampMillis ?: instalmentDate(i), paidBy?.amountPaise ?: loan.emiAmountPaise, HistoryKind.Paid)
+    }
+    // Where it started: the card purchase converted to EMI (amount within Rs 100, within 60 days of booking).
+    val origin = if (card != null) live.filter {
+        it.creditCardId == card.card.id && kotlin.math.abs(it.amountPaise - loan.originalPrincipalPaise) <= 10_000 &&
+            kotlin.math.abs(it.timestampMillis - loan.startDateMillis) <= 60 * day
+    }.minByOrNull { kotlin.math.abs(it.amountPaise - loan.originalPrincipalPaise) } else null
+    rows += if (origin != null) LoanHistoryRow("Purchase converted to EMI", origin.merchant, origin.timestampMillis, origin.amountPaise, HistoryKind.Started)
+    else LoanHistoryRow(if (card != null) "EMI booked" else "Loan started", loan.lender, loan.startDateMillis, loan.originalPrincipalPaise, HistoryKind.Started)
+    return rows
 }

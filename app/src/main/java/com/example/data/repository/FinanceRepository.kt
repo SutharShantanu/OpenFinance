@@ -883,10 +883,11 @@ class FinanceRepository(
                 verifiedOutstandingPaise = e.plan.outstandingPaise,
                 interestRateBps = impliedAnnualRateBps(e.principalPaise, e.plan.emiPaise, e.plan.tenure),
                 emiAmountPaise = e.plan.emiPaise,
-                startDateMillis = java.util.Calendar.getInstance().apply { clear(); set(y, m - 1, 1) }.timeInMillis,
+                startDateMillis = java.util.Calendar.getInstance().apply { clear(); set(y, m - 1, e.plan.bookedDay ?: 1) }.timeInMillis,
                 tenureMonths = e.plan.tenure,
                 paidInstallments = e.plan.tenure - e.plan.pending,
-                paymentDayOfMonth = card.dueDayOfMonth,
+                // Instalments fall on the booking day when the statement prints it (ICICI), else on the bill.
+                paymentDayOfMonth = e.plan.bookedDay ?: card.billingDayOfMonth,
                 createdAt = existing?.createdAt ?: now,
                 revision = (existing?.revision ?: 0) + 1
             )

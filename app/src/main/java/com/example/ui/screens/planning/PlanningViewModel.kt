@@ -230,6 +230,10 @@ class PlanningViewModel(
         viewModelScope.launch { repo.saveCreditCard(card) }
     }
 
+    /** All transactions, for a loan's payment history. */
+    val transactions: StateFlow<List<TransactionEntity>> = repo.transactions
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
     /**
      * Candidates for "mark paid": recent money-out transactions not already linked to a payment,
      * closest to the expected amount first.

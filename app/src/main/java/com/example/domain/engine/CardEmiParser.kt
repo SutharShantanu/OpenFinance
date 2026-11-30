@@ -12,7 +12,9 @@ data class CardEmiPlan(
     val emiPaise: Long,
     val outstandingPaise: Long,
     /** Original amount, when the statement shows it (ICICI does; SBI shows only what's left). */
-    val principalPaise: Long?
+    val principalPaise: Long?,
+    /** Day of month the plan was booked; each instalment falls on it. Null when not printed (SBI). */
+    val bookedDay: Int? = null
 )
 
 /** A purchase the statement marks as converted to EMI, so a plan can carry the merchant's name. */
@@ -33,7 +35,7 @@ object CardEmiParser {
     private val months = listOf("jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec")
 
     // ICICI: "Merchant EMI 01/01/2026 01/06/2026 6 12,000.00 3 6,100.00 2,050.00"
-    private val iciciRow = Regex("""^(.*?(?:EMI|Loan).*?)\s+\d{2}/(\d{2})/(\d{4})\s+\d{2}/\d{2}/\d{4}\s+(\d{1,3})\s+($AMT)\s+(\d{1,3})\s+($AMT)\s+($AMT)\s*$""", RegexOption.IGNORE_CASE)
+    private val iciciRow = Regex("""^(.*?(?:EMI|Loan).*?)\s+(\d{2})/(\d{2})/(\d{4})\s+\d{2}/\d{2}/\d{4}\s+(\d{1,3})\s+($AMT)\s+(\d{1,3})\s+($AMT)\s+($AMT)\s*$""", RegexOption.IGNORE_CASE)
 
     // SBI Card: "MERCHANT EMI(6 MONTHS)(Jan.'26) Jul 26 9000.00 2000.00(1800.00+200.00)"
     //       or "NORMAL LOAN - 9 MONTHS(Jan.'26) Oct 26 24000.00 3000.00(2600.00+400.00)"
@@ -51,12 +53,13 @@ object CardEmiParser {
             val g = iciciRow.find(line)?.groupValues ?: return@mapNotNull null
             CardEmiPlan(
                 product = g[1].trim(),
-                tenure = g[4].toInt(),
-                bookedMonthKey = "${g[3]}-${g[2]}",
-                pending = g[6].toInt(),
-                emiPaise = paise(g[8]) ?: return@mapNotNull null,
-                outstandingPaise = paise(g[7]) ?: return@mapNotNull null,
-                principalPaise = paise(g[5])
+                tenure = g[5].toInt(),
+                bookedMonthKey = "${g[4]}-${g[3]}",
+                pending = g[7].toInt(),
+                emiPaise = paise(g[9]) ?: return@mapNotNull null,
+                outstandingPaise = paise(g[8]) ?: return@mapNotNull null,
+                principalPaise = paise(g[6]),
+                bookedDay = g[2].toInt()
             )
         }
         if (icici.isNotEmpty()) return icici

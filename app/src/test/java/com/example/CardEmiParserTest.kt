@@ -52,5 +52,6 @@ class CardEmiParserTest {
         assertEquals(3, plans[0].pending)
         assertEquals(1_200_000L, plans[0].principalPaise)
         assertEquals("2026-11", plans[1].bookedMonthKey)
+        assertEquals(12, plans[1].bookedDay)
     }
 }

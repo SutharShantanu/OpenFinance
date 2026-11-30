@@ -1264,17 +1264,30 @@ fun ExpandableSection(
     }
 }
 
-/** Overflow (⋮) button whose menu lists a row's secondary actions (delete, archive, …). */
+/** One entry of a row's ⋮ menu. Destructive entries (delete, remove) show in the error colour. */
+data class RowAction(
+    val label: String,
+    val icon: androidx.compose.ui.graphics.vector.ImageVector,
+    val destructive: Boolean = false,
+    val onClick: () -> Unit
+)
+
+/** Overflow (⋮) button whose menu lists a row's secondary actions, each with an icon. */
 @Composable
-fun MoreActionsButton(contentDescription: String, actions: List<Pair<String, () -> Unit>>) {
+fun MoreActionsButton(contentDescription: String, actions: List<RowAction>) {
     var open by remember { mutableStateOf(false) }
     Box {
         IconButton(onClick = { open = true }, shapes = com.example.ui.theme.appIconButtonShapes()) {
             Icon(androidx.compose.material.icons.Icons.Filled.MoreVert, contentDescription = contentDescription)
         }
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-            actions.forEach { (label, action) ->
-                androidx.compose.material3.DropdownMenuItem(text = { Text(label) }, onClick = { open = false; action() })
+            actions.forEach { a ->
+                val color = if (a.destructive) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface
+                androidx.compose.material3.DropdownMenuItem(
+                    text = { Text(a.label, color = color) },
+                    leadingIcon = { Icon(a.icon, contentDescription = null, tint = if (a.destructive) color else MaterialTheme.colorScheme.onSurfaceVariant) },
+                    onClick = { open = false; a.onClick() }
+                )
             }
         }
     }
