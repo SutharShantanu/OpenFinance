@@ -122,6 +122,7 @@ class ByokAiService {
         recurringPayments: List<RecurringPaymentEntity> = emptyList()
     ): String {
         val cashFlow = AccountingEngine.computeMonthlyCashFlow(monthKey, transactions)
+        val (lentOut, borrowedIn) = AccountingEngine.lendingPositions(transactions)
         val latestSalary = salaryRecords.filter { !it.isDeleted }.maxByOrNull { it.effectiveDateMillis }
         val sb = StringBuilder()
         if (latestSalary != null) {
@@ -178,7 +179,13 @@ class ByokAiService {
             sb.appendLine("Credit Card Outstanding: ${MoneyFormatter.formatPaise(cardDebt)}")
             sb.appendLine("Loan Outstanding: ${MoneyFormatter.formatPaise(loanDebt)}")
             sb.appendLine("Monthly EMIs: ${MoneyFormatter.formatPaise(loanEmi + recurringEmi)}")
+            activeLoans.forEach { l ->
+                sb.appendLine("- ${l.loanType.lowercase().replace('_', ' ')}: ${l.paidInstallments}/${l.tenureMonths} EMIs paid, ${MoneyFormatter.formatPaise(LoanEmiCalculator.effectiveOutstandingPaise(l))} left")
+            }
         }
+        if (lentOut > 0L) sb.appendLine("Money lent out (to come back): ${MoneyFormatter.formatPaise(lentOut)}")
+        if (borrowedIn > 0L) sb.appendLine("Money borrowed (to repay): ${MoneyFormatter.formatPaise(borrowedIn)}")
+        sb.appendLine("Judge financial health mainly by savings (bank, cash, money lent) against debts (cards, loans, borrowed).")
         return sb.toString()
     }
 

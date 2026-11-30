@@ -413,6 +413,19 @@ object AnalyticsEngine {
             else -> 15
         }
 
+        // 6. Savings vs Debt: bank + cash + money lent out, against card debt, loans left and money borrowed.
+        val position = AccountingEngine.debtPosition(accounts, cards, loans, transactions)
+        val coverage = position.coveragePercent
+        val savingsVsDebtScore = when {
+            position.debtPaise == 0L -> 100
+            coverage >= 100 -> 100
+            coverage >= 60 -> 82
+            coverage >= 35 -> 65
+            coverage >= 15 -> 45
+            coverage >= 5 -> 28
+            else -> 12
+        }
+
         val incomeSourceHint = if (latestSalary != null) "fixed in-hand salary" else "monthly credited income"
         val metrics = listOf(
             HealthMetricScore(
@@ -420,7 +433,7 @@ object AnalyticsEngine {
                 title = "Salary vs Expenses",
                 valueLabel = if (effectiveIncome > 0L) "$retainedPct% retained" else "No income baseline",
                 score = salaryVsExpenseScore,
-                weightPercent = 30,
+                weightPercent = 20,
                 explanation = "Confirmed monthly expenses compared against $incomeSourceHint."
             ),
             HealthMetricScore(
@@ -428,7 +441,7 @@ object AnalyticsEngine {
                 title = "Loans & EMIs Burden",
                 valueLabel = if (monthlyEmis == 0L) "No EMIs" else "$dtiPercent% of income",
                 score = dtiScore,
-                weightPercent = 25,
+                weightPercent = 20,
                 explanation = "Active loans plus recurring EMIs relative to monthly income (healthy <= 25%)."
             ),
             HealthMetricScore(
@@ -441,7 +454,7 @@ object AnalyticsEngine {
                     "$utilPct% util · ${"%.1f".format(salaryMult)}x mo"
                 },
                 score = cardScore,
-                weightPercent = 20,
+                weightPercent = 15,
                 explanation = "Card outstanding against combined credit limit and monthly income."
             ),
             HealthMetricScore(
@@ -449,7 +462,7 @@ object AnalyticsEngine {
                 title = "Repayments & EMI Progress",
                 valueLabel = "$repaymentScore% on track",
                 score = repaymentScore,
-                weightPercent = 15,
+                weightPercent = 10,
                 explanation = "Card bill payments, loan EMI completion, and categorized entries."
             ),
             HealthMetricScore(
@@ -457,8 +470,16 @@ object AnalyticsEngine {
                 title = "Emergency Buffer",
                 valueLabel = "${(emergencyMonths * 10).roundToInt() / 10.0} mo",
                 score = emergencyScore,
-                weightPercent = 10,
+                weightPercent = 5,
                 explanation = "Liquid account balance divided by monthly expenses & EMIs (target >= 6 mo)."
+            ),
+            HealthMetricScore(
+                id = "savings_vs_debt",
+                title = "Savings vs Debt",
+                valueLabel = if (position.debtPaise == 0L) "No debt" else "$coverage% of debt covered",
+                score = savingsVsDebtScore,
+                weightPercent = 30,
+                explanation = "Bank and cash plus money lent out, against card debt, loans left (education, CRED, card EMIs) and money borrowed."
             )
         )
 

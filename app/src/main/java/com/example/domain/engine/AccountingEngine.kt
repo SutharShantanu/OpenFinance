@@ -23,6 +23,20 @@ data class CreditCardSummary(
     val nextDueDateMillis: Long
 )
 
+data class DebtPosition(
+    val cashPaise: Long,
+    val lentPaise: Long,
+    val cardDebtPaise: Long,
+    val loansLeftPaise: Long,
+    val borrowedPaise: Long
+) {
+    val savingsPaise get() = cashPaise + lentPaise
+    val debtPaise get() = cardDebtPaise + loansLeftPaise + borrowedPaise
+    val netPaise get() = savingsPaise - debtPaise
+    /** Share of debt your savings could pay off today (100 = fully covered). */
+    val coveragePercent get() = if (debtPaise <= 0L) 100 else ((savingsPaise * 100) / debtPaise).toInt()
+}
+
 data class MonthlyCashFlowSummary(
     val monthKey: String,
     val incomePaise: Long,
@@ -200,6 +214,37 @@ object AccountingEngine {
             savingsPaise = savings,
             savingsRatePercent = savingsRate
         )
+    }
+
+    /**
+     * Money lent out (still to come back) and money borrowed (still to repay), from the lending
+     * categories: a debit in Money Lent is lent out, a credit in Money Lent or Settlement is it
+     * coming back; a credit in Money Borrowed is borrowed, a debit in Money Borrowed or Settlement
+     * repays it.
+     * ponytail: Settlement credits reduce lent first; per-person matching needs a counterparty field.
+     */
+    fun lendingPositions(transactions: List<TransactionEntity>): Pair<Long, Long> {
+        val live = transactions.filter { !it.isDeleted && it.status != TransactionStatus.REVERSED.name }
+        fun sum(cats: Set<String>, income: Boolean) = live.filter {
+            it.categoryId in cats && (it.type == TransactionType.INCOME.name) == income
+        }.sumOf { it.amountPaise }
+        val lent = (sum(setOf("cat_lent"), income = false) - sum(setOf("cat_lent", "cat_settlement"), income = true)).coerceAtLeast(0L)
+        val borrowed = (sum(setOf("cat_borrowed"), income = true) - sum(setOf("cat_borrowed", "cat_settlement"), income = false)).coerceAtLeast(0L)
+        return lent to borrowed
+    }
+
+    /** What you have (bank + cash, plus money lent out) against what you owe (cards, loans, money borrowed). */
+    fun debtPosition(
+        accounts: List<AccountEntity>,
+        cards: List<CreditCardEntity>,
+        loans: List<LoanEntity>,
+        transactions: List<TransactionEntity>
+    ): DebtPosition {
+        val cash = accounts.filter { !it.isDeleted && !it.isArchived }.sumOf { computeAccountBalancePaise(it, transactions) }.coerceAtLeast(0L)
+        val card = cards.filter { !it.isDeleted }.sumOf { computeCreditCardSummary(it, transactions).currentOutstandingPaise }
+        val loanLeft = loans.filter { !it.isDeleted && it.paidInstallments < it.tenureMonths }.sumOf { LoanEmiCalculator.effectiveOutstandingPaise(it) }
+        val (lent, borrowed) = lendingPositions(transactions)
+        return DebtPosition(cash, lent, card, loanLeft, borrowed)
     }
 
     fun computeNetWorthPaise(

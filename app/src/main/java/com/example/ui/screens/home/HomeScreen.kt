@@ -107,6 +107,7 @@ import com.example.ui.theme.ExpressiveShapes
 import com.example.ui.theme.ExpressiveTextStyles
 import com.example.ui.theme.ListStyle
 import com.example.ui.theme.LocalFinancialColors
+import com.example.core.util.MoneyFormatter
 import com.example.ui.theme.appButtonShapes
 import com.example.ui.theme.rememberHaptics
 
@@ -255,8 +256,7 @@ fun HomeScreen(
                     item {
                         HeroBalanceCard(
                             availablePaise = state.totalAvailableBalancePaise,
-                            netWorthPaise = state.netWorthPaise,
-                            cardDebtPaise = state.totalCardDebtPaise,
+                            position = state.debtPosition,
                             emiTotalPaise = state.upcomingEmiTotalPaise,
                             masked = state.prefs.hideBalances,
                             onNetWorthClick = onNavigateToInsights,
@@ -730,14 +730,14 @@ fun HomeScreen(
 @Composable
 private fun HeroBalanceCard(
     availablePaise: Long,
-    netWorthPaise: Long,
-    cardDebtPaise: Long,
+    position: com.example.domain.engine.DebtPosition,
     emiTotalPaise: Long,
     masked: Boolean,
     onNetWorthClick: () -> Unit,
     onObligationsClick: () -> Unit
 ) {
     val haptic = rememberHaptics()
+    val fin = LocalFinancialColors.current
     Card(
         shape = ExpressiveShapes.CardLarge,
         colors = CardDefaults.cardColors(
@@ -762,6 +762,7 @@ private fun HeroBalanceCard(
                     style = ExpressiveTextStyles.eyebrow,
                     color = MaterialTheme.colorScheme.onPrimaryContainer
                 )
+                // Net position: what you have (cash + lent out) minus what you owe.
                 Surface(
                     onClick = {
                         haptic(ExpressiveHaptic.Tap)
@@ -777,9 +778,9 @@ private fun HeroBalanceCard(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        Text("Net Worth", style = ExpressiveTextStyles.dataSmall)
+                        Text("Net", style = ExpressiveTextStyles.dataSmall)
                         AmountText(
-                            paise = netWorthPaise,
+                            paise = position.netPaise,
                             masked = masked,
                             style = ExpressiveTextStyles.dataSmall.copy(fontWeight = FontWeight.Bold),
                             compact = true
@@ -795,59 +796,67 @@ private fun HeroBalanceCard(
                 color = MaterialTheme.colorScheme.onPrimaryContainer
             )
 
+            // Savings (cash + money lent) against all debts.
+            if (position.debtPaise > 0L) {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(
+                        if (masked) "Savings cover •• of your debt"
+                        else "Savings ${MoneyFormatter.formatCompactPaise(position.savingsPaise)} cover ${position.coveragePercent.coerceAtMost(100)}% of ${MoneyFormatter.formatCompactPaise(position.debtPaise)} debt",
+                        style = MaterialTheme.typography.labelMedium,
+                        fontFamily = com.example.ui.theme.MoneyFontFamily
+                    )
+                    ExpressiveWavyProgressBar(
+                        progress = (position.coveragePercent / 100f).coerceIn(0f, 1f),
+                        activeColor = when {
+                            position.coveragePercent >= 60 -> fin.income
+                            position.coveragePercent >= 25 -> fin.warning
+                            else -> fin.expense
+                        },
+                        trackColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.45f)
+                    )
+                }
+            }
+
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Surface(
-                    onClick = {
-                        haptic(ExpressiveHaptic.Tap)
-                        onObligationsClick()
-                    },
-                    // Inner radius = card radius (28) minus its padding (20).
-                    shape = RoundedCornerShape(8.dp),
-                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.55f),
-                    contentColor = MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier.weight(1f)
-                ) {
-                    Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
-                        Text("Card Debt", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Spacer(Modifier.height(2.dp))
-                        AmountText(
-                            paise = cardDebtPaise,
-                            masked = masked,
-                            style = ExpressiveTextStyles.dataMedium.copy(fontWeight = FontWeight.Bold),
-                            compact = true
-                        )
-                    }
-                }
-                Surface(
-                    onClick = {
-                        haptic(ExpressiveHaptic.Tap)
-                        onObligationsClick()
-                    },
-                    // Inner radius = card radius (28) minus its padding (20).
-                    shape = RoundedCornerShape(8.dp),
-                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.55f),
-                    contentColor = MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier.weight(1f)
-                ) {
-                    Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
-                        Text("Monthly EMIs", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Spacer(Modifier.height(2.dp))
-                        AmountText(
-                            paise = emiTotalPaise,
-                            masked = masked,
-                            style = ExpressiveTextStyles.dataMedium.copy(fontWeight = FontWeight.Bold),
-                            compact = true
-                        )
-                    }
-                }
+                HeroTile("Card debt", position.cardDebtPaise, masked, Modifier.weight(1f)) { haptic(ExpressiveHaptic.Tap); onObligationsClick() }
+                HeroTile("Loans left", position.loansLeftPaise, masked, Modifier.weight(1f)) { haptic(ExpressiveHaptic.Tap); onObligationsClick() }
+                HeroTile(if (position.borrowedPaise > 0L) "Lent / owed" else "Lent out", position.lentPaise, masked, Modifier.weight(1f)) { haptic(ExpressiveHaptic.Tap); onObligationsClick() }
             }
+            Text(
+                if (masked) "EMIs •••• a month" else "EMIs ${MoneyFormatter.formatCompactPaise(emiTotalPaise)} a month" +
+                    (if (position.borrowedPaise > 0L) " · borrowed ${MoneyFormatter.formatCompactPaise(position.borrowedPaise)}" else ""),
+                style = MaterialTheme.typography.labelSmall,
+                fontFamily = com.example.ui.theme.MoneyFontFamily
+            )
         }
     }
 }
 
+@Composable
+private fun HeroTile(label: String, paise: Long, masked: Boolean, modifier: Modifier, onClick: () -> Unit) {
+    Surface(
+        onClick = onClick,
+        // Inner radius = card radius (28) minus its padding (20).
+        shape = RoundedCornerShape(8.dp),
+        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.55f),
+        contentColor = MaterialTheme.colorScheme.onSurface,
+        modifier = modifier
+    ) {
+        Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 10.dp)) {
+            Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+            Spacer(Modifier.height(2.dp))
+            AmountText(
+                paise = paise,
+                masked = masked,
+                style = ExpressiveTextStyles.dataMedium.copy(fontWeight = FontWeight.Bold),
+                compact = true
+            )
+        }
+    }
+}
 @Composable
 private fun StatTile(
     label: String,
