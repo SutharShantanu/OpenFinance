@@ -21,6 +21,8 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -39,6 +41,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.ImportExport
 import androidx.compose.material.icons.filled.Fingerprint
 import androidx.compose.material.icons.filled.CloudDownload
@@ -1016,9 +1019,10 @@ private fun SettingsDetailPane(
                                                     IconButton(onClick = syncCards, shapes = appIconButtonShapes()) {
                                                         Icon(Icons.Filled.Sync, contentDescription = "Sync card ${cs.card.lastFourDigits}")
                                                     }
-                                                    IconButton(onClick = { viewModel.archiveCard(cs.card) }, shapes = appIconButtonShapes()) {
-                                                        Icon(Icons.Filled.Delete, contentDescription = "Remove card ${cs.card.lastFourDigits}")
-                                                    }
+                                                    MoreActionsButton(
+                                                        "More actions for card ${cs.card.lastFourDigits}",
+                                                        listOf("Remove card" to { viewModel.archiveCard(cs.card) })
+                                                    )
                                                 }
                                             }
                                         )
@@ -1069,9 +1073,18 @@ private fun SettingsDetailPane(
                                                     }, shapes = appIconButtonShapes()) {
                                                         Icon(Icons.Filled.Sync, contentDescription = "Refresh balance for ${summary.account.name}")
                                                     }
-                                                    IconButton(onClick = { onDeleteAccount(summary.account) }, shapes = appIconButtonShapes()) {
-                                                        Icon(Icons.Filled.Delete, contentDescription = "Archive account")
-                                                    }
+                                                    MoreActionsButton(
+                                                        "More actions for ${summary.account.name}",
+                                                        listOf(
+                                                            "Check balance in UPI app" to {
+                                                                if (!openUpiApp(context)) viewModel.showStatusMessage("No UPI app installed. Try *99# instead.")
+                                                            },
+                                                            "Check balance via *99#" to {
+                                                                context.startActivity(Intent(Intent.ACTION_DIAL, android.net.Uri.parse("tel:" + android.net.Uri.encode("*99#"))))
+                                                            },
+                                                            "Archive account" to { onDeleteAccount(summary.account) }
+                                                        )
+                                                    )
                                                 }
                                             }
                                         )
@@ -1733,6 +1746,39 @@ private fun ParserTestBenchDialog(
             }
         }
     )
+}
+
+/** Overflow (⋮) button whose menu lists secondary row actions. */
+@Composable
+private fun MoreActionsButton(contentDescription: String, actions: List<Pair<String, () -> Unit>>) {
+    var open by remember { mutableStateOf(false) }
+    Box {
+        IconButton(onClick = { open = true }, shapes = appIconButtonShapes()) {
+            Icon(Icons.Filled.MoreVert, contentDescription = contentDescription)
+        }
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            actions.forEach { (label, action) ->
+                DropdownMenuItem(text = { Text(label) }, onClick = { open = false; action() })
+            }
+        }
+    }
+}
+
+/**
+ * Opens an installed UPI app (chooser when several). The balance check itself, and the UPI PIN,
+ * happen in that app: NPCI only lets registered UPI apps run a balance enquiry.
+ */
+private fun openUpiApp(context: android.content.Context): Boolean {
+    val pm = context.packageManager
+    val launches = pm.queryIntentActivities(Intent(Intent.ACTION_VIEW, android.net.Uri.parse("upi://pay")), 0)
+        .map { it.activityInfo.packageName }.distinct()
+        .mapNotNull { pm.getLaunchIntentForPackage(it) }
+    if (launches.isEmpty()) return false
+    context.startActivity(
+        if (launches.size == 1) launches[0]
+        else Intent.createChooser(launches[0], "Check balance with").putExtra(Intent.EXTRA_INITIAL_INTENTS, launches.drop(1).toTypedArray())
+    )
+    return true
 }
 
 /**

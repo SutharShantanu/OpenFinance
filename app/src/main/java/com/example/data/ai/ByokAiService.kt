@@ -258,6 +258,37 @@ class ByokAiService {
     }
 
     /**
+     * Asks the model which category each payee belongs to, from the payee name alone (no amounts,
+     * dates or account details are sent). Returns payee to category id; payees the model can't
+     * place are left out. Null when the provider call failed (so the caller can retry later).
+     */
+    suspend fun categorizePayees(
+        prefs: UserPreferences,
+        apiKey: String,
+        payees: List<Pair<String, Boolean>>, // name to isIncome
+        categories: List<CategoryEntity>
+    ): Map<String, String>? = withContext(Dispatchers.IO) {
+        if (!prefs.aiEnabled || !prefs.aiConsentGranted || apiKey.isBlank() || payees.isEmpty()) return@withContext null
+        val catList = categories.joinToString("\n") { "${it.id}: ${it.name} (${it.type.lowercase()})" }
+        val system = """
+            You file Indian bank and UPI transactions into categories using only the payee name.
+            Work out what kind of payee it is (restaurant, grocery, fuel, pharmacy, telecom, app store,
+            an individual person, and so on) and pick the best category id from the list.
+            An expense goes only in an expense category, income only in an income category.
+            Individual people: pick a transfer or lending category only if one fits; otherwise skip them.
+            If unsure, skip the payee. Reply with JSON only: {"<payee exactly as given>": "<category id>"}.
+        """.trimIndent()
+        val user = "Categories:\n$catList\n\nPayees:\n" +
+            payees.joinToString("\n") { (name, income) -> "- $name (${if (income) "income" else "expense"})" }
+        val result = if (prefs.aiProvider == AiProviderType.GEMINI) callGemini(prefs.aiBaseUrl, prefs.aiModelName, apiKey, system, user)
+        else callOpenAiCompatible(prefs.aiBaseUrl, prefs.aiModelName, apiKey, system, user)
+        if (result is AiInsightResult.Failure) android.util.Log.w("OpenFinance", "AI categorize failed: ${result.message}")
+        val text = (result as? AiInsightResult.Success)?.answer ?: return@withContext null
+        parsePayeeCategories(text, categories.map { it.id }.toSet())
+            .also { android.util.Log.i("OpenFinance", "AI categorize: ${it.size} of ${payees.size} payees placed") }
+    }
+
+    /**
      * The provider's live model list for this key, newest first (chat models only), so the user
      * always gets the latest model instead of a hard-coded name.
      */
@@ -329,4 +360,12 @@ class ByokAiService {
             AiInsightResult.Failure("Network error reaching AI provider: ${e.localizedMessage ?: "Check connection"}")
         }
     }
+}
+
+/** Pulls the {"payee": "category id"} object out of a model reply, keeping only known category ids. */
+internal fun parsePayeeCategories(reply: String, validIds: Set<String>): Map<String, String> {
+    val start = reply.indexOf('{'); val end = reply.lastIndexOf('}')
+    if (start < 0 || end <= start) return emptyMap()
+    val obj = runCatching { JSONObject(reply.substring(start, end + 1)) }.getOrNull() ?: return emptyMap()
+    return obj.keys().asSequence().mapNotNull { k -> obj.optString(k).takeIf { it in validIds }?.let { k to it } }.toMap()
 }

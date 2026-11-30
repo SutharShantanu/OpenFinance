@@ -20,7 +20,8 @@ android {
     applicationId = "com.aistudio.openfinance.k7m9xp"
     minSdk = 24
     targetSdk = 36
-    versionCode = System.getenv("VERSION_CODE")?.toIntOrNull() ?: 1
+    // CI passes its run number; +1000 keeps CI builds above locally sideloaded test builds.
+    versionCode = System.getenv("VERSION_CODE")?.toIntOrNull()?.plus(1000) ?: 1
     versionName = System.getenv("VERSION_NAME") ?: baseVersion
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"

@@ -62,6 +62,9 @@ class FinanceRepository(
     private val database: OpenFinanceDatabase? = null
 ) {
     private val json = Json { ignoreUnknownKeys = true; prettyPrint = true }
+    private val ai = com.example.data.ai.ByokAiService()
+    // ponytail: payees already answered this process run, so each sync doesn't re-ask; resets on app restart.
+    private val aiAsked = java.util.Collections.synchronizedSet(mutableSetOf<String>())
 
     private suspend fun <T> runInTransaction(block: suspend () -> T): T {
         return database?.withTransaction { block() } ?: block()
@@ -309,6 +312,41 @@ class FinanceRepository(
             val catIsIncome = cat.type == com.example.data.local.entity.CategoryType.INCOME.name
             if (catIsIncome != (tx.type == TransactionType.INCOME.name)) return@mapNotNull null
             tx.copy(categoryId = cat.id, updatedAt = System.currentTimeMillis(), revision = tx.revision + 1)
+        }
+        if (updates.isNotEmpty()) dao.upsertTransactions(updates)
+        return updates.size
+    }
+
+    /**
+     * Files transactions that rules couldn't place by asking the user's own AI provider (BYOK) what
+     * each payee is. Only payee names leave the phone. No-op unless AI is on and consented.
+     * AI picks stay unreviewed, so a later manual pick still wins.
+     */
+    suspend fun aiCategorize(): Int {
+        val prefs = prefsRepo.preferences.first()
+        if (!prefs.aiEnabled || !prefs.aiConsentGranted) return 0
+        val cats = dao.getCategoriesOnce().filter { !it.isDeleted }
+        val pending = dao.getTransactionsOnce().filter {
+            !it.isDeleted && it.categoryId == null && !it.isReviewed &&
+                (it.type == TransactionType.EXPENSE.name || it.type == TransactionType.INCOME.name) && merchantKey(it.merchant) != null
+        }
+        if (pending.isEmpty()) return 0
+        // ponytail: newest 60 payees per run; older ones get picked up on later syncs.
+        val ask = pending.sortedByDescending { it.timestampMillis }
+            .distinctBy { merchantKey(it.merchant) }
+            .filter { merchantKey(it.merchant) !in aiAsked }.take(60)
+        if (ask.isEmpty()) return 0
+        val payees = ask.map { it.merchant.trim() to (it.type == TransactionType.INCOME.name) }
+        val answer = ai.categorizePayees(prefs, prefsRepo.getDecryptedAiKey(), payees, cats) ?: return 0
+        ask.forEach { tx -> merchantKey(tx.merchant)?.let(aiAsked::add) }
+        val picks = answer.mapNotNull { (name, id) -> merchantKey(name)?.let { it to id } }.toMap()
+        val byId = cats.associateBy { it.id }
+        val now = System.currentTimeMillis()
+        val updates = pending.mapNotNull { tx ->
+            val cat = merchantKey(tx.merchant)?.let(picks::get)?.let(byId::get) ?: return@mapNotNull null
+            val catIsIncome = cat.type == com.example.data.local.entity.CategoryType.INCOME.name
+            if (catIsIncome != (tx.type == TransactionType.INCOME.name)) return@mapNotNull null
+            tx.copy(categoryId = cat.id, updatedAt = now, revision = tx.revision + 1)
         }
         if (updates.isNotEmpty()) dao.upsertTransactions(updates)
         return updates.size
@@ -807,6 +845,7 @@ class FinanceRepository(
         }
         if (toPost.isNotEmpty()) mirrorEntities()
         applyMerchantRules()
+        runCatching { aiCategorize() }
 
         return SmsSyncResult(accountsTouched, cardsTouched, emisTouched, detectionsAdded, insights)
     }
