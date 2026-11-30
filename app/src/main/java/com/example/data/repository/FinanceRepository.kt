@@ -656,9 +656,12 @@ class FinanceRepository(
             for (card in insights.cards.filter { nowMillis - it.lastSeenMillis <= 400 * dayMs }) {
                 val existing = existingCards.firstOrNull { it.lastFourDigits == card.last4 }
                 val outstanding = card.outstandingPaise
+                // An exact limit (statement or "credit limit set to" SMS) wins; otherwise keep what's stored
+                // (the user may have set it). Only a card with no limit yet gets the rough
+                // available + owed estimate, which runs high once EMIs block part of the limit.
                 val limit = card.creditLimitPaise
-                    ?: card.availableLimitPaise?.let { it + outstanding } // ponytail: limit ≈ available + owed; exact limit needs a limit SMS
-                    ?: existing?.creditLimitPaise
+                    ?: existing?.creditLimitPaise?.takeIf { it > 0L }
+                    ?: card.availableLimitPaise?.let { it + outstanding }
                     ?: 0L
                 val statementRemaining = card.statementTotalDuePaise
                     ?.let { (it - card.paymentsSinceStatementPaise).coerceAtLeast(0L) } ?: 0L
@@ -670,7 +673,7 @@ class FinanceRepository(
                     lastFourDigits = card.last4,
                     creditLimitPaise = 0L
                 )).copy(
-                    creditLimitPaise = maxOf(limit, existing?.creditLimitPaise ?: 0L),
+                    creditLimitPaise = limit,
                     statementBalancePaise = statementRemaining,
                     minimumDuePaise = card.statementMinDuePaise?.takeIf { statementRemaining > 0L } ?: 0L,
                     dueDayOfMonth = dueDay,
@@ -880,7 +883,9 @@ class FinanceRepository(
                 lender = "${card.bankName} ••${card.lastFourDigits}",
                 loanType = LoanType.CREDIT_CARD_EMI.name,
                 originalPrincipalPaise = e.principalPaise,
-                verifiedOutstandingPaise = e.plan.outstandingPaise,
+                // SBI's balance still includes the instalment just billed; take it out so every bank means
+                // "principal left after this bill".
+                verifiedOutstandingPaise = e.plan.outstandingPaise - (e.plan.billedPrincipalPaise ?: 0L),
                 interestRateBps = impliedAnnualRateBps(e.principalPaise, e.plan.emiPaise, e.plan.tenure),
                 emiAmountPaise = e.plan.emiPaise,
                 startDateMillis = java.util.Calendar.getInstance().apply { clear(); set(y, m - 1, e.plan.bookedDay ?: 1) }.timeInMillis,

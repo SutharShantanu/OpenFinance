@@ -139,6 +139,8 @@ fun PlanningScreen(viewModel: PlanningViewModel) {
 
     var pendingDeleteBudget by remember { mutableStateOf<BudgetEntity?>(null) }
     var pendingDeleteCard by remember { mutableStateOf<CreditCardEntity?>(null) }
+    var limitCard by remember { mutableStateOf<CreditCardEntity?>(null) }
+    var renamingLoan by remember { mutableStateOf<LoanEntity?>(null) }
     var pendingDeleteLoan by remember { mutableStateOf<LoanEntity?>(null) }
     // What the user is marking paid; resolved only after they pick the paying transaction.
     var payTarget by remember { mutableStateOf<com.example.domain.engine.BillItem?>(null) }
@@ -240,7 +242,8 @@ fun PlanningScreen(viewModel: PlanningViewModel) {
                                 com.example.domain.engine.BillKind.CARD, cs.currentOutstandingPaise, cs.nextDueDateMillis, card = cs
                             )
                         },
-                        onDeleteCard = { pendingDeleteCard = it }
+                        onDeleteCard = { pendingDeleteCard = it },
+                        onSetLimit = { limitCard = it }
                     )
 
                     PlanningSection.LOANS -> LoansTab(
@@ -254,6 +257,7 @@ fun PlanningScreen(viewModel: PlanningViewModel) {
                         },
                         onInspectLoan = { inspectingLoan = it },
                         onLoanHistory = { historyLoan = it },
+                        onRenameLoan = { renamingLoan = it },
                         onDeleteLoan = { pendingDeleteLoan = it }
                     )
 
@@ -316,6 +320,30 @@ fun PlanningScreen(viewModel: PlanningViewModel) {
             accounts = state.accounts,
             onSave = { viewModel.saveLoan(it); showCreateLoan = false },
             onDismiss = { showCreateLoan = false }
+        )
+    }
+    limitCard?.let { card ->
+        TextValueDialog(
+            title = "Credit limit for ••${card.lastFourDigits}",
+            label = "Credit limit (₹)",
+            initial = if (card.creditLimitPaise > 0) com.example.core.util.MoneyFormatter.paiseToEditableString(card.creditLimitPaise) else "",
+            numeric = true,
+            onSave = { v ->
+                com.example.core.util.MoneyFormatter.parseRupeesToPaise(v.replace(",", ""))?.takeIf { it > 0 }
+                    ?.let { viewModel.saveCreditCard(card.copy(creditLimitPaise = it)) }
+                limitCard = null
+            },
+            onDismiss = { limitCard = null }
+        )
+    }
+    renamingLoan?.let { loan ->
+        TextValueDialog(
+            title = "Rename EMI",
+            label = "Name (e.g. what you bought)",
+            initial = loan.name,
+            numeric = false,
+            onSave = { v -> if (v.isNotBlank()) viewModel.saveLoan(loan.copy(name = v.trim())); renamingLoan = null },
+            onDismiss = { renamingLoan = null }
         )
     }
     historyLoan?.let { loan ->
@@ -476,7 +504,8 @@ private fun CardsTab(
     state: PlanningUiState,
     onAddCard: () -> Unit,
     onPayCard: (CreditCardSummary) -> Unit,
-    onDeleteCard: (CreditCardEntity) -> Unit
+    onDeleteCard: (CreditCardEntity) -> Unit,
+    onSetLimit: (CreditCardEntity) -> Unit
 ) {
     val finColors = LocalFinancialColors.current
     LazyColumn(
@@ -502,16 +531,19 @@ private fun CardsTab(
                     else -> MaterialTheme.colorScheme.surfaceContainerHigh to MaterialTheme.colorScheme.onSurface
                 }
                 val daysLeft = DateUtils.daysUntil(cs.nextDueDateMillis)
-                val utilFraction = (cs.utilizationPercent / 100f).coerceIn(0f, 1f)
-                val utilColor = when {
-                    cs.utilizationPercent >= 50 -> finColors.expense
-                    cs.utilizationPercent >= 30 -> finColors.warning
-                    else -> MaterialTheme.colorScheme.primary
-                }
                 var expanded by rememberSaveable(cs.card.id) { mutableStateOf(false) }
                 val cardEmis = state.loans.filter {
                     it.loanType == com.example.data.local.entity.LoanType.CREDIT_CARD_EMI.name &&
                         it.lender.endsWith("••${cs.card.lastFourDigits}") && it.paidInstallments < it.tenureMonths
+                }
+                // Banks block the EMI balance left against the limit too, so "used" counts it.
+                val limitUsed = cs.currentOutstandingPaise + cardEmis.sumOf { LoanEmiCalculator.effectiveOutstandingPaise(it) }
+                val utilPercent = if (cs.card.creditLimitPaise > 0) (limitUsed * 100 / cs.card.creditLimitPaise).toInt() else 0
+                val utilFraction = (utilPercent / 100f).coerceIn(0f, 1f)
+                val utilColor = when {
+                    utilPercent >= 50 -> finColors.expense
+                    utilPercent >= 30 -> finColors.warning
+                    else -> MaterialTheme.colorScheme.primary
                 }
                 Card(
                     onClick = { expanded = !expanded },
@@ -552,7 +584,10 @@ private fun CardsTab(
                                     if (expanded) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
                                     contentDescription = if (expanded) "Hide details" else "Show details"
                                 )
-                                MoreActionsButton("More actions for card ${cs.card.lastFourDigits}", listOf(RowAction("Remove card", androidx.compose.material.icons.Icons.Filled.Delete, destructive = true) { onDeleteCard(cs.card) }))
+                                MoreActionsButton("More actions for card ${cs.card.lastFourDigits}", listOf(
+                                    RowAction("Set credit limit", Icons.Filled.Edit) { onSetLimit(cs.card) },
+                                    RowAction("Remove card", androidx.compose.material.icons.Icons.Filled.Delete, destructive = true) { onDeleteCard(cs.card) }
+                                ))
                             }
                         }
 
@@ -570,6 +605,12 @@ private fun CardsTab(
                             progress = utilFraction,
                             activeColor = utilColor,
                             trackColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.45f)
+                        )
+                        if (cs.card.creditLimitPaise > 0) Text(
+                            if (state.prefs.hideBalances) "Limit used ••••"
+                            else "Limit used ${com.example.core.util.MoneyFormatter.formatPaise(limitUsed)} of ${com.example.core.util.MoneyFormatter.formatPaise(cs.card.creditLimitPaise)} · $utilPercent%",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontFamily = com.example.ui.theme.MoneyFontFamily
                         )
 
                         Row(
@@ -599,6 +640,29 @@ private fun CardsTab(
             }
         }
     }
+}
+
+/** Small one-field dialog (rename, set a number). */
+@Composable
+private fun TextValueDialog(title: String, label: String, initial: String, numeric: Boolean, onSave: (String) -> Unit, onDismiss: () -> Unit) {
+    var value by remember { mutableStateOf(initial) }
+    androidx.compose.material3.AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(title) },
+        text = {
+            androidx.compose.material3.OutlinedTextField(
+                value = value,
+                onValueChange = { value = it },
+                label = { Text(label) },
+                singleLine = true,
+                keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
+                    keyboardType = if (numeric) androidx.compose.ui.text.input.KeyboardType.Decimal else androidx.compose.ui.text.input.KeyboardType.Text
+                )
+            )
+        },
+        confirmButton = { androidx.compose.material3.TextButton(onClick = { onSave(value) }) { Text("Save") } },
+        dismissButton = { androidx.compose.material3.TextButton(onClick = onDismiss) { Text("Cancel") } }
+    )
 }
 
 /** Expanded part of a card: bill dates and amounts, then the EMIs billed on it. */
@@ -743,6 +807,7 @@ private fun LoansTab(
     onPayEmi: (LoanEntity) -> Unit,
     onInspectLoan: (LoanEntity) -> Unit,
     onLoanHistory: (LoanEntity) -> Unit,
+    onRenameLoan: (LoanEntity) -> Unit,
     onDeleteLoan: (LoanEntity) -> Unit
 ) {
     // Card EMIs that the latest statement shows as finished drop off the list.
@@ -829,6 +894,7 @@ private fun LoansTab(
                                     "More actions for ${loan.name}",
                                     listOf(
                                         RowAction("Payment history", androidx.compose.material.icons.Icons.Filled.History) { onLoanHistory(loan) },
+                                        RowAction("Rename", Icons.Filled.Edit) { onRenameLoan(loan) },
                                         RowAction("Schedule & prepay simulator", androidx.compose.material.icons.Icons.Filled.Calculate) { onInspectLoan(loan) },
                                         RowAction("Remove loan", androidx.compose.material.icons.Icons.Filled.Delete, destructive = true) { onDeleteLoan(loan) }
                                     )

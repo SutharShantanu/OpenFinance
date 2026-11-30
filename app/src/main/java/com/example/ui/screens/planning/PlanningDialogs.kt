@@ -1372,7 +1372,9 @@ fun PickPaymentTransactionSheet(
 private enum class HistoryKind { Due, Upcoming, Paid, Started }
 
 /** One line of a loan's history. */
-private data class LoanHistoryRow(val title: String, val detail: String, val millis: Long, val amountPaise: Long, val kind: HistoryKind)
+private data class LoanHistoryRow(
+    val title: String, val detail: String, val millis: Long, val amountPaise: Long, val kind: HistoryKind, val split: String = ""
+)
 
 /**
  * A loan's history: a paid-so-far summary, then a timeline of the next EMI, the ones still to
@@ -1387,7 +1389,7 @@ fun LoanHistorySheet(
     masked: Boolean,
     onDismiss: () -> Unit
 ) {
-    val rows = androidx.compose.runtime.remember(loan, transactions, cards) { loanHistory(loan, transactions, cards) }
+    val rows = androidx.compose.runtime.remember(loan, transactions, cards, masked) { loanHistory(loan, transactions, cards, masked) }
     fun money(p: Long) = if (masked) "••••" else MoneyFormatter.formatPaise(p)
     val left = (loan.tenureMonths - loan.paidInstallments).coerceAtLeast(0)
     val sections = listOf(
@@ -1412,7 +1414,7 @@ fun LoanHistorySheet(
                         Row(verticalAlignment = androidx.compose.ui.Alignment.Bottom) {
                             Text(money(loan.emiAmountPaise * loan.paidInstallments), style = MaterialTheme.typography.headlineMedium, fontFamily = com.example.ui.theme.MoneyFontFamily)
                             Text(
-                                "  of ${money(loan.emiAmountPaise * loan.tenureMonths)}",
+                                "  of ${money(com.example.domain.engine.LoanEmiCalculator.generateSchedule(loan).sumOf { it.emiPaise }.takeIf { it > 0 } ?: (loan.emiAmountPaise * loan.tenureMonths))}",
                                 style = MaterialTheme.typography.bodyMedium,
                                 fontFamily = com.example.ui.theme.MoneyFontFamily,
                                 modifier = Modifier.padding(bottom = 4.dp)
@@ -1420,6 +1422,12 @@ fun LoanHistorySheet(
                         }
                         com.example.ui.components.ExpressiveWavyProgressBar(
                             progress = loan.paidInstallments / loan.tenureMonths.coerceAtLeast(1).toFloat()
+                        )
+                        val schedule = androidx.compose.runtime.remember(loan) { com.example.domain.engine.LoanEmiCalculator.generateSchedule(loan) }
+                        if (schedule.isNotEmpty()) Text(
+                            "Principal ${money(loan.originalPrincipalPaise)} + interest ${money(schedule.sumOf { it.interestComponentPaise })}",
+                            style = MaterialTheme.typography.bodySmall,
+                            fontFamily = com.example.ui.theme.MoneyFontFamily
                         )
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             SummaryChip("${loan.paidInstallments}/${loan.tenureMonths} paid")
@@ -1481,6 +1489,7 @@ private fun TimelineRow(r: LoanHistoryRow, isLast: Boolean, amount: String) {
                 Text(r.title, style = MaterialTheme.typography.titleSmall)
                 Text(DateUtils.formatShortDate(r.millis), style = MaterialTheme.typography.bodySmall, fontFamily = com.example.ui.theme.MoneyFontFamily, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 if (r.detail.isNotBlank()) Text(r.detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (r.split.isNotBlank()) Text(r.split, style = MaterialTheme.typography.bodySmall, fontFamily = com.example.ui.theme.MoneyFontFamily, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             Text(amount, style = MaterialTheme.typography.titleSmall, fontFamily = com.example.ui.theme.MoneyFontFamily)
         }
@@ -1490,9 +1499,15 @@ private fun TimelineRow(r: LoanHistoryRow, isLast: Boolean, amount: String) {
 private fun loanHistory(
     loan: LoanEntity,
     transactions: List<com.example.data.local.entity.TransactionEntity>,
-    cards: List<com.example.domain.engine.CreditCardSummary>
+    cards: List<com.example.domain.engine.CreditCardSummary>,
+    masked: Boolean
 ): List<LoanHistoryRow> {
     val live = transactions.filter { !it.isDeleted }
+    val schedule = com.example.domain.engine.LoanEmiCalculator.generateSchedule(loan)
+    fun split(i: Int) = schedule.getOrNull(i - 1)?.let {
+        if (masked) "Principal •••• · Interest ••••"
+        else "Principal ${MoneyFormatter.formatPaise(it.principalComponentPaise)} · Interest ${MoneyFormatter.formatPaise(it.interestComponentPaise)}"
+    }.orEmpty()
     val day = 86_400_000L
     val card = cards.firstOrNull { loan.lender.endsWith("••${it.card.lastFourDigits}") }
     // Card EMIs fall on their booking day (or the statement day); other loans on their payment day.
@@ -1508,7 +1523,7 @@ private fun loanHistory(
     val rows = mutableListOf<LoanHistoryRow>()
     for (n in loan.paidInstallments + 1..loan.tenureMonths) {
         val kind = if (n == loan.paidInstallments + 1) HistoryKind.Due else HistoryKind.Upcoming
-        rows += LoanHistoryRow("EMI $n of ${loan.tenureMonths}", billedOn ?: "Auto-debit", instalmentDate(n), loan.emiAmountPaise, kind)
+        rows += LoanHistoryRow("EMI $n of ${loan.tenureMonths}", billedOn ?: "Auto-debit", instalmentDate(n), loan.emiAmountPaise, kind, split(n))
     }
     for (i in loan.paidInstallments downTo 1) {
         val paidBy = live.firstOrNull { it.notes.contains("${loan.name} EMI #$i") }
@@ -1517,7 +1532,7 @@ private fun loanHistory(
             billedOn != null -> billedOn
             else -> ""
         }
-        rows += LoanHistoryRow("EMI $i of ${loan.tenureMonths}", detail, paidBy?.timestampMillis ?: instalmentDate(i), paidBy?.amountPaise ?: loan.emiAmountPaise, HistoryKind.Paid)
+        rows += LoanHistoryRow("EMI $i of ${loan.tenureMonths}", detail, paidBy?.timestampMillis ?: instalmentDate(i), paidBy?.amountPaise ?: loan.emiAmountPaise, HistoryKind.Paid, split(i))
     }
     // Where it started: the card purchase converted to EMI (amount within Rs 100, within 60 days of booking).
     val origin = if (card != null) live.filter {

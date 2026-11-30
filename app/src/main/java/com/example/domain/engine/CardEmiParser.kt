@@ -14,7 +14,9 @@ data class CardEmiPlan(
     /** Original amount, when the statement shows it (ICICI does; SBI shows only what's left). */
     val principalPaise: Long?,
     /** Day of month the plan was booked; each instalment falls on it. Null when not printed (SBI). */
-    val bookedDay: Int? = null
+    val bookedDay: Int? = null,
+    /** Principal part of this bill's instalment when [outstandingPaise] still includes it (SBI). */
+    val billedPrincipalPaise: Long? = null
 )
 
 /** A purchase the statement marks as converted to EMI, so a plan can carry the merchant's name. */
@@ -39,7 +41,7 @@ object CardEmiParser {
 
     // SBI Card: "MERCHANT EMI(6 MONTHS)(Jan.'26) Jul 26 9000.00 2000.00(1800.00+200.00)"
     //       or "NORMAL LOAN - 9 MONTHS(Jan.'26) Oct 26 24000.00 3000.00(2600.00+400.00)"
-    private val sbiRow = Regex("""^(.+?)[\s(\-]*(\d{1,3}) MONTHS\)?\s*\(([A-Za-z]{3})\.?'(\d{2})\)\s+[A-Za-z]{3}\s+\d{2}\s+($AMT)\s+($AMT)\(""", RegexOption.IGNORE_CASE)
+    private val sbiRow = Regex("""^(.+?)[\s(\-]*(\d{1,3}) MONTHS\)?\s*\(([A-Za-z]{3})\.?'(\d{2})\)\s+[A-Za-z]{3}\s+\d{2}\s+($AMT)\s+($AMT)\(($AMT)\+""", RegexOption.IGNORE_CASE)
 
     // SBI Card instalment line: "23 Jan 26 FP EMI 02/06(EXCL TAX 10.00) 2,000.00 M"
     private val sbiInstalment = Regex("""\bEMI\s+(\d{1,2})/(\d{1,2})\b.*?($AMT)\s*M\b""", RegexOption.IGNORE_CASE)
@@ -80,7 +82,8 @@ object CardEmiParser {
                 pending = (tenure - paid).coerceAtLeast(0),
                 emiPaise = emi,
                 outstandingPaise = paise(g[5]) ?: return@mapNotNull null,
-                principalPaise = null
+                principalPaise = null,
+                billedPrincipalPaise = paise(g[7])
             )
         }
     }

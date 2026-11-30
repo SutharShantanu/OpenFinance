@@ -40,8 +40,8 @@ data class StatementFetchResult(
 object GmailStatements {
     private const val TAG = "OpenFinance"
     private const val API = "https://gmail.googleapis.com/gmail/v1/users/me"
-    private const val CACHE = "email_statements_v6.json" // bump when the parser changes so PDFs are re-read
-    private const val EMI_CACHE = "card_emis_v2.json" // statement id -> EMI plans, written with CACHE
+    private const val CACHE = "email_statements_v7.json" // bump when the parser changes so PDFs are re-read
+    private const val EMI_CACHE = "card_emis_v3.json" // statement id -> EMI plans, written with CACHE
 
     // ponytail: subject keyword + PDF filter; widen if a bank's subject lacks "statement".
     private const val QUERY = "(subject:statement OR subject:e-statement OR subject:estatement OR subject:smartstatement) filename:pdf newer_than:100d"
@@ -228,7 +228,8 @@ object GmailStatements {
                         com.example.domain.engine.CardEmiPlan(
                             p.getString("product"), p.getInt("tenure"), p.getString("booked"), p.getInt("pending"),
                             p.getLong("emi"), p.getLong("outstanding"), p.optLong("principal", -1).takeIf { it >= 0 },
-                            p.optInt("day", 0).takeIf { it > 0 }
+                            p.optInt("day", 0).takeIf { it > 0 },
+                            p.optLong("billedPrincipal", -1).takeIf { it >= 0 }
                         )
                     }
                 }
@@ -249,7 +250,7 @@ object GmailStatements {
                     e.plans.forEach { p ->
                         put(JSONObject().put("product", p.product).put("tenure", p.tenure).put("booked", p.bookedMonthKey)
                             .put("pending", p.pending).put("emi", p.emiPaise).put("outstanding", p.outstandingPaise)
-                            .apply { p.principalPaise?.let { put("principal", it) }; p.bookedDay?.let { put("day", it) } })
+                            .apply { p.principalPaise?.let { put("principal", it) }; p.bookedDay?.let { put("day", it) }; p.billedPrincipalPaise?.let { put("billedPrincipal", it) } })
                     }
                 })
                 .put("purchases", JSONArray().apply { e.purchases.forEach { put(JSONObject().put("name", it.name).put("amount", it.amountPaise)) } }))

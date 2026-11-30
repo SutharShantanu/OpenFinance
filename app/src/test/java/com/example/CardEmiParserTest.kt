@@ -29,6 +29,7 @@ class CardEmiParserTest {
         assertEquals(8, plans[1].pending) // 01/09
         assertEquals("2026-11", plans[1].bookedMonthKey)
         assertEquals(2_400_000L, plans[1].outstandingPaise)
+        assertEquals(260_000L, plans[1].billedPrincipalPaise) // principal part of this bill's EMI
     }
 
     @Test
