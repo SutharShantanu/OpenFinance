@@ -328,7 +328,7 @@ private fun OverviewTab(
             if (state.paymentBreakdown.isNotEmpty()) {
                 item {
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        SectionHeader(title = "Payment Method Mix")
+                        SectionHeader(title = "Payment method mix")
                         Column(verticalArrangement = Arrangement.spacedBy(ListStyle.Segmented.gap)) {
                             state.paymentBreakdown.forEachIndexed { idx, pm ->
                                 ExpressiveSegmentedItem(
@@ -352,9 +352,9 @@ private fun OverviewTab(
 
             item {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    SectionHeader(title = "Export & Reports")
+                    SectionHeader(title = "Export & reports")
                     ExpressiveSplitButton(
-                        primaryLabel = "Export CSV Ledger",
+                        primaryLabel = "Export CSV ledger",
                         primaryIcon = Icons.Filled.TableView,
                         onPrimaryClick = onExportCsv,
                         tonal = true,
@@ -495,7 +495,7 @@ private fun NetWorthTab(state: InsightsUiState) {
                         modifier = Modifier.padding(18.dp),
                         verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        Text("Net Worth Trajectory", style = MaterialTheme.typography.titleMediumEmphasized)
+                        Text("Net worth trajectory", style = MaterialTheme.typography.titleMediumEmphasized)
                         NetWorthLineChart(
                             points = state.netWorthHistory,
                             masked = state.prefs.hideBalances
@@ -664,7 +664,7 @@ private fun HealthAndAiTab(
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         NetWorthPill(
-                            label = "Card Debt",
+                            label = "Card debt",
                             paise = report.totalCardDebtPaise,
                             accent = MaterialTheme.colorScheme.tertiary,
                             masked = state.prefs.hideBalances,
@@ -748,7 +748,7 @@ private fun HealthAndAiTab(
                                 Icon(Icons.Filled.AutoAwesome, contentDescription = null, modifier = Modifier.size(18.dp))
                             }
                             Column {
-                                Text("Private AI Insights", style = MaterialTheme.typography.titleMediumEmphasized)
+                                Text("Private AI insights", style = MaterialTheme.typography.titleMediumEmphasized)
                                 Text(
                                     text = if (state.prefs.aiEnabled && state.prefs.hasAiKey) {
                                         "Ready (${state.prefs.aiProvider.label})"

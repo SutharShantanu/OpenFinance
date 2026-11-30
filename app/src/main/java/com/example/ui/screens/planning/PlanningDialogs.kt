@@ -158,11 +158,11 @@ fun CreateBudgetSheet(
     var alert100 by remember { mutableStateOf(true) }
     var errorMsg by remember { mutableStateOf<String?>(null) }
 
-    PlanningModalSheet(title = "Create Budget", onDismiss = onDismiss) {
+    PlanningModalSheet(title = "Create budget", onDismiss = onDismiss) {
         OutlinedTextField(
             value = name,
             onValueChange = { name = it; errorMsg = null },
-            label = { Text("Budget Title (e.g. Dining)") },
+            label = { Text("Budget title (e.g. Dining)") },
             singleLine = true,
             modifier = Modifier.fillMaxWidth()
         )
@@ -182,7 +182,7 @@ fun CreateBudgetSheet(
                 FilterChip(selected = period == p, onClick = { period = p }, label = { Text(p.label) })
             }
         }
-        Text("Category (or Overall)", style = MaterialTheme.typography.labelLarge)
+        Text("Category (or overall)", style = MaterialTheme.typography.labelLarge)
         Row(
             modifier = Modifier.horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -190,7 +190,7 @@ fun CreateBudgetSheet(
             FilterChip(
                 selected = selectedCatId == null,
                 onClick = { selectedCatId = null },
-                label = { Text("All Expenses") }
+                label = { Text("All expenses") }
             )
             expenseCats.forEach { c ->
                 FilterChip(
@@ -216,7 +216,7 @@ fun CreateBudgetSheet(
             Text("Rollover unspent balance", modifier = Modifier.weight(1f))
             Switch(checked = rollover, onCheckedChange = null)
         }
-        Text("Alert Thresholds", style = MaterialTheme.typography.labelLarge)
+        Text("Alert thresholds", style = MaterialTheme.typography.labelLarge)
         Row(
             modifier = Modifier.horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -253,7 +253,7 @@ fun CreateBudgetSheet(
             modifier = Modifier
                 .fillMaxWidth()
                 .heightIn(min = 50.dp)
-        ) { Text("Save Budget") }
+        ) { Text("Save budget") }
     }
 }
 
@@ -271,7 +271,7 @@ fun CreateCreditCardSheet(
     var dueDay by remember { mutableStateOf("5") }
     var errorMsg by remember { mutableStateOf<String?>(null) }
 
-    PlanningModalSheet(title = "Add Credit Card", onDismiss = onDismiss) {
+    PlanningModalSheet(title = "Add credit card", onDismiss = onDismiss) {
         Text(
             "Only last 4 digits are stored. Never enter full card numbers or CVVs.",
             style = MaterialTheme.typography.bodySmall,
@@ -280,7 +280,7 @@ fun CreateCreditCardSheet(
         OutlinedTextField(
             value = bankName,
             onValueChange = { bankName = it; errorMsg = null },
-            label = { Text("Bank Name") },
+            label = { Text("Bank name") },
             isError = errorMsg != null && bankName.isBlank(),
             singleLine = true,
             modifier = Modifier.fillMaxWidth()
@@ -288,14 +288,14 @@ fun CreateCreditCardSheet(
         OutlinedTextField(
             value = nickname,
             onValueChange = { nickname = it },
-            label = { Text("Card Nickname (Optional)") },
+            label = { Text("Card nickname (optional)") },
             singleLine = true,
             modifier = Modifier.fillMaxWidth()
         )
         OutlinedTextField(
             value = last4,
             onValueChange = { if (it.length <= 4 && it.all(Char::isDigit)) { last4 = it; errorMsg = null } },
-            label = { Text("Last 4 Digits") },
+            label = { Text("Last 4 digits") },
             isError = errorMsg != null && last4.length != 4,
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
             singleLine = true,
@@ -304,7 +304,7 @@ fun CreateCreditCardSheet(
         OutlinedTextField(
             value = limitText,
             onValueChange = { limitText = it; errorMsg = null },
-            label = { Text("Credit Limit (INR)") },
+            label = { Text("Credit limit (INR)") },
             prefix = { Text("₹ ") },
             isError = errorMsg != null && MoneyFormatter.parsePositiveRupeesToPaise(limitText) == null,
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
@@ -314,7 +314,7 @@ fun CreateCreditCardSheet(
         OutlinedTextField(
             value = statementText,
             onValueChange = { statementText = it; errorMsg = null },
-            label = { Text("Current Statement Balance (Optional)") },
+            label = { Text("Current statement balance (optional)") },
             prefix = { Text("₹ ") },
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
             singleLine = true,
@@ -324,7 +324,7 @@ fun CreateCreditCardSheet(
             OutlinedTextField(
                 value = billingDay,
                 onValueChange = { if (it.length <= 2) billingDay = it.filter(Char::isDigit); errorMsg = null },
-                label = { Text("Billing Day (1-28)") },
+                label = { Text("Billing day (1-28)") },
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                 modifier = Modifier.weight(1f),
                 singleLine = true
@@ -332,7 +332,7 @@ fun CreateCreditCardSheet(
             OutlinedTextField(
                 value = dueDay,
                 onValueChange = { if (it.length <= 2) dueDay = it.filter(Char::isDigit); errorMsg = null },
-                label = { Text("Due Day (1-28)") },
+                label = { Text("Due day (1-28)") },
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                 modifier = Modifier.weight(1f),
                 singleLine = true
@@ -382,7 +382,7 @@ fun CreateCreditCardSheet(
             modifier = Modifier
                 .fillMaxWidth()
                 .heightIn(min = 50.dp)
-        ) { Text("Save Card") }
+        ) { Text("Save card") }
     }
 }
 
@@ -398,18 +398,18 @@ fun PayCardBillSheet(
     var selectedAccountId by remember { mutableStateOf(accounts.firstOrNull()?.id) }
     var errorMsg by remember { mutableStateOf<String?>(null) }
 
-    PlanningModalSheet(title = "Pay Bill: ${card.nickname}", onDismiss = onDismiss) {
+    PlanningModalSheet(title = "Pay bill: ${card.nickname}", onDismiss = onDismiss) {
         OutlinedTextField(
             value = amountText,
             onValueChange = { amountText = it; errorMsg = null },
-            label = { Text("Payment Amount (INR)") },
+            label = { Text("Payment amount (INR)") },
             prefix = { Text("₹ ") },
             isError = errorMsg != null,
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
             singleLine = true,
             modifier = Modifier.fillMaxWidth()
         )
-        Text("Pay From Account", style = MaterialTheme.typography.labelLarge)
+        Text("Pay from account", style = MaterialTheme.typography.labelLarge)
         if (accounts.isEmpty()) {
             Text(
                 "Add a bank or wallet account in Settings before recording a card bill settlement.",
@@ -449,7 +449,7 @@ fun PayCardBillSheet(
             modifier = Modifier
                 .fillMaxWidth()
                 .heightIn(min = 50.dp)
-        ) { Text("Record Bill Payment") }
+        ) { Text("Record bill payment") }
     }
 }
 
@@ -477,11 +477,11 @@ fun CreateLoanSheet(
     var linkedAcctId by remember { mutableStateOf(accounts.firstOrNull()?.id) }
     var errorMsg by remember { mutableStateOf<String?>(null) }
 
-    PlanningModalSheet(title = "Add Loan / EMI", onDismiss = onDismiss) {
+    PlanningModalSheet(title = "Add loan / EMI", onDismiss = onDismiss) {
         OutlinedTextField(
             value = name,
             onValueChange = { name = it; errorMsg = null },
-            label = { Text("Loan Name") },
+            label = { Text("Loan name") },
             isError = errorMsg != null && name.isBlank(),
             singleLine = true,
             modifier = Modifier.fillMaxWidth()
@@ -489,7 +489,7 @@ fun CreateLoanSheet(
         OutlinedTextField(
             value = lender,
             onValueChange = { lender = it },
-            label = { Text("Lender / Bank") },
+            label = { Text("Lender / bank") },
             singleLine = true,
             modifier = Modifier.fillMaxWidth()
         )
@@ -504,7 +504,7 @@ fun CreateLoanSheet(
         OutlinedTextField(
             value = principalText,
             onValueChange = { principalText = it; errorMsg = null },
-            label = { Text("Original Principal (INR)") },
+            label = { Text("Original principal (INR)") },
             prefix = { Text("₹ ") },
             isError = errorMsg != null && MoneyFormatter.parsePositiveRupeesToPaise(principalText) == null,
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
@@ -560,7 +560,7 @@ fun CreateLoanSheet(
         OutlinedTextField(
             value = verifiedText,
             onValueChange = { verifiedText = it; errorMsg = null },
-            label = { Text("Lender Verified Balance (Optional)") },
+            label = { Text("Lender verified balance (optional)") },
             prefix = { Text("₹ ") },
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
             singleLine = true,
@@ -572,7 +572,7 @@ fun CreateLoanSheet(
             }
         }
         if (accounts.isNotEmpty()) {
-            Text("Linked Debit Account", style = MaterialTheme.typography.labelLarge)
+            Text("Linked debit account", style = MaterialTheme.typography.labelLarge)
             Row(
                 modifier = Modifier.horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -659,7 +659,7 @@ fun CreateLoanSheet(
             modifier = Modifier
                 .fillMaxWidth()
                 .heightIn(min = 50.dp)
-        ) { Text("Save Loan") }
+        ) { Text("Save loan") }
     }
 }
 
@@ -687,7 +687,7 @@ fun LoanScheduleAndPrepaySheet(
         onDismiss = onDismiss,
         scrollableContent = false
     ) {
-        Text("Early Repayment Calculator", style = MaterialTheme.typography.titleSmall)
+        Text("Early repayment calculator", style = MaterialTheme.typography.titleSmall)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedTextField(
                 value = extraMonthlyText,
@@ -701,7 +701,7 @@ fun LoanScheduleAndPrepaySheet(
             OutlinedTextField(
                 value = lumpSumText,
                 onValueChange = { lumpSumText = it },
-                label = { Text("Lump Sum ₹") },
+                label = { Text("Lump sum ₹") },
                 isError = parsedLump == null,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                 modifier = Modifier.weight(1f),
@@ -720,7 +720,7 @@ fun LoanScheduleAndPrepaySheet(
             )
         }
         HorizontalDivider()
-        Text("Amortization Schedule (${schedule.size} EMIs)", style = MaterialTheme.typography.titleSmall)
+        Text("Amortization schedule (${schedule.size} EMIs)", style = MaterialTheme.typography.titleSmall)
         LazyColumn(modifier = Modifier.heightIn(max = 280.dp)) {
             items(schedule) { row ->
                 Row(
@@ -879,7 +879,7 @@ fun CreateSalarySheet(
             OutlinedTextField(
                 value = grossText,
                 onValueChange = { grossText = it; errorMsg = null },
-                label = { Text("Monthly Gross (INR)") },
+                label = { Text("Monthly gross (INR)") },
                 prefix = { Text("₹ ") },
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                 singleLine = true,
@@ -888,7 +888,7 @@ fun CreateSalarySheet(
             OutlinedTextField(
                 value = variableAnnualText,
                 onValueChange = { variableAnnualText = it; errorMsg = null },
-                label = { Text("Annual Variable Pay (INR)") },
+                label = { Text("Annual variable pay (INR)") },
                 prefix = { Text("₹ ") },
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                 singleLine = true,
@@ -908,7 +908,7 @@ fun CreateSalarySheet(
             OutlinedTextField(
                 value = deductionsText,
                 onValueChange = { deductionsText = it; errorMsg = null },
-                label = { Text("Tax / Ded / mo") },
+                label = { Text("Tax / ded / mo") },
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii),
                 isError = parsedDed == null,
                 modifier = Modifier.weight(1f),
@@ -931,7 +931,7 @@ fun CreateSalarySheet(
                         color = MaterialTheme.colorScheme.onSecondaryContainer
                     )
                     Text(
-                        "Fixed Gross: ${MoneyFormatter.formatPaise(ctcPreview.monthlyFixedGrossPaise)}/mo · Est. In-Hand: ${MoneyFormatter.formatPaise(ctcPreview.estimatedMonthlyInHandPaise)}/mo",
+                        "Fixed gross: ${MoneyFormatter.formatPaise(ctcPreview.monthlyFixedGrossPaise)}/mo · Est. in-hand: ${MoneyFormatter.formatPaise(ctcPreview.estimatedMonthlyInHandPaise)}/mo",
                         style = MaterialTheme.typography.bodySmall,
                         fontWeight = FontWeight.SemiBold,
                         color = MaterialTheme.colorScheme.onSecondaryContainer
@@ -1087,11 +1087,11 @@ fun CreateGoalSheet(
     var category by remember { mutableStateOf(GoalCategory.GENERAL) }
     var errorMsg by remember { mutableStateOf<String?>(null) }
 
-    PlanningModalSheet(title = "Create Savings Goal", onDismiss = onDismiss) {
+    PlanningModalSheet(title = "Create savings goal", onDismiss = onDismiss) {
         OutlinedTextField(
             value = name,
             onValueChange = { name = it; errorMsg = null },
-            label = { Text("Goal Name") },
+            label = { Text("Goal name") },
             isError = errorMsg != null && name.isBlank(),
             singleLine = true,
             modifier = Modifier.fillMaxWidth()
@@ -1099,7 +1099,7 @@ fun CreateGoalSheet(
         OutlinedTextField(
             value = targetText,
             onValueChange = { targetText = it; errorMsg = null },
-            label = { Text("Target Amount (INR)") },
+            label = { Text("Target amount (INR)") },
             prefix = { Text("₹ ") },
             isError = errorMsg != null && MoneyFormatter.parsePositiveRupeesToPaise(targetText) == null,
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
@@ -1109,7 +1109,7 @@ fun CreateGoalSheet(
         OutlinedTextField(
             value = monthsText,
             onValueChange = { monthsText = it.filter(Char::isDigit); errorMsg = null },
-            label = { Text("Target Months from Now") },
+            label = { Text("Target months from now") },
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
             singleLine = true,
             modifier = Modifier.fillMaxWidth()
@@ -1152,7 +1152,7 @@ fun CreateGoalSheet(
             modifier = Modifier
                 .fillMaxWidth()
                 .heightIn(min = 50.dp)
-        ) { Text("Create Goal") }
+        ) { Text("Create goal") }
     }
 }
 
@@ -1180,7 +1180,7 @@ fun GoalContributionSheet(
             modifier = Modifier.fillMaxWidth()
         )
         if (accounts.isNotEmpty()) {
-            Text("Source Account (Optional)", style = MaterialTheme.typography.labelLarge)
+            Text("Source account (optional)", style = MaterialTheme.typography.labelLarge)
             Row(
                 modifier = Modifier.horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -1197,7 +1197,7 @@ fun GoalContributionSheet(
         OutlinedTextField(
             value = notes,
             onValueChange = { notes = it },
-            label = { Text("Notes (Optional)") },
+            label = { Text("Notes (optional)") },
             singleLine = true,
             modifier = Modifier.fillMaxWidth()
         )
@@ -1215,7 +1215,7 @@ fun GoalContributionSheet(
             modifier = Modifier
                 .fillMaxWidth()
                 .heightIn(min = 50.dp)
-        ) { Text("Add Contribution") }
+        ) { Text("Add contribution") }
     }
 }
 
@@ -1232,7 +1232,7 @@ fun CreateRecurringSheet(
     var acctId by remember { mutableStateOf(accounts.firstOrNull()?.id) }
     var errorMsg by remember { mutableStateOf<String?>(null) }
 
-    PlanningModalSheet(title = "Add Recurring Payment", onDismiss = onDismiss) {
+    PlanningModalSheet(title = "Add recurring payment", onDismiss = onDismiss) {
         OutlinedTextField(
             value = title,
             onValueChange = { title = it; errorMsg = null },
@@ -1244,7 +1244,7 @@ fun CreateRecurringSheet(
         OutlinedTextField(
             value = amountText,
             onValueChange = { amountText = it; errorMsg = null },
-            label = { Text("Expected Amount (INR)") },
+            label = { Text("Expected amount (INR)") },
             prefix = { Text("₹ ") },
             isError = errorMsg != null && MoneyFormatter.parsePositiveRupeesToPaise(amountText) == null,
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
@@ -1254,7 +1254,7 @@ fun CreateRecurringSheet(
         OutlinedTextField(
             value = dueDayText,
             onValueChange = { if (it.length <= 2) dueDayText = it.filter(Char::isDigit); errorMsg = null },
-            label = { Text("Due Day of Month (1-28)") },
+            label = { Text("Due day of month (1-28)") },
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
             singleLine = true,
             modifier = Modifier.fillMaxWidth()
@@ -1269,7 +1269,7 @@ fun CreateRecurringSheet(
             }
         }
         if (accounts.isNotEmpty()) {
-            Text("Pay From Account", style = MaterialTheme.typography.labelLarge)
+            Text("Pay from account", style = MaterialTheme.typography.labelLarge)
             Row(
                 modifier = Modifier.horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -1315,7 +1315,7 @@ fun CreateRecurringSheet(
             modifier = Modifier
                 .fillMaxWidth()
                 .heightIn(min = 50.dp)
-        ) { Text("Save Recurring Bill") }
+        ) { Text("Save recurring bill") }
     }
 }
 
@@ -1451,7 +1451,7 @@ fun LoanHistorySheet(
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             SummaryChip("${loan.paidInstallments}/${loan.tenureMonths} paid")
                             SummaryChip(if (left == 0) "Closed" else "$left left")
-                            SummaryChip("Ends ${java.text.SimpleDateFormat("MMM yyyy", java.util.Locale.getDefault())
+                            SummaryChip("Ends ${java.text.SimpleDateFormat("MMM yyyy", androidx.compose.ui.platform.LocalConfiguration.current.locales[0])
                                 .format(java.util.Date(DateUtils.addMonths(loan.startDateMillis, loan.tenureMonths - 1)))}")
                         }
                     }

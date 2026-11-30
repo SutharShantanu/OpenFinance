@@ -164,7 +164,7 @@ fun HomeScreen(
                         actions = listOf(
                             MenuAction(
                                 icon = Icons.Filled.Sync,
-                                label = "Sync Bank SMS",
+                                label = "Sync bank SMS",
                                 spinTrigger = syncSpinTrigger,
                                 onClick = {
                                     syncSpinTrigger++
@@ -309,7 +309,7 @@ fun HomeScreen(
                                 onPrimaryClick = { editorInitialType = TransactionType.EXPENSE },
                                 dropdownItems = listOf(
                                     SplitButtonDropdownItem(
-                                        label = "Link Bank via SMS",
+                                        label = "Link bank via SMS",
                                         icon = Icons.Filled.Sms,
                                         onClick = { viewModel.syncFromSms() }
                                     )
@@ -378,7 +378,7 @@ fun HomeScreen(
                                 contentColor = if (topAlert.isWarning) finColors.onWarningContainer else MaterialTheme.colorScheme.onTertiaryContainer,
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .clickable {
+                                    .clickable(role = androidx.compose.ui.semantics.Role.Button) {
                                         haptic(ExpressiveHaptic.Tap)
                                     if (state.pendingDetectionCount > 0 || state.uncategorizedCount > 0) {
                                         onNavigateToActivity()
@@ -431,7 +431,7 @@ fun HomeScreen(
                         item {
                             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                                 SectionHeader(
-                                    title = "Monthly Budgets",
+                                    title = "Monthly budgets",
                                     actionLabel = "All Budgets",
                                     onActionClick = onNavigateToPlanning
                                 )
@@ -497,7 +497,7 @@ fun HomeScreen(
                         item {
                             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                                 SectionHeader(
-                                    title = "Upcoming Bills & EMIs",
+                                    title = "Upcoming bills & EMIs",
                                     actionLabel = "Calendar",
                                     onActionClick = onNavigateToPlanning
                                 )
@@ -557,7 +557,7 @@ fun HomeScreen(
                         item {
                             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                                 SectionHeader(
-                                    title = "Savings Goals",
+                                    title = "Savings goals",
                                     actionLabel = "Plans",
                                     onActionClick = onNavigateToPlanning
                                 )
@@ -596,7 +596,7 @@ fun HomeScreen(
                         val categoriesById = remember(state.categories) { state.categories.associateBy { it.id } }
                         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                             SectionHeader(
-                                title = "Recent Activity",
+                                title = "Recent activity",
                                 actionLabel = "View Ledger",
                                 onActionClick = onNavigateToActivity
                             )
@@ -680,7 +680,7 @@ fun HomeScreen(
                     .navigationBarsPadding(),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                Text("Financial Alerts", style = MaterialTheme.typography.headlineSmallEmphasized)
+                Text("Financial alerts", style = MaterialTheme.typography.headlineSmallEmphasized)
                 if (state.alerts.isEmpty()) {
                     Text(
                         "Everything looks healthy. No overdue alerts or over-budget warnings.",
@@ -922,7 +922,7 @@ private fun AccountsCarousel(
             modifier = Modifier
                 .height(144.dp)
                 .maskClip(ExpressiveShapes.CardLarge)
-                .clickable {
+                .clickable(role = androidx.compose.ui.semantics.Role.Button) {
                     haptic(ExpressiveHaptic.Tap)
                     onAccountClick()
                 }

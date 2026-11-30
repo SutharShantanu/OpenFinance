@@ -232,7 +232,7 @@ fun ActivityScreen(viewModel: ActivityViewModel) {
                                     ),
                                     MenuAction(
                                         icon = Icons.Filled.DateRange,
-                                        label = "Date Range",
+                                        label = "Date range",
                                         onClick = { showDatePicker = true }
                                     ),
                                     MenuAction(
@@ -260,13 +260,13 @@ fun ActivityScreen(viewModel: ActivityViewModel) {
                     onExpandedChange = { fabExpanded = it },
                     actions = listOf(
                         FabMenuAction(
-                            label = "New Category",
+                            label = "New category",
                             icon = Icons.Filled.Category,
                             testTag = "fab_add_category",
                             onClick = { showAddCategoryDialog = true }
                         ),
                         FabMenuAction(
-                            label = "Add Expense",
+                            label = "Add expense",
                             icon = Icons.Filled.ArrowUpward,
                             testTag = "fab_add_expense",
                             onClick = { creatingType = TransactionType.EXPENSE }
@@ -279,7 +279,7 @@ fun ActivityScreen(viewModel: ActivityViewModel) {
                     onExpandedChange = { fabExpanded = it },
                     actions = listOf(
                         FabMenuAction(
-                            label = "Add Expense",
+                            label = "Add expense",
                             icon = Icons.Filled.ArrowUpward,
                             containerColor = finColors.expenseContainer,
                             contentColor = finColors.onExpenseContainer,
@@ -287,7 +287,7 @@ fun ActivityScreen(viewModel: ActivityViewModel) {
                             onClick = { creatingType = TransactionType.EXPENSE }
                         ),
                         FabMenuAction(
-                            label = "Paste Bank SMS",
+                            label = "Paste bank SMS",
                             icon = Icons.Filled.Sms,
                             containerColor = MaterialTheme.colorScheme.tertiaryContainer,
                             contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
@@ -658,7 +658,7 @@ fun ActivityScreen(viewModel: ActivityViewModel) {
 
     deletingTx?.let { tx ->
         ConfirmDestructiveDialog(
-            title = "Delete Transaction",
+            title = "Delete transaction",
             message = "Remove '${tx.merchant.ifBlank { tx.type }}' from your ledger? Reconciled balances remain protected.",
             onConfirm = {
                 viewModel.deleteTransaction(tx)
@@ -670,7 +670,7 @@ fun ActivityScreen(viewModel: ActivityViewModel) {
 
     deletingCategory?.let { cat ->
         ConfirmDestructiveDialog(
-            title = "Remove Category",
+            title = "Remove category",
             message = "Archive '${cat.name}'? Existing transactions stay untouched.",
             onConfirm = {
                 viewModel.deleteCategory(cat)
@@ -700,7 +700,7 @@ fun ActivityScreen(viewModel: ActivityViewModel) {
         AlertDialog(
             onDismissRequest = { showPasteSmsDialog = false },
             shape = ExpressiveShapes.Dialog,
-            title = { Text("Parse Bank SMS", style = MaterialTheme.typography.titleLargeEmphasized) },
+            title = { Text("Parse bank SMS", style = MaterialTheme.typography.titleLargeEmphasized) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
@@ -748,13 +748,13 @@ fun ActivityScreen(viewModel: ActivityViewModel) {
         AlertDialog(
             onDismissRequest = { showAddCategoryDialog = false },
             shape = ExpressiveShapes.Dialog,
-            title = { Text("New Category", style = MaterialTheme.typography.titleLargeEmphasized) },
+            title = { Text("New category", style = MaterialTheme.typography.titleLargeEmphasized) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     OutlinedTextField(
                         value = catName,
                         onValueChange = { catName = it },
-                        label = { Text("Category Name") },
+                        label = { Text("Category name") },
                         singleLine = true,
                         shape = ExpressiveShapes.CardCompact,
                         modifier = Modifier.fillMaxWidth()
@@ -863,7 +863,7 @@ private fun TransactionsLedgerTab(
                     FilterChip(
                         selected = state.filters.uncategorizedOnly,
                         onClick = onToggleUncategorized,
-                        label = { Text("Needs Category (${state.needsCategorization.size})") },
+                        label = { Text("Needs category (${state.needsCategorization.size})") },
                         leadingIcon = { Icon(Icons.Filled.Category, contentDescription = null, modifier = Modifier.size(16.dp)) },
                         shape = CircleShape
                     )
@@ -886,7 +886,7 @@ private fun TransactionsLedgerTab(
                     FilterChip(
                         selected = false,
                         onClick = onClearFilters,
-                        label = { Text("Clear All") },
+                        label = { Text("Clear all") },
                         colors = FilterChipDefaults.filterChipColors(
                             containerColor = MaterialTheme.colorScheme.errorContainer,
                             labelColor = MaterialTheme.colorScheme.onErrorContainer
@@ -933,7 +933,7 @@ private fun TransactionsLedgerTab(
                                 FilterChip(
                                     selected = state.filters.accountFilterId == null,
                                     onClick = { onAccountFilterChange(null) },
-                                    label = { Text("All Accounts") },
+                                    label = { Text("All accounts") },
                                     shape = CircleShape
                                 )
                                 state.accounts.filter { !it.isArchived }.forEach { acct ->
@@ -1205,7 +1205,7 @@ private fun ReviewQueueTab(
                                     shapes = appButtonShapes(),
                                     modifier = Modifier.weight(1f)
                                 ) {
-                                    Text("Pick Category")
+                                    Text("Pick category")
                                 }
                                 OutlinedButton(
                                     onClick = { onMarkAsTransfer(tx) },
@@ -1259,7 +1259,7 @@ private fun CategoriesManagerTab(
             ) {
                 Icon(Icons.Filled.Add, contentDescription = null)
                 Spacer(Modifier.width(8.dp))
-                Text("Add Category")
+                Text("Add category")
             }
         }
         if (expenseCats.isNotEmpty()) {
@@ -1393,7 +1393,7 @@ private fun EditApproveDetectionSheet(
                 .navigationBarsPadding(),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Text("Pick Category & File Entry", style = MaterialTheme.typography.headlineSmallEmphasized)
+            Text("Pick category & file entry", style = MaterialTheme.typography.headlineSmallEmphasized)
             OutlinedTextField(
                 value = merchant,
                 onValueChange = { merchant = it },
@@ -1499,7 +1499,7 @@ private fun EditApproveDetectionSheet(
                 shapes = appButtonShapes(),
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Text("Post to Ledger")
+                Text("Post to ledger")
             }
         }
     }

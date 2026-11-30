@@ -342,7 +342,7 @@ fun PassphraseDialog(
                     OutlinedTextField(
                         value = confirmPassphrase,
                         onValueChange = { confirmPassphrase = it; errorMsg = null },
-                        label = { Text("Confirm Passphrase") },
+                        label = { Text("Confirm passphrase") },
                         visualTransformation = if (visible) VisualTransformation.None else PasswordVisualTransformation(),
                         isError = errorMsg != null,
                         singleLine = true,

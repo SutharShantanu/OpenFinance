@@ -296,7 +296,7 @@ fun DailySpendingChart(
 
     Column(modifier = modifier.fillMaxWidth().semantics { contentDescription = chartDesc }) {
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text("Daily Spend Pulse", style = MaterialTheme.typography.titleSmallEmphasized)
+            Text("Daily spend pulse", style = MaterialTheme.typography.titleSmallEmphasized)
             Text(
                 text = "Max ${chartMoney(maxDay, masked, compact = true)} · Avg ${chartMoney(average, masked, compact = true)}",
                 style = ExpressiveTextStyles.dataSmall,

@@ -178,7 +178,7 @@ class PlanningViewModel(
                     CalendarEventUi(
                         id = "cal_sal",
                         dayOfMonth = salDay,
-                        title = "Salary Credit (${sal.employerName})",
+                        title = "Salary credit (${sal.employerName})",
                         kind = "Salary",
                         amountPaise = sal.actualInHandPaise
                     )

@@ -176,7 +176,7 @@ class HomeViewModel(
                     UpcomingObligationUi(
                         id = "cc_${cs.card.id}",
                         title = "${cs.card.bankName} ${cs.card.nickname}",
-                        subtitle = "Card Bill ••${cs.card.lastFourDigits}",
+                        subtitle = "Card bill ••${cs.card.lastFourDigits}",
                         amountPaise = cs.currentOutstandingPaise,
                         dueDateMillis = cs.nextDueDateMillis,
                         kind = "Card"

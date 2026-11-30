@@ -21,6 +21,18 @@ tracking. Nothing is sent to a server we run, because there isn't one.
 
 </div>
 
+<p align="center">
+  <img src="docs/screenshots/home.png" width="23%" alt="Home: cash, debt coverage and monthly totals" />
+  <img src="docs/screenshots/planning-cards.png" width="23%" alt="Planning: credit cards with due badges and limit used" />
+  <img src="docs/screenshots/planning-loans.png" width="23%" alt="Planning: loans and EMIs with paid and left" />
+  <img src="docs/screenshots/insights.png" width="23%" alt="Insights: interactive charts" />
+</p>
+<p align="center">
+  <img src="docs/screenshots/activity.png" width="23%" alt="Activity: transactions grouped by day" />
+  <img src="docs/screenshots/home-dark.png" width="23%" alt="Home in dark theme" />
+</p>
+<p align="center"><sub>Screenshots use the app's built-in demo data.</sub></p>
+
 ---
 
 ## Install
@@ -41,18 +53,25 @@ adb install -r OpenFinance-vX.Y.Z.apk
 ### Accounts and cards from SMS
 - Bank accounts, balances and transactions detected from bank SMS, including the newer `.bank.in` senders.
 - Credit cards with statement balance, minimum due, due date and unbilled spends.
-- One-tap balance check per account: opens the bank's missed-call balance number; the reply SMS updates the account.
+- Balance check per account by SMS (SBI, ICICI, HDFC) or missed call; the bank's reply SMS updates the account.
+  Limited to 2 checks per account in 24 hours, with a confirmation, so the bank doesn't flag the account.
+- Card rows show **due in N days** and **bills in N days** badges, and **limit used** the way banks count it
+  (current bill plus EMI balances blocked on the card).
 - Payment-app notifications (UPI apps) are read too, so nothing is missed when a bank skips an SMS.
 
 ### Card and account statements from Gmail
 - Finds e-statement PDFs in Gmail (read-only), unlocks them with your name/DOB/card digits, and reads totals,
   minimum due, due date and credit limit, including table-style layouts.
 - Per-bank password recipes for banks with unusual password formats.
+- **Card EMIs from statements** (SBI Card, ICICI): each running EMI plan becomes a loan with instalments paid
+  and left, the balance to go, and the purchase it was converted from.
 
 ### Bills, EMIs and planning
 - Bills grouped into **this month** and **next month**: card bills, EMIs and recurring payments, with the next
   card bill estimated from unbilled spends.
 - Marking something paid always asks which transaction paid it, so nothing is marked paid on its own.
+- Cards and loans expand into receipt-style details. Each loan has a payment history timeline with the
+  principal and interest of every EMI, and EMIs found only by SMS can be completed with loan details.
 - Budgets, goals and reminders for cards, EMIs, recurring bills, budgets, salary and goals.
 
 ### Salary, payslips and PF
@@ -63,16 +82,24 @@ adb install -r OpenFinance-vX.Y.Z.apk
 - **PF**: EPFO balance via missed call (the reply SMS is read back), monthly contributions from EPFO SMS,
   and withdrawals (EPFO credits are filed as *PF Withdrawal* automatically).
 
+### Health score and the Home card
+- **Savings vs debt**: bank and cash plus money lent out, against card debt, all loans left and money
+  borrowed. It's the biggest part of the financial health score, and the Home card shows how much of your
+  debt your savings cover.
+- Interactive charts: tap or drag for tooltips on income vs spend, daily spend, net worth and categories.
+
 ### Categories that learn
 - Pick a category once for a merchant and its other and future transactions follow
   (e.g. a paan shop goes to Food & Dining, DMRC to Transport).
 - Lending categories: *Money Lent*, *Money Borrowed* and *Settlement*, kept out of income and spending.
+- With AI on, new payees the rules can't place are categorised by your own AI key; anything still unclear
+  sends a notification asking you to pick the category.
 
 ### Privacy and security
 - All data stays in an on-device Room database. No analytics, no backend.
 - Android Auto Backup is turned off, so your data never goes to Google's device backup; use the app's own
   encrypted backups below.
-- App lock with a 4-digit PIN and fingerprint unlock.
+- App lock with a 4-digit PIN (system keyboard) and an optional fingerprint button.
 - Backups: Google Drive app-data folder (hidden, only this app can read it; daily automatic option) or an
   encrypted `.pwbackup` file you keep yourself.
 
@@ -82,12 +109,16 @@ adb install -r OpenFinance-vX.Y.Z.apk
   model, then to your other keys.
 - Keys are stored encrypted with the Android Keystore and only ever sent to their provider. Only summary
   totals and payee names are shared, never raw SMS.
+- **AI chat** in Insights remembers the conversation (encrypted, on the phone) for follow-up questions,
+  and you can attach a PDF or text document to ask about it; its text is read on the phone.
 
 ### Experience
 - Material 3 Expressive: dynamic color, expressive shapes and motion, floating short navigation bar,
   connected button groups, segmented lists.
 - Settings for accounts and cards, salary, statements, appearance, AI, import/export (CSV and JSON),
   security and backups, reminders, permissions and an About page with release notes.
+- **Updates from GitHub Releases**: after you update, a sheet shows what's new; when a newer release is
+  out, the app offers it with its changelog. Settings → About shows your version and recent changes.
 
 ## Google sign-in setup (for your own build)
 
@@ -109,6 +140,7 @@ Requirements: JDK 21 and the Android SDK (compileSdk 37).
 ```bash
 ./gradlew :app:testDebugUnitTest   # unit tests (JUnit + Robolectric)
 ./gradlew :app:assembleDebug       # app/build/outputs/apk/debug/app-debug.apk
+./gradlew :app:testDebugUnitTest --tests '*ReadmeScreenshots'   # re-render docs screenshots into app/build/readme-screenshots
 ```
 
 Debug builds sign with `./debug.keystore` when present, otherwise the standard Android debug key.
@@ -128,7 +160,7 @@ GitHub Actions (`.github/workflows`):
 | Workflow | Trigger | Output |
 | :--- | :--- | :--- |
 | **Build Debug APK** (`android.yml`) | push / PR to `master`, manual | Unit tests, debug APK artifact, rolling **nightly** pre-release |
-| **Publish Release** (`release.yml`) | after a green `master` build, `v*` tags, manual | Signed APK + AAB + `checksums.txt` as release `v1.0.<build>` |
+| **Publish Release** (`release.yml`) | after a green `master` build, `v*` tags, manual | Signed APK + AAB + `checksums.txt` as release `v1.0.<build>`, with "What's new" written from the commits since the last release |
 
 Version code and name come from the CI run number, so nightly build *N* and release `v1.0.N` are the same commit.
 

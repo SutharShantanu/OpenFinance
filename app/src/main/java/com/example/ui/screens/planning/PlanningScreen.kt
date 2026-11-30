@@ -417,7 +417,7 @@ fun PlanningScreen(viewModel: PlanningViewModel) {
 
     pendingDeleteBudget?.let { b ->
         ConfirmDestructiveDialog(
-            title = "Delete Budget",
+            title = "Delete budget",
             message = "Remove '${b.name}'? Underlying transactions are not affected.",
             onConfirm = { viewModel.deleteBudget(b); pendingDeleteBudget = null },
             onDismiss = { pendingDeleteBudget = null }
@@ -425,7 +425,7 @@ fun PlanningScreen(viewModel: PlanningViewModel) {
     }
     pendingDeleteCard?.let { c ->
         ConfirmDestructiveDialog(
-            title = "Remove Credit Card",
+            title = "Remove credit card",
             message = "Archive ${c.bankName} ${c.nickname} (••${c.lastFourDigits})?",
             onConfirm = { viewModel.deleteCreditCard(c); pendingDeleteCard = null },
             onDismiss = { pendingDeleteCard = null }
@@ -433,7 +433,7 @@ fun PlanningScreen(viewModel: PlanningViewModel) {
     }
     pendingDeleteLoan?.let { l ->
         ConfirmDestructiveDialog(
-            title = "Remove Loan",
+            title = "Remove loan",
             message = "Archive '${l.name}' from EMI tracking?",
             onConfirm = { viewModel.deleteLoan(l); pendingDeleteLoan = null },
             onDismiss = { pendingDeleteLoan = null }
@@ -441,7 +441,7 @@ fun PlanningScreen(viewModel: PlanningViewModel) {
     }
     pendingDeleteGoal?.let { g ->
         ConfirmDestructiveDialog(
-            title = "Delete Goal",
+            title = "Delete goal",
             message = "Archive '${g.name}' savings goal?",
             onConfirm = { viewModel.deleteGoal(g); pendingDeleteGoal = null },
             onDismiss = { pendingDeleteGoal = null }
@@ -449,7 +449,7 @@ fun PlanningScreen(viewModel: PlanningViewModel) {
     }
     pendingDeleteRecurring?.let { r ->
         ConfirmDestructiveDialog(
-            title = "Remove Bill",
+            title = "Remove bill",
             message = "Stop tracking '${r.title}'?",
             onConfirm = { viewModel.deleteRecurring(r); pendingDeleteRecurring = null },
             onDismiss = { pendingDeleteRecurring = null }
@@ -666,7 +666,7 @@ private fun CardsTab(
                         ) {
                             Icon(Icons.Filled.Payments, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(8.dp))
-                            Text("Pay Card Bill")
+                            Text("Pay card bill")
                         }
                     }
                 }
@@ -954,7 +954,7 @@ private fun LoansTab(
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         ) else ExpressiveSplitButton(
-                            primaryLabel = "Mark EMI Paid",
+                            primaryLabel = "Mark EMI paid",
                             primaryIcon = Icons.Filled.Check,
                             onPrimaryClick = { onPayEmi(loan) },
                             tonal = true,
@@ -1239,7 +1239,7 @@ private fun CalendarTab(state: PlanningUiState) {
         }
 
         item {
-            SectionHeader(title = "Scheduled Events (${state.calendarEvents.size})")
+            SectionHeader(title = "Scheduled events (${state.calendarEvents.size})")
         }
 
         if (state.calendarEvents.isEmpty()) {

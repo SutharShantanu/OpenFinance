@@ -176,6 +176,7 @@ class MainActivity : ComponentActivity() {
                         factory = factory,
                         pendingDetectionCount = pendingCount
                     )
+                    com.example.ui.ReleaseSheetsHost(container.preferencesRepository)
                 }
             }
         }

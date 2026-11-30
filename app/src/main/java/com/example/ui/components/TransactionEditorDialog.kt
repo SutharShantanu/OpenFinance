@@ -250,7 +250,7 @@ fun TransactionEditorSheet(
             OutlinedTextField(
                 value = merchant,
                 onValueChange = { merchant = it },
-                label = { Text("Merchant / Payee") },
+                label = { Text("Merchant / payee") },
                 singleLine = true,
                 modifier = Modifier
                     .fillMaxWidth()
@@ -260,7 +260,7 @@ fun TransactionEditorSheet(
             OutlinedTextField(
                 value = description,
                 onValueChange = { description = it },
-                label = { Text("Description (Optional)") },
+                label = { Text("Description (optional)") },
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth()
             )
@@ -268,7 +268,7 @@ fun TransactionEditorSheet(
             // Account / Card Picker
             if (selectedType == TransactionType.TRANSFER) {
                 AccountDropdown(
-                    label = "From Account",
+                    label = "From account",
                     accounts = activeAccounts,
                     selectedId = selectedAccountId,
                     onSelect = { selectedAccountId = it; errorMsg = null }
@@ -286,20 +286,20 @@ fun TransactionEditorSheet(
                                 onValueChange = { isCcBillPayment = it; errorMsg = null }
                             )
                     ) {
-                        Text("Pay Credit Card Bill?", style = MaterialTheme.typography.bodyMedium)
+                        Text("Pay credit card bill?", style = MaterialTheme.typography.bodyMedium)
                         Switch(checked = isCcBillPayment, onCheckedChange = null)
                     }
                 }
                 if (isCcBillPayment && creditCards.isNotEmpty()) {
                     CardDropdown(
-                        label = "To Credit Card",
+                        label = "To credit card",
                         cards = creditCards,
                         selectedId = selectedCardId,
                         onSelect = { selectedCardId = it; errorMsg = null }
                     )
                 } else {
                     AccountDropdown(
-                        label = "To Account",
+                        label = "To account",
                         accounts = activeAccounts,
                         selectedId = selectedDestAccountId,
                         onSelect = { selectedDestAccountId = it; errorMsg = null }
@@ -321,13 +321,13 @@ fun TransactionEditorSheet(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text("Paid via Credit Card?", style = MaterialTheme.typography.bodyMedium)
+                        Text("Paid via credit card?", style = MaterialTheme.typography.bodyMedium)
                         Switch(checked = useCreditCard, onCheckedChange = null)
                     }
                 }
                 if (useCreditCard && creditCards.isNotEmpty()) {
                     CardDropdown(
-                        label = "Credit Card",
+                        label = "Credit card",
                         cards = creditCards,
                         selectedId = selectedCardId,
                         onSelect = { selectedCardId = it; errorMsg = null }
@@ -362,7 +362,7 @@ fun TransactionEditorSheet(
                 }
             }
 
-            Text("Payment Method", style = MaterialTheme.typography.labelLarge)
+            Text("Payment method", style = MaterialTheme.typography.labelLarge)
             Row(
                 modifier = Modifier.horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -417,7 +417,7 @@ fun TransactionEditorSheet(
                         onCheckedChange = null
                     )
                     Spacer(Modifier.width(4.dp))
-                    Text("Mark as Pending", style = MaterialTheme.typography.bodyMedium)
+                    Text("Mark as pending", style = MaterialTheme.typography.bodyMedium)
                 }
 
                 OutlinedButton(
@@ -448,7 +448,7 @@ fun TransactionEditorSheet(
                         contentScale = ContentScale.Crop
                     )
                     TextButton(onClick = { receiptUri = null }) {
-                        Text("Remove Receipt")
+                        Text("Remove receipt")
                     }
                 }
             }
@@ -657,7 +657,7 @@ private fun LinkedTxDropdown(
             value = label,
             onValueChange = {},
             readOnly = true,
-            label = { Text("Link to Original Transaction") },
+            label = { Text("Link to original transaction") },
             trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded) },
             modifier = Modifier
                 .menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable)

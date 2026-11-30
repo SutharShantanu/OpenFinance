@@ -130,6 +130,8 @@ class UserPreferencesRepository(private val context: Context) {
         val AI_ENCRYPTED_KEY = stringPreferencesKey("ai_encrypted_key") // legacy single key, read as the primary provider's
         val AI_KEYS_ENC = stringPreferencesKey("ai_keys_enc") // Keystore-encrypted JSON {provider: key}
         val AI_KEY_PROVIDERS = stringSetPreferencesKey("ai_key_providers") // which providers have a key (no secrets)
+        val LAST_SEEN_VERSION = stringPreferencesKey("last_seen_version") // for the "What's new" sheet after an update
+        val DISMISSED_UPDATE_TAG = stringPreferencesKey("dismissed_update_tag")
         val AI_CHAT_ENC = stringPreferencesKey("ai_chat_enc") // Keystore-encrypted JSON of recent AI chat turns
         val AI_CONSENT = booleanPreferencesKey("ai_consent")
         val AI_SHARE_CATEGORIES = booleanPreferencesKey("ai_share_categories")
@@ -329,6 +331,11 @@ class UserPreferencesRepository(private val context: Context) {
             prefs.remove(Keys.AI_CHAT_ENC)
         }
     }
+
+    suspend fun lastSeenVersion(): String = context.dataStore.data.first()[Keys.LAST_SEEN_VERSION].orEmpty()
+    suspend fun setLastSeenVersion(v: String) { context.dataStore.edit { it[Keys.LAST_SEEN_VERSION] = v } }
+    suspend fun dismissedUpdateTag(): String = context.dataStore.data.first()[Keys.DISMISSED_UPDATE_TAG].orEmpty()
+    suspend fun setDismissedUpdateTag(tag: String) { context.dataStore.edit { it[Keys.DISMISSED_UPDATE_TAG] = tag } }
 
     /** The AI chat (recent turns) as JSON, decrypted; empty when none. */
     suspend fun loadAiChat(): String =

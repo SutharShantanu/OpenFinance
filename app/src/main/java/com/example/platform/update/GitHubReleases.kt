@@ -5,7 +5,16 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONArray
 
-data class Release(val tag: String, val name: String, val notes: String, val publishedAt: String, val pageUrl: String, val apkUrl: String?)
+data class Release(val tag: String, val name: String, val notes: String, val publishedAt: String, val pageUrl: String, val apkUrl: String?) {
+    /** The "What's new" list from the notes (CI writes it from commit subjects), without download/install sections. */
+    val changes: String get() {
+        val lines = notes.lines()
+        val start = lines.indexOfFirst { it.trim().equals("### What's new", true) }
+        val body = if (start >= 0) lines.drop(start + 1).takeWhile { !it.trimStart().startsWith("### ") && !it.startsWith("**Full Changelog") }
+        else lines.filter { it.trimStart().startsWith("- ") || it.trimStart().startsWith("* ") }
+        return body.joinToString("\n").trim()
+    }
+}
 
 /** Reads release notes and the newest version from the project's GitHub releases (public API, no token). */
 object GitHubReleases {

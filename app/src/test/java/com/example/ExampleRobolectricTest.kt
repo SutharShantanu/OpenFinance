@@ -317,7 +317,7 @@ class ExampleRobolectricTest {
         composeTestRule.onNodeWithTag("settings_screen").assertIsDisplayed()
         composeTestRule.onNodeWithText("Appearance & Motion").performScrollTo().performClick()
         composeTestRule.waitForIdle()
-        composeTestRule.onNodeWithText("Expressive Haptics").performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithText("Expressive haptics").performScrollTo().assertIsDisplayed()
     }
 
     @Test

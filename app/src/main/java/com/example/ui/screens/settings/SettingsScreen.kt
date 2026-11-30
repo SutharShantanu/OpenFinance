@@ -20,6 +20,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
@@ -481,7 +482,7 @@ fun SettingsScreen(
 
     deleteAccountTarget?.let { acct ->
         ConfirmDestructiveDialog(
-            title = "Remove Account?",
+            title = "Remove account?",
             message = "Archive '${acct.name}'? Existing transactions remain preserved.",
             onConfirm = {
                 viewModel.deleteAccount(acct)
@@ -509,7 +510,7 @@ fun SettingsScreen(
 
     if (showBackupExportPassphrase) {
         PassphraseDialog(
-            title = "Encrypt Vault Backup",
+            title = "Encrypt vault backup",
             warningText = "Choose a strong passphrase. OpenFinance cannot recover lost passphrases.",
             confirmLabel = "Export Encrypted",
             requireConfirmation = true,
@@ -526,7 +527,7 @@ fun SettingsScreen(
 
     restoreEnvelopeCandidate?.let { envelope ->
         PassphraseDialog(
-            title = "Decrypt Vault Backup",
+            title = "Decrypt vault backup",
             warningText = "Enter the passphrase used when creating this .pwbackup file.",
             confirmLabel = "Restore Data",
             requireConfirmation = false,
@@ -567,7 +568,7 @@ fun SettingsScreen(
         AlertDialog(
             onDismissRequest = { showStatementIdentity = false },
             shape = ExpressiveShapes.Dialog,
-            title = { Text("Statement Unlock Identity", style = MaterialTheme.typography.titleLargeEmphasized) },
+            title = { Text("Statement unlock identity", style = MaterialTheme.typography.titleLargeEmphasized) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Text(
@@ -632,7 +633,7 @@ fun SettingsScreen(
                     },
                     shapes = appButtonShapes()
                 ) {
-                    Text("Save Details")
+                    Text("Save details")
                 }
             },
             dismissButton = {
@@ -725,7 +726,7 @@ fun SettingsScreen(
                     },
                     shapes = appButtonShapes()
                 ) {
-                    Text("Save & Unlock")
+                    Text("Save & unlock")
                 }
             },
             dismissButton = {
@@ -951,7 +952,7 @@ private fun SettingsDetailPane(
         val used = remember(account.id) { BalanceCheckLimit.recent(context, account.id) }
         val left = BalanceCheckLimit.MAX - used.size
         if (left <= 0) {
-            val next = java.text.SimpleDateFormat("d MMM, h:mm a", java.util.Locale.getDefault())
+            val next = java.text.SimpleDateFormat("d MMM, h:mm a", androidx.compose.ui.platform.LocalConfiguration.current.locales[0])
                 .format(java.util.Date(used.min() + BalanceCheckLimit.WINDOW_MS))
             androidx.compose.material3.AlertDialog(
                 onDismissRequest = { balanceCheckFor = null },
@@ -1250,7 +1251,7 @@ private fun SettingsDetailPane(
                                 modifier = Modifier.padding(18.dp),
                                 verticalArrangement = Arrangement.spacedBy(12.dp)
                             ) {
-                                Text("Gmail E-Statement Reader", style = MaterialTheme.typography.titleMediumEmphasized)
+                                Text("Gmail e-statement reader", style = MaterialTheme.typography.titleMediumEmphasized)
                                 Text(
                                     if (p.gmailConnected) p.gmailStatus.ifBlank { "Connected (gmail.readonly)" }
                                     else "Pulls bank & card statement PDFs directly on-device.",
@@ -1318,7 +1319,7 @@ private fun SettingsDetailPane(
                 SettingsSection.APPEARANCE -> {
                     item {
                         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                            SectionHeader(title = "Theme Mode")
+                            SectionHeader(title = "Theme mode")
                             ExpressiveConnectedButtonGroup(
                                 options = ThemeMode.entries.map { ConnectedGroupOption(it, it.label) },
                                 selected = p.themeMode,
@@ -1332,7 +1333,7 @@ private fun SettingsDetailPane(
                             ExpressiveSegmentedItem(
                                 index = 0,
                                 count = 2,
-                                headline = "Dynamic Wallpaper Colors",
+                                headline = "Dynamic wallpaper colors",
                                 supporting = "Derives Material You + Nothing OS wallpaper palette",
                                 trailing = {
                                     ExpressiveSwitch(checked = p.dynamicColorEnabled, onCheckedChange = viewModel::setDynamicColor)
@@ -1341,7 +1342,7 @@ private fun SettingsDetailPane(
                             ExpressiveSegmentedItem(
                                 index = 1,
                                 count = 2,
-                                headline = "Expressive Haptics",
+                                headline = "Expressive haptics",
                                 supporting = "Tactile ticks & confirmations on controls",
                                 trailing = {
                                     ExpressiveSwitch(checked = p.hapticsEnabled, onCheckedChange = viewModel::setHapticsEnabled)
@@ -1353,7 +1354,7 @@ private fun SettingsDetailPane(
                     item {
                         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                             SectionHeader(
-                                title = "Curated Palettes",
+                                title = "Curated palettes",
                                 subtitle = if (p.dynamicColorEnabled) "Applies when Dynamic Wallpaper is turned off" else "Active static scheme"
                             )
                             Row(
@@ -1370,9 +1371,11 @@ private fun SettingsDetailPane(
                                         } else {
                                             MaterialTheme.colorScheme.surfaceContainerLow
                                         },
+                                        // Selected palette also gets an outline (not colour alone) and is announced as a radio choice.
+                                        border = if (selected) androidx.compose.foundation.BorderStroke(2.dp, MaterialTheme.colorScheme.primary) else null,
                                         modifier = Modifier
                                             .weight(1f)
-                                            .clickable { viewModel.setAccentPalette(palette) }
+                                            .selectable(selected = selected, role = androidx.compose.ui.semantics.Role.RadioButton) { viewModel.setAccentPalette(palette) }
                                     ) {
                                         Column(
                                             modifier = Modifier.padding(10.dp),
@@ -1641,8 +1644,9 @@ private fun SettingsDetailPane(
                             "Version" to version,
                             "Your data" to "Stored only on this phone, in app-private storage. There is no OpenFinance server.",
                             "What is read" to "Bank SMS on this phone and, if connected, statement e-mails in Gmail (read-only).",
-                            "AI (optional)" to "Only when you add your own Gemini key; you choose what is shared.",
-                            "Backups" to "Encrypted .pwbackup files you export yourself (Security & Backups)."
+                            "AI (optional)" to "Only with your own API keys; you choose what is shared.",
+                            "Backups" to "Encrypted Drive or .pwbackup backups you control (Security & Backups). Android's own backup is off.",
+                            "Source" to "Open source under GPL-3.0 on GitHub"
                         )
                         var releases by remember { mutableStateOf<List<com.example.platform.update.Release>?>(null) }
                         var releaseError by remember { mutableStateOf<String?>(null) }
@@ -1699,7 +1703,7 @@ private fun SettingsDetailPane(
                                             index = i, count = releases!!.size,
                                             overline = r.publishedAt,
                                             headline = r.name,
-                                            supporting = r.notes.lines().filter { it.isNotBlank() }.take(6).joinToString("\n").ifBlank { "No notes" },
+                                            supporting = r.changes.lines().filter { it.isNotBlank() }.take(8).joinToString("\n") { it.trim().removePrefix("- ").let { l -> "• $l" } }.ifBlank { "No notes" },
                                             onClick = { context.startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(r.pageUrl))) }
                                         )
                                     }
@@ -1775,13 +1779,13 @@ private fun ParserTestBenchDialog(
     AlertDialog(
         onDismissRequest = onDismiss,
         shape = ExpressiveShapes.Dialog,
-        title = { Text("Parser Test Bench", style = MaterialTheme.typography.titleLargeEmphasized) },
+        title = { Text("Parser test bench", style = MaterialTheme.typography.titleLargeEmphasized) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 OutlinedTextField(
                     value = rawText,
                     onValueChange = { rawText = it },
-                    label = { Text("Sample SMS / Alert text") },
+                    label = { Text("Sample SMS / alert text") },
                     minLines = 3,
                     shape = ExpressiveShapes.CardCompact,
                     modifier = Modifier.fillMaxWidth()

@@ -104,31 +104,38 @@ jobs:
           path: release-artifacts/
           if-no-files-found: error
 
+      - name: Write release notes from commits
+        run: |
+          # Commit subjects since the previous release become the "What's new" list the app shows after updating.
+          PREV=$(git describe --tags --abbrev=0 --match 'v*' "${{ github.event.workflow_run.head_sha || github.sha }}^" 2>/dev/null || true)
+          RANGE="${PREV:+$PREV..}${{ github.event.workflow_run.head_sha || github.sha }}"
+          {
+            echo "## OpenFinance ${TAG}"
+            echo
+            echo "### What's new"
+            git log "$RANGE" --no-merges --pretty='- %s' | grep -vE '^- (Revert|Merge|chore\(ci\))' | head -40 || true
+            echo
+            echo "### Download"
+            echo "| Asset | Description |"
+            echo "| :--- | :--- |"
+            echo "| **OpenFinance-${TAG}.apk** | Android APK (direct install) |"
+            echo "| **OpenFinance-${TAG}.aab** | Android App Bundle |"
+            echo "| **checksums.txt** | SHA-256 checksums |"
+            echo
+            echo "### Install (ADB)"
+            echo '```bash'
+            echo "adb install -r OpenFinance-${TAG}.apk"
+            echo '```'
+          } > release-notes.md
+          cat release-notes.md
+
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ env.TAG }}
           target_commitish: ${{ github.event.workflow_run.head_sha || github.sha }}
           name: OpenFinance ${{ env.TAG }}
-          body: |
-            ## OpenFinance ${{ env.TAG }}
-
-            ### Download
-            | Asset | Description |
-            | :--- | :--- |
-            | **OpenFinance-${{ env.TAG }}.apk** | Android APK (direct install) |
-            | **OpenFinance-${{ env.TAG }}.aab** | Android App Bundle (Play Store) |
-            | **checksums.txt** | SHA-256 checksums |
-
-            ### Install (ADB)
-            ```bash
-            adb install -r OpenFinance-${{ env.TAG }}.apk
-            ```
-
-            ### Verify
-            ```bash
-            sha256sum -c checksums.txt
-            ```
+          body_path: release-notes.md
           draft: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.draft == 'true' }}
           prerelease: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.prerelease == 'true' }}
           generate_release_notes: true
