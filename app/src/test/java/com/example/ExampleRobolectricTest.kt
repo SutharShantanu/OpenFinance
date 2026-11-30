@@ -29,6 +29,8 @@ import com.example.data.preferences.UserPreferencesRepository
 import com.example.data.repository.DemoDataSeeder
 import com.example.data.repository.FinanceRepository
 import com.example.domain.engine.LoanEmiCalculator
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import com.example.ui.AppLockOverlay
 import com.example.ui.components.AmountText
 import com.example.ui.components.ConnectedGroupOption
@@ -319,13 +321,16 @@ class ExampleRobolectricTest {
     }
 
     @Test
-    fun `app lock overlay renders vault badge and keypad`() {
+    fun `app lock overlay shows pin boxes and fingerprint button only when enabled`() {
+        var biometric by androidx.compose.runtime.mutableStateOf<(() -> Unit)?>(null)
         composeTestRule.setContent {
             OpenFinanceTheme(darkTheme = true, amoledBlack = true) {
-                AppLockOverlay(onVerifyPin = { _, cb -> cb(true) })
+                AppLockOverlay(onVerifyPin = { _, cb -> cb(true) }, onBiometric = biometric)
             }
         }
         composeTestRule.onNodeWithTag("app_lock_pin_input").performScrollTo().assertIsDisplayed()
-        composeTestRule.onNodeWithContentDescription("Delete digit").performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithContentDescription("Unlock with fingerprint").assertDoesNotExist()
+        biometric = {}
+        composeTestRule.onNodeWithContentDescription("Unlock with fingerprint").performScrollTo().assertIsDisplayed()
     }
 }

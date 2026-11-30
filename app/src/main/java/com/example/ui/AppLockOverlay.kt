@@ -32,6 +32,8 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.material.icons.filled.Fingerprint
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -58,78 +60,64 @@ import com.example.ui.theme.statePulse
 
 const val PIN_LENGTH = 4
 
-/**
- * Standard PIN entry: [PIN_LENGTH] dots plus a 3x4 number pad. Calls [onComplete] as soon as the
- * last digit is typed; the caller clears [pin] to retry.
- */
+/** PIN entry: boxes over the system number keyboard (no custom keypad). Used by PIN setup and the app lock. */
 @Composable
-fun PinPad(
+fun PinBoxes(
     pin: String,
     onPinChange: (String) -> Unit,
     onComplete: (String) -> Unit,
-    isError: Boolean = false,
-    modifier: Modifier = Modifier
+    isError: Boolean,
+    resetKey: Any?,
+    testTag: String = "set_pin_input"
 ) {
-    val haptic = rememberHaptics()
-    fun type(d: String) {
-        if (pin.length >= PIN_LENGTH) return
-        haptic(ExpressiveHaptic.Tap)
-        val next = pin + d
-        onPinChange(next)
-        if (next.length == PIN_LENGTH) onComplete(next)
-    }
-    Column(
-        modifier = modifier.widthIn(max = 288.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(10.dp)
-    ) {
-        Row(
-            horizontalArrangement = Arrangement.spacedBy(14.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier
-                .padding(bottom = 14.dp)
-                .testTag("app_lock_pin_input")
-                .semantics { contentDescription = "${pin.length} of $PIN_LENGTH digits entered" }
-        ) {
-            repeat(PIN_LENGTH) { index ->
-                val filled = index < pin.length
-                Surface(
-                    shape = CircleShape,
-                    color = when {
-                        isError -> MaterialTheme.colorScheme.error
-                        filled -> MaterialTheme.colorScheme.primary
-                        else -> MaterialTheme.colorScheme.surfaceContainerHighest
-                    },
-                    modifier = Modifier.size(if (filled) 16.dp else 14.dp)
-                ) {}
-            }
-        }
-        listOf(listOf("1", "2", "3"), listOf("4", "5", "6"), listOf("7", "8", "9"), listOf("", "0", "<")).forEach { rowKeys ->
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                rowKeys.forEach { k ->
-                    val keyModifier = Modifier.weight(1f).height(58.dp)
-                    when (k) {
-                        "" -> Spacer(keyModifier)
-                        "<" -> FilledTonalButton(
-                            onClick = {
-                                if (pin.isNotEmpty()) { haptic(ExpressiveHaptic.Tick); onPinChange(pin.dropLast(1)) }
-                            },
-                            shapes = appButtonShapes(),
-                            modifier = keyModifier
-                        ) { Icon(Icons.AutoMirrored.Filled.Backspace, contentDescription = "Delete digit") }
-                        else -> FilledTonalButton(onClick = { type(k) }, shapes = appButtonShapes(), modifier = keyModifier) {
-                            Text(k, style = ExpressiveTextStyles.numeralMedium)
+    val focus = remember { androidx.compose.ui.focus.FocusRequester() }
+    androidx.compose.runtime.LaunchedEffect(resetKey) { runCatching { focus.requestFocus() } }
+    androidx.compose.foundation.text.BasicTextField(
+        // TextFieldValue overload: the String one drops a change equal to the last text it reported,
+        // which swallowed the confirm step when the same PIN was typed again.
+        value = androidx.compose.ui.text.input.TextFieldValue(pin, androidx.compose.ui.text.TextRange(pin.length)),
+        onValueChange = { v ->
+            val digits = v.text.filter(Char::isDigit).take(com.example.ui.PIN_LENGTH)
+            onPinChange(digits)
+            if (digits.length == com.example.ui.PIN_LENGTH) onComplete(digits)
+        },
+        keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.NumberPassword),
+        singleLine = true,
+        modifier = Modifier.focusRequester(focus).testTag(testTag),
+        decorationBox = {
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                repeat(com.example.ui.PIN_LENGTH) { i ->
+                    val active = i == pin.length
+                    androidx.compose.material3.Surface(
+                        shape = MaterialTheme.shapes.medium,
+                        color = MaterialTheme.colorScheme.surfaceContainerHighest,
+                        border = androidx.compose.foundation.BorderStroke(
+                            2.dp,
+                            when {
+                                isError -> MaterialTheme.colorScheme.error
+                                active -> MaterialTheme.colorScheme.primary
+                                else -> MaterialTheme.colorScheme.outlineVariant
+                            }
+                        ),
+                        modifier = Modifier.size(56.dp)
+                    ) {
+                        androidx.compose.foundation.layout.Box(contentAlignment = Alignment.Center) {
+                            if (i < pin.length) {
+                                androidx.compose.material3.Surface(shape = CircleShape, color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.size(14.dp)) {}
+                            }
                         }
                     }
                 }
             }
         }
-    }
+    )
 }
 
 @Composable
 fun AppLockOverlay(
-    onVerifyPin: (String, onResult: (Boolean) -> Unit) -> Unit
+    onVerifyPin: (String, onResult: (Boolean) -> Unit) -> Unit,
+    /** Shown as a fingerprint button only when the user turned on fingerprint unlock in Settings. */
+    onBiometric: (() -> Unit)? = null
 ) {
     var pinInput by remember { mutableStateOf("") }
     var errorMsg by remember { mutableStateOf<String?>(null) }
@@ -165,10 +153,12 @@ fun AppLockOverlay(
                 modifier = Modifier.semantics { liveRegion = LiveRegionMode.Assertive }
             )
             Spacer(Modifier.height(24.dp))
-            PinPad(
+            PinBoxes(
                 pin = pinInput,
                 onPinChange = { pinInput = it; errorMsg = null },
                 isError = errorMsg != null,
+                resetKey = errorPulse,
+                testTag = "app_lock_pin_input",
                 onComplete = { entered ->
                     onVerifyPin(entered) { matched ->
                         if (matched) {
@@ -182,6 +172,17 @@ fun AppLockOverlay(
                     }
                 }
             )
+            if (onBiometric != null) {
+                Spacer(Modifier.height(28.dp))
+                androidx.compose.material3.FilledTonalIconButton(
+                    onClick = onBiometric,
+                    modifier = Modifier.size(64.dp)
+                ) {
+                    Icon(androidx.compose.material.icons.Icons.Filled.Fingerprint, contentDescription = "Unlock with fingerprint", modifier = Modifier.size(32.dp))
+                }
+                Spacer(Modifier.height(6.dp))
+                Text("Use fingerprint", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
         }
     }
 }
