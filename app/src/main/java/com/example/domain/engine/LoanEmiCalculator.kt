@@ -68,12 +68,12 @@ object LoanEmiCalculator {
             rows.add(
                 AmortizationRow(
                     installmentNumber = i,
-                    dueDateMillis = DateUtils.addMonths(loan.startDateMillis, i - 1),
+                    dueDateMillis = loan.installmentDate(i),
                     emiPaise = actualEmi,
                     principalComponentPaise = principalComp,
                     interestComponentPaise = interest,
                     closingBalancePaise = remaining,
-                    isPaid = i <= loan.paidInstallments
+                    isPaid = loan.isInstallmentPaid(i)
                 )
             )
         }
@@ -84,12 +84,20 @@ object LoanEmiCalculator {
         val schedule = generateSchedule(loan)
         if (schedule.isEmpty()) return loan.originalPrincipalPaise
         if (loan.paidInstallments <= 0) return loan.originalPrincipalPaise
-        val idx = (loan.paidInstallments - 1).coerceIn(0, schedule.lastIndex)
-        return schedule[idx].closingBalancePaise
+        return (loan.originalPrincipalPaise - schedule.filter { it.isPaid }.sumOf { it.principalComponentPaise }).coerceAtLeast(0L)
     }
 
     fun effectiveOutstandingPaise(loan: LoanEntity): Long {
-        return loan.verifiedOutstandingPaise ?: estimatedOutstandingPaise(loan)
+        var balance = loan.verifiedOutstandingPaise ?: return estimatedOutstandingPaise(loan)
+        val payments = loan.installmentPayments ?: return balance
+        val asOf = loan.verifiedAsOfMillis ?: loan.updatedAt
+        // A lender balance already includes every payment before the snapshot.
+        for (tx in payments.values.filter { it.timestampMillis > asOf }.sortedBy { it.timestampMillis }) {
+            val interest = BigDecimal(balance).multiply(BigDecimal(loan.interestRateBps))
+                .divide(BigDecimal(120_000), 0, RoundingMode.HALF_UP).longValueExact()
+            balance = (balance - (tx.amountPaise - interest).coerceAtLeast(0L)).coerceAtLeast(0L)
+        }
+        return balance
     }
 
     fun totalInterestRemainingPaise(loan: LoanEntity): Long {

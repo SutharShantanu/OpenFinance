@@ -5,6 +5,10 @@
 
 package com.example.ui.screens.planning
 
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
+import com.example.domain.engine.installmentDate
+import com.example.domain.engine.upcomingInstallments
 import androidx.compose.material.icons.filled.Calculate
 import androidx.compose.material.icons.filled.History
 import androidx.compose.foundation.background
@@ -134,6 +138,7 @@ private enum class PlanningSection(val title: String, val addLabel: String) {
 fun PlanningScreen(viewModel: PlanningViewModel) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val haptic = rememberHaptics()
+    val scope = rememberCoroutineScope()
     val finColors = LocalFinancialColors.current
 
     var activeSection by remember { mutableIntStateOf(0) } // 0..6 matching PlanningSection
@@ -142,6 +147,7 @@ fun PlanningScreen(viewModel: PlanningViewModel) {
     var showCreateLoan by remember { mutableStateOf(false) }
     var convertingEmi by remember { mutableStateOf<com.example.data.local.entity.RecurringPaymentEntity?>(null) }
     var inspectingLoan by remember { mutableStateOf<LoanEntity?>(null) }
+    var editingLoan by remember { mutableStateOf<LoanEntity?>(null) }
     var historyLoan by remember { mutableStateOf<LoanEntity?>(null) }
     var showCreateGoal by remember { mutableStateOf(false) }
     var contributingGoal by remember { mutableStateOf<SavingsGoalEntity?>(null) }
@@ -156,6 +162,7 @@ fun PlanningScreen(viewModel: PlanningViewModel) {
     var payTarget by remember { mutableStateOf<com.example.domain.engine.BillItem?>(null) }
     val paymentCandidates by viewModel.paymentCandidates.collectAsStateWithLifecycle()
     var pendingDeleteGoal by remember { mutableStateOf<SavingsGoalEntity?>(null) }
+    var simulatingGoal by remember { mutableStateOf<SavingsGoalEntity?>(null) }
     var pendingDeleteRecurring by remember { mutableStateOf<RecurringPaymentEntity?>(null) }
 
     val section = PlanningSection.entries[activeSection]
@@ -279,6 +286,7 @@ fun PlanningScreen(viewModel: PlanningViewModel) {
                         },
                         onInspectLoan = { inspectingLoan = it },
                         onLoanHistory = { historyLoan = it },
+                        onEditLoan = { editingLoan = it },
                         onRenameLoan = { renamingLoan = it },
                         onDeleteLoan = { pendingDeleteLoan = it }
                     )
@@ -286,6 +294,7 @@ fun PlanningScreen(viewModel: PlanningViewModel) {
                     PlanningSection.GOALS -> GoalsTab(
                         state = state,
                         onAddGoal = { showCreateGoal = true },
+                        onSimulate = { simulatingGoal = it },
                         onContribute = { contributingGoal = it },
                         onDeleteGoal = { pendingDeleteGoal = it }
                     )
@@ -295,7 +304,10 @@ fun PlanningScreen(viewModel: PlanningViewModel) {
                         onAddRecurring = { showCreateRecurring = true },
                         onConfirm = { viewModel.confirmRecurring(it) },
                         onMarkPaid = { payTarget = it },
-                        onDelete = { pendingDeleteRecurring = it }
+                        onDelete = { pendingDeleteRecurring = it },
+                        onAcceptCandidate = viewModel::acceptDetectedRecurring,
+                        onDismissCandidate = viewModel::dismissDetectedRecurring,
+                        onDismissPriceAlert = viewModel::dismissPriceAlert
                     )
 
                     PlanningSection.CALENDAR -> CalendarTab(state = state)
@@ -320,19 +332,36 @@ fun PlanningScreen(viewModel: PlanningViewModel) {
         )
     }
     payTarget?.let { target ->
+        val liveLoan = state.loans.firstOrNull { it.id == target.loan?.id }
+        var linkError by remember(target.key) { mutableStateOf<String?>(null) }
+        var saving by remember(target.key) { mutableStateOf(false) }
         PickPaymentTransactionSheet(
             title = target.title,
             expectedPaise = target.amountPaise,
             candidates = paymentCandidates,
             hideBalances = state.prefs.hideBalances,
-            onPick = { tx ->
-                haptic(ExpressiveHaptic.Confirm)
-                when {
-                    target.loan != null -> viewModel.markNextEmiPaid(target.loan, tx)
-                    target.card != null -> viewModel.linkCardBillPayment(target.card.card, tx)
-                    target.recurring != null -> viewModel.markRecurringPaid(target.recurring, tx)
+            loan = liveLoan ?: target.loan,
+            error = linkError,
+            onPick = { tx, number ->
+                if (!saving) {
+                    saving = true
+                    scope.launch {
+                        try {
+                            val linked = when {
+                                liveLoan != null && number != null -> viewModel.linkEmiPayment(liveLoan, tx, number)
+                                target.card != null -> viewModel.linkCardBillPayment(target.card.card, tx)
+                                target.recurring != null -> viewModel.markRecurringPaid(target.recurring, tx)
+                                else -> false
+                            }
+                            if (linked) {
+                                haptic(ExpressiveHaptic.Confirm)
+                                payTarget = null
+                            } else linkError = "The payment or installment is no longer available. Choose another."
+                        } finally {
+                            saving = false
+                        }
+                    }
                 }
-                payTarget = null
             },
             onDismiss = { payTarget = null }
         )
@@ -345,6 +374,14 @@ fun PlanningScreen(viewModel: PlanningViewModel) {
             prefillDay = java.util.Calendar.getInstance().apply { timeInMillis = r.nextDueDateMillis }.get(java.util.Calendar.DAY_OF_MONTH),
             onSave = { viewModel.saveLoan(it); viewModel.deleteRecurring(r); convertingEmi = null },
             onDismiss = { convertingEmi = null }
+        )
+    }
+    editingLoan?.let { loan ->
+        CreateLoanSheet(
+            accounts = state.accounts,
+            existing = loan,
+            onSave = { viewModel.saveLoan(it); editingLoan = null },
+            onDismiss = { editingLoan = null }
         )
     }
     if (showCreateLoan) {
@@ -380,7 +417,10 @@ fun PlanningScreen(viewModel: PlanningViewModel) {
     }
     historyLoan?.let { loan ->
         val txs by viewModel.transactions.collectAsStateWithLifecycle()
-        LoanHistorySheet(loan, txs, state.cardSummaries, state.prefs.hideBalances, onDismiss = { historyLoan = null })
+        state.loans.firstOrNull { it.id == loan.id }?.let { live ->
+            LoanHistorySheet(live, txs, state.cardSummaries, state.prefs.hideBalances,
+                onUnlink = { viewModel.unlinkLoanPayment(live.id, it) }, onDismiss = { historyLoan = null })
+        }
     }
     inspectingLoan?.let { loan ->
         LoanScheduleAndPrepaySheet(
@@ -455,6 +495,14 @@ fun PlanningScreen(viewModel: PlanningViewModel) {
             onDismiss = { pendingDeleteRecurring = null }
         )
     }
+
+    simulatingGoal?.let { goal ->
+        GoalPlannerDialog(
+            goal = goal,
+            masked = state.prefs.hideBalances,
+            onDismiss = { simulatingGoal = null }
+        )
+    }
 }
 
 @Composable
@@ -469,6 +517,20 @@ private fun BudgetsTab(
         contentPadding = PaddingValues(bottom = 96.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
+        if (state.accounts.isNotEmpty()) {
+            item {
+                SafeToSpendCard(
+                    summary = state.safeToSpend,
+                    masked = state.prefs.hideBalances
+                )
+            }
+        }
+        item {
+            EnvelopeSummaryCard(
+                envelope = state.envelopeSummary,
+                masked = state.prefs.hideBalances
+            )
+        }
         if (state.budgets.isEmpty()) {
             item {
                 EmptyStateCard(
@@ -754,7 +816,7 @@ private fun CardDetails(cs: CreditCardSummary, emis: List<LoanEntity>, masked: B
 /** Expanded part of a loan: dates, what's paid, what's left, and the rate. */
 @Composable
 private fun LoanDetails(
-    loan: LoanEntity, outstanding: Long, interestLeft: Long, nextEmi: Long, nextIn: Int, provenance: String, masked: Boolean
+    loan: LoanEntity, outstanding: Long, interestLeft: Long, nextEmi: Long?, nextIn: Int, provenance: String, masked: Boolean
 ) {
     fun money(p: Long) = com.example.core.util.MoneyFormatter.formatPaise(p)
     val left = (loan.tenureMonths - loan.paidInstallments).coerceAtLeast(0)
@@ -765,7 +827,7 @@ private fun LoanDetails(
         SummaryList {
             SummaryRow("Started", DateUtils.formatShortDate(loan.startDateMillis))
             SummaryRow("Ends", DateUtils.formatShortDate(DateUtils.addMonths(loan.startDateMillis, loan.tenureMonths - 1)))
-            if (left > 0) SummaryRow(if (cardEmi) "Next EMI (in card bill)" else "Next EMI", DateUtils.formatShortDate(nextEmi)) {
+            if (left > 0 && nextEmi != null) SummaryRow(if (cardEmi) "Next EMI (in card bill)" else "Next EMI", DateUtils.formatShortDate(nextEmi)) {
                 DayBadge(dueLabel(nextIn), dueTone(nextIn))
             }
             SummaryRow("Instalments", "${loan.paidInstallments} paid · $left left", total = true)
@@ -775,7 +837,7 @@ private fun LoanDetails(
         SummaryList(footnote = if (loan.interestRateBps > 0) "Interest rate ≈ %.2f%% p.a.".format(loan.interestRateBps / 100.0) else null) {
             SummaryRow("Borrowed", m(loan.originalPrincipalPaise))
             SummaryRow("Monthly EMI", m(loan.emiAmountPaise))
-            SummaryRow("Paid so far", m(loan.emiAmountPaise * loan.paidInstallments), tone = SummaryTone.Positive)
+            SummaryRow("Paid so far", m(loan.paidAmountPaise), tone = SummaryTone.Positive)
             SummaryRow("Principal outstanding", m(outstanding)) {
                 DayBadge(if (provenance.startsWith("Verified")) "From statement" else "Estimated", if (provenance.startsWith("Verified")) BadgeTone.Done else BadgeTone.Neutral)
             }
@@ -810,6 +872,7 @@ private fun LoansTab(
     onPayEmi: (LoanEntity) -> Unit,
     onInspectLoan: (LoanEntity) -> Unit,
     onLoanHistory: (LoanEntity) -> Unit,
+    onEditLoan: (LoanEntity) -> Unit,
     onRenameLoan: (LoanEntity) -> Unit,
     onDeleteLoan: (LoanEntity) -> Unit
 ) {
@@ -870,8 +933,10 @@ private fun LoansTab(
 
                 var expanded by rememberSaveable(loan.id) { mutableStateOf(false) }
                 val left = (loan.tenureMonths - loan.paidInstallments).coerceAtLeast(0)
-                val nextEmi = DateUtils.nextOccurrenceForDayOfMonth(loan.paymentDayOfMonth, System.currentTimeMillis())
-                val nextIn = DateUtils.daysUntil(nextEmi)
+                val now = System.currentTimeMillis()
+                val nextEmi = if (loan.installmentPayments == null) DateUtils.nextOccurrenceForDayOfMonth(loan.paymentDayOfMonth, now)
+                    else loan.upcomingInstallments(now).firstOrNull()?.let { loan.installmentDate(it) }
+                val nextIn = nextEmi?.let { DateUtils.daysUntil(it) } ?: 0
                 Card(
                     onClick = { expanded = !expanded },
                     shape = ExpressiveShapes.CardLarge,
@@ -928,7 +993,8 @@ private fun LoansTab(
                                     "More actions for ${loan.name}",
                                     listOf(
                                         RowAction("Payment history", androidx.compose.material.icons.Icons.Filled.History) { onLoanHistory(loan) },
-                                        RowAction("Rename", Icons.Filled.Edit) { onRenameLoan(loan) },
+                                        if (loan.id.startsWith("ccemi-")) RowAction("Rename", Icons.Filled.Edit) { onRenameLoan(loan) }
+                                        else RowAction("Edit loan details", Icons.Filled.Edit) { onEditLoan(loan) },
                                         RowAction("Schedule & prepay simulator", androidx.compose.material.icons.Icons.Filled.Calculate) { onInspectLoan(loan) },
                                         RowAction("Remove loan", androidx.compose.material.icons.Icons.Filled.Delete, destructive = true) { onDeleteLoan(loan) }
                                     )
@@ -953,8 +1019,8 @@ private fun LoansTab(
                             "Billed on the ${loan.lender} statement; updates from each new statement.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
-                        ) else ExpressiveSplitButton(
-                            primaryLabel = "Mark EMI paid",
+                        ) else if (left > 0) ExpressiveSplitButton(
+                            primaryLabel = "Link payment",
                             primaryIcon = Icons.Filled.Check,
                             onPrimaryClick = { onPayEmi(loan) },
                             tonal = true,
@@ -987,6 +1053,7 @@ private fun AllocationRow(label: String, paise: Long, fraction: Float, color: Co
 private fun GoalsTab(
     state: PlanningUiState,
     onAddGoal: () -> Unit,
+    onSimulate: (SavingsGoalEntity) -> Unit,
     onContribute: (SavingsGoalEntity) -> Unit,
     onDeleteGoal: (SavingsGoalEntity) -> Unit
 ) {
@@ -1059,8 +1126,13 @@ private fun GoalsTab(
                                 Text("of", style = ExpressiveTextStyles.dataSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 AmountText(paise = goal.targetAmountPaise, masked = state.prefs.hideBalances, style = ExpressiveTextStyles.dataSmall)
                             }
-                            FilledTonalButton(onClick = { onContribute(goal) }, shapes = appButtonShapes()) {
-                                Text("Contribute")
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                OutlinedButton(onClick = { onSimulate(goal) }, shapes = appButtonShapes()) {
+                                    Text("Odds · Loan")
+                                }
+                                FilledTonalButton(onClick = { onContribute(goal) }, shapes = appButtonShapes()) {
+                                    Text("Contribute")
+                                }
                             }
                         }
                     }
@@ -1076,7 +1148,10 @@ private fun RecurringTab(
     onAddRecurring: () -> Unit,
     onConfirm: (RecurringPaymentEntity) -> Unit,
     onMarkPaid: (com.example.domain.engine.BillItem) -> Unit,
-    onDelete: (RecurringPaymentEntity) -> Unit
+    onDelete: (RecurringPaymentEntity) -> Unit,
+    onAcceptCandidate: (com.example.domain.engine.DetectedRecurringCandidate) -> Unit,
+    onDismissCandidate: (String) -> Unit,
+    onDismissPriceAlert: (String) -> Unit
 ) {
     val months = remember(state.recurringPayments, state.cardSummaries, state.loans) {
         com.example.domain.engine.BillPlanner.group(state.recurringPayments, state.cardSummaries, state.loans)
@@ -1087,7 +1162,21 @@ private fun RecurringTab(
         contentPadding = PaddingValues(bottom = 96.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        if (months.thisMonth.isEmpty() && months.nextMonth.isEmpty()) {
+        if (state.subscriptionPriceAlerts.isNotEmpty() || state.detectedRecurring.isNotEmpty()) {
+            item(key = "sub-detect") {
+                SubscriptionDetectionAndPriceAlertsSection(
+                    candidates = state.detectedRecurring,
+                    priceAlerts = state.subscriptionPriceAlerts,
+                    masked = state.prefs.hideBalances,
+                    onAcceptCandidate = onAcceptCandidate,
+                    onDismissCandidate = onDismissCandidate,
+                    onDismissPriceAlert = onDismissPriceAlert
+                )
+            }
+        }
+        if (months.thisMonth.isEmpty() && months.nextMonth.isEmpty() &&
+            state.detectedRecurring.isEmpty() && state.subscriptionPriceAlerts.isEmpty()
+        ) {
             item {
                 EmptyStateCard(
                     icon = Icons.Filled.Autorenew,
@@ -1140,7 +1229,7 @@ private fun RecurringTab(
                                     AmountText(paise = bill.amountPaise, masked = state.prefs.hideBalances, style = MaterialTheme.typography.titleSmallEmphasized)
                                     // Only the next real occurrence can be paid; projections can't.
                                     if (!isUpcomingCopy && !bill.estimated) {
-                                        FilledTonalButton(onClick = { onMarkPaid(bill) }, shapes = appButtonShapes()) { Text("Paid") }
+                                        FilledTonalButton(onClick = { onMarkPaid(bill) }, shapes = appButtonShapes()) { Text("Link") }
                                     }
                                 }
                             }
@@ -1158,6 +1247,21 @@ private fun CalendarTab(state: PlanningUiState) {
     val daysInMonth = DateUtils.daysInMonth(state.selectedMonthKey)
     val startOffset = DateUtils.firstDayOfWeekOffset(state.selectedMonthKey)
     val eventsByDay = remember(state.calendarEvents) { state.calendarEvents.groupBy { it.dayOfMonth } }
+    val txByDay = remember(state.monthTransactions) {
+        state.monthTransactions
+            .filter { !it.isDeleted && it.status == com.example.data.local.entity.TransactionStatus.CONFIRMED.name }
+            .groupBy { DateUtils.dayOfMonth(it.timestampMillis) }
+    }
+    val spendByDay = remember(txByDay) {
+        txByDay.mapValues { (_, list) ->
+            list.filter { it.type == com.example.data.local.entity.TransactionType.EXPENSE.name }
+                .sumOf { it.amountPaise }
+        }
+    }
+    val maxDaySpend = remember(spendByDay) { (spendByDay.values.maxOrNull() ?: 0L).coerceAtLeast(1L) }
+    var selectedDay by remember(state.selectedMonthKey) {
+        mutableIntStateOf(DateUtils.dayOfMonth(System.currentTimeMillis()).coerceIn(1, daysInMonth))
+    }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -1173,6 +1277,14 @@ private fun CalendarTab(state: PlanningUiState) {
                     modifier = Modifier.padding(16.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text("Spending Heatmap & Bills", style = ExpressiveTextStyles.eyebrow, color = MaterialTheme.colorScheme.primary)
+                        Text(
+                            "Peak day ${if (state.prefs.hideBalances) "••••" else com.example.core.util.MoneyFormatter.formatCompactPaise(spendByDay.values.maxOrNull() ?: 0L)}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                         listOf("S", "M", "T", "W", "T", "F", "S").forEach { dow ->
                             Text(
@@ -1193,19 +1305,27 @@ private fun CalendarTab(state: PlanningUiState) {
                                 val dayNum = cellIndex - startOffset + 1
                                 if (dayNum in 1..daysInMonth) {
                                     val dayEvents = eventsByDay[dayNum].orEmpty()
+                                    val daySpend = spendByDay[dayNum] ?: 0L
+                                    val heatAlpha = if (daySpend > 0L) {
+                                        (0.14f + 0.42f * (daySpend.toFloat() / maxDaySpend.toFloat())).coerceIn(0.14f, 0.56f)
+                                    } else 0f
+                                    val isSelected = selectedDay == dayNum
                                     val dotColor = when {
                                         dayEvents.any { it.kind == "Salary" } -> finColors.income
                                         dayEvents.any { it.kind == "Card" || it.kind == "EMI" } -> finColors.warning
                                         dayEvents.isNotEmpty() -> MaterialTheme.colorScheme.primary
                                         else -> Color.Transparent
                                     }
+                                    val bg = when {
+                                        isSelected -> MaterialTheme.colorScheme.primaryContainer
+                                        heatAlpha > 0f -> finColors.expense.copy(alpha = heatAlpha)
+                                        dayEvents.isNotEmpty() -> MaterialTheme.colorScheme.secondaryContainer
+                                        else -> Color.Transparent
+                                    }
                                     Surface(
+                                        onClick = { selectedDay = dayNum },
                                         shape = CircleShape,
-                                        color = if (dayEvents.isNotEmpty()) {
-                                            MaterialTheme.colorScheme.secondaryContainer
-                                        } else {
-                                            Color.Transparent
-                                        },
+                                        color = bg,
                                         modifier = Modifier
                                             .weight(1f)
                                             .height(40.dp)
@@ -1217,7 +1337,8 @@ private fun CalendarTab(state: PlanningUiState) {
                                             Text(
                                                 text = "$dayNum",
                                                 style = ExpressiveTextStyles.dataSmall,
-                                                fontWeight = if (dayEvents.isNotEmpty()) FontWeight.Bold else FontWeight.Normal
+                                                fontWeight = if (isSelected || daySpend > 0L || dayEvents.isNotEmpty()) FontWeight.Bold else FontWeight.Normal,
+                                                color = if (isSelected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface
                                             )
                                             if (dotColor != Color.Transparent) {
                                                 Box(
@@ -1233,6 +1354,39 @@ private fun CalendarTab(state: PlanningUiState) {
                                 }
                             }
                         }
+                    }
+                }
+            }
+        }
+
+        val selSpend = spendByDay[selectedDay] ?: 0L
+        val selTxs = txByDay[selectedDay].orEmpty()
+        val selEvents = eventsByDay[selectedDay].orEmpty()
+        item(key = "day-detail") {
+            Card(
+                shape = ExpressiveShapes.CardMedium,
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text("Day $selectedDay · ${selTxs.size} tx, ${selEvents.size} due", style = MaterialTheme.typography.titleSmallEmphasized)
+                        AmountText(paise = selSpend, masked = state.prefs.hideBalances, style = ExpressiveTextStyles.dataSmall.copy(fontWeight = FontWeight.Bold))
+                    }
+                    selEvents.forEach { ev ->
+                        Text(
+                            "• Due: ${ev.title} (${if (state.prefs.hideBalances) "••••" else com.example.core.util.MoneyFormatter.formatCompactPaise(ev.amountPaise)})",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
+                    selTxs.take(4).forEach { tx ->
+                        val sign = if (tx.type == com.example.data.local.entity.TransactionType.EXPENSE.name) "-" else "+"
+                        Text(
+                            "• ${tx.merchant.ifBlank { tx.type }}: $sign${if (state.prefs.hideBalances) "••••" else com.example.core.util.MoneyFormatter.formatCompactPaise(tx.amountPaise)}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
                     }
                 }
             }

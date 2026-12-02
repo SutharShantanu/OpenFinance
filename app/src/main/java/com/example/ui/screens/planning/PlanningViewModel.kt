@@ -13,8 +13,11 @@ import com.example.data.local.entity.RecurrenceFrequency
 import com.example.data.local.entity.RecurringPaymentEntity
 import com.example.data.local.entity.SalaryRecordEntity
 import com.example.data.local.entity.SavingsGoalEntity
+import com.example.domain.engine.installmentDate
+import com.example.domain.engine.canLinkPayment
 import com.example.data.local.entity.TransactionEntity
 import com.example.data.local.entity.TransactionSource
+import com.example.data.local.entity.TransactionSplitEntity
 import com.example.data.local.entity.TransactionStatus
 import com.example.data.local.entity.TransactionType
 import com.example.data.preferences.UserPreferences
@@ -22,9 +25,15 @@ import com.example.data.preferences.UserPreferencesRepository
 import com.example.data.repository.FinanceRepository
 import com.example.domain.engine.AccountingEngine
 import com.example.domain.engine.CreditCardSummary
+import com.example.domain.engine.DetectedRecurringCandidate
+import com.example.domain.engine.EnvelopeBudgetSummary
 import com.example.domain.engine.LoanEmiCalculator
+import com.example.domain.engine.PlanningEngine
+import com.example.domain.engine.RecurringDetectionEngine
+import com.example.domain.engine.SafeToSpendSummary
 import com.example.domain.engine.SalaryCalculator
 import com.example.domain.engine.SalaryProjectionItem
+import com.example.domain.engine.SubscriptionPriceAlert
 import com.example.ui.screens.home.BudgetProgressUi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -56,7 +65,12 @@ data class PlanningUiState(
     val goals: List<SavingsGoalEntity> = emptyList(),
     val contributions: List<GoalContributionEntity> = emptyList(),
     val recurringPayments: List<RecurringPaymentEntity> = emptyList(),
-    val calendarEvents: List<CalendarEventUi> = emptyList()
+    val calendarEvents: List<CalendarEventUi> = emptyList(),
+    val safeToSpend: SafeToSpendSummary = SafeToSpendSummary(0L, 0L, 0L, 30, 0L, 0),
+    val envelopeSummary: EnvelopeBudgetSummary = EnvelopeBudgetSummary(0L, 0L, 0L, 0L, 0),
+    val detectedRecurring: List<DetectedRecurringCandidate> = emptyList(),
+    val subscriptionPriceAlerts: List<SubscriptionPriceAlert> = emptyList(),
+    val monthTransactions: List<TransactionEntity> = emptyList()
 )
 
 class PlanningViewModel(
@@ -78,7 +92,8 @@ class PlanningViewModel(
         repo.salaryRecords,
         repo.savingsGoals,
         repo.goalContributions,
-        repo.recurringPayments
+        repo.recurringPayments,
+        repo.transactionSplits
     ) { values ->
         val monthKey = values[0] as String
         val prefs = values[1] as UserPreferences
@@ -102,12 +117,14 @@ class PlanningViewModel(
         val contribs = values[10] as List<GoalContributionEntity>
         @Suppress("UNCHECKED_CAST")
         val recurring = values[11] as List<RecurringPaymentEntity>
+        @Suppress("UNCHECKED_CAST")
+        val splits = values[12] as List<TransactionSplitEntity>
 
         val (start, end) = DateUtils.monthBounds(monthKey)
         val monthTx = txs.filter { it.timestampMillis in start..end }
         val txById = txs.filter { !it.isDeleted }.associateBy { it.id }
         val budgetUi = budgets.filter { it.monthKey == monthKey }.map { b ->
-            val spent = AccountingEngine.computeMonthlyBudgetSpentPaise(b, monthTx, txById)
+            val spent = AccountingEngine.computeMonthlyBudgetSpentPaise(b, monthTx, txById, splits)
             val limit = (b.limitPaise + b.rolloverCarriedPaise).coerceAtLeast(1L)
             BudgetProgressUi(b, spent, limit, ((spent * 100L) / limit).toInt())
         }
@@ -117,6 +134,35 @@ class PlanningViewModel(
         val projections = latestSalary?.let {
             SalaryCalculator.projectFutureCompensation(it, assumedAnnualGrowthPercent = 10, years = 5)
         } ?: emptyList()
+        val now = System.currentTimeMillis()
+        val safeToSpend = PlanningEngine.computeSafeToSpend(
+            accounts = accounts,
+            transactions = txs,
+            recurring = recurring,
+            cards = cardSummaries,
+            loans = loans,
+            nowMillis = now
+        )
+        val envelopeSummary = PlanningEngine.computeEnvelopeSummary(
+            monthKey = monthKey,
+            budgets = budgets,
+            monthTransactions = monthTx,
+            txById = txById,
+            splits = splits,
+            latestSalary = latestSalary
+        )
+        val detectedRecurring = RecurringDetectionEngine.detectRecurringCandidates(
+            transactions = txs,
+            existingRecurring = recurring,
+            dismissedKeys = prefs.dismissedRecurringKeys,
+            nowMillis = now
+        )
+        val priceAlerts = RecurringDetectionEngine.detectPriceChanges(
+            transactions = txs,
+            existingRecurring = recurring,
+            dismissedAlertKeys = prefs.dismissedPriceAlertKeys,
+            nowMillis = now
+        )
 
         val daysInMonth = DateUtils.daysInMonth(monthKey)
         val calendarEvents = buildList {
@@ -132,6 +178,9 @@ class PlanningViewModel(
                 )
             }
             loans.filter { it.paidInstallments < it.tenureMonths }.forEach { loan ->
+                if (loan.installmentPayments != null && (1..loan.tenureMonths).none {
+                        !loan.isInstallmentPaid(it) && DateUtils.monthKeyFromMillis(loan.installmentDate(it)) == monthKey
+                    }) return@forEach
                 add(
                     CalendarEventUi(
                         id = "cal_loan_${loan.id}",
@@ -200,7 +249,12 @@ class PlanningViewModel(
             goals = goals,
             contributions = contribs,
             recurringPayments = recurring,
-            calendarEvents = calendarEvents
+            calendarEvents = calendarEvents,
+            safeToSpend = safeToSpend,
+            envelopeSummary = envelopeSummary,
+            detectedRecurring = detectedRecurring,
+            subscriptionPriceAlerts = priceAlerts,
+            monthTransactions = monthTx
         )
     }.stateIn(
         scope = viewModelScope,
@@ -240,18 +294,13 @@ class PlanningViewModel(
      */
     val paymentCandidates: StateFlow<List<TransactionEntity>> = repo.transactions
         .map { list ->
-            val since = System.currentTimeMillis() - 75L * 86_400_000L
-            list.filter {
-                !it.isDeleted && it.timestampMillis >= since && it.creditCardId == null &&
-                    (it.type == TransactionType.EXPENSE.name || it.type == TransactionType.TRANSFER.name) &&
-                    !it.notes.contains(com.example.data.repository.LINKED_PAYMENT_PREFIX)
-            }.sortedByDescending { it.timestampMillis }
+            val now = System.currentTimeMillis()
+            list.filter { it.canLinkPayment() && it.timestampMillis <= now }
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
-    fun linkCardBillPayment(card: CreditCardEntity, tx: TransactionEntity) {
-        viewModelScope.launch { repo.linkCardBillPayment(card.id, "${card.bankName} ••${card.lastFourDigits}", tx) }
-    }
+    suspend fun linkCardBillPayment(card: CreditCardEntity, tx: TransactionEntity): Boolean =
+        repo.linkCardBillPayment(card.id, "${card.bankName} ••${card.lastFourDigits}", tx)
 
     fun deleteCreditCard(card: CreditCardEntity) {
         viewModelScope.launch { repo.deleteCreditCardSoft(card) }
@@ -261,8 +310,11 @@ class PlanningViewModel(
         viewModelScope.launch { repo.saveLoan(loan) }
     }
 
-    fun markNextEmiPaid(loan: LoanEntity, paidWith: TransactionEntity) {
-        viewModelScope.launch { repo.markNextEmiPaid(loan, paidWith) }
+    suspend fun linkEmiPayment(loan: LoanEntity, tx: TransactionEntity, number: Int): Boolean =
+        repo.markNextEmiPaid(loan, tx, number)
+
+    fun unlinkLoanPayment(loanId: String, transactionId: String) {
+        viewModelScope.launch { repo.unlinkLoanPayment(loanId, transactionId) }
     }
 
     fun deleteLoan(loan: LoanEntity) {
@@ -297,20 +349,44 @@ class PlanningViewModel(
         viewModelScope.launch { repo.saveRecurringPayment(payment.copy(isConfirmed = true)) }
     }
 
-    fun markRecurringPaid(payment: RecurringPaymentEntity, paidWith: TransactionEntity) {
-        viewModelScope.launch {
-            val freq = runCatching { RecurrenceFrequency.valueOf(payment.frequency) }
-                .getOrDefault(RecurrenceFrequency.MONTHLY)
-            val nextMillis = if (freq == RecurrenceFrequency.WEEKLY) {
-                payment.nextDueDateMillis + 7L * 24L * 60L * 60L * 1000L
-            } else {
-                DateUtils.addMonths(payment.nextDueDateMillis, freq.monthsInterval)
-            }
-            repo.linkRecurringPayment(payment, nextMillis, paidWith)
+    suspend fun markRecurringPaid(payment: RecurringPaymentEntity, paidWith: TransactionEntity): Boolean {
+        val freq = runCatching { RecurrenceFrequency.valueOf(payment.frequency) }
+            .getOrDefault(RecurrenceFrequency.MONTHLY)
+        val nextMillis = if (freq == RecurrenceFrequency.WEEKLY) {
+            payment.nextDueDateMillis + 7L * 24L * 60L * 60L * 1000L
+        } else {
+            DateUtils.addMonths(payment.nextDueDateMillis, freq.monthsInterval)
         }
+        return repo.linkRecurringPayment(payment, nextMillis, paidWith)
     }
 
     fun deleteRecurring(payment: RecurringPaymentEntity) {
         viewModelScope.launch { repo.deleteRecurringSoft(payment) }
+    }
+
+    fun acceptDetectedRecurring(candidate: DetectedRecurringCandidate) {
+        viewModelScope.launch {
+            repo.saveRecurringPayment(
+                RecurringPaymentEntity(
+                    title = candidate.title,
+                    type = TransactionType.EXPENSE.name,
+                    amountPaise = candidate.estimatedAmountPaise,
+                    frequency = candidate.frequency.name,
+                    nextDueDateMillis = candidate.nextDueMillis,
+                    accountId = candidate.accountId,
+                    categoryId = candidate.categoryId,
+                    isConfirmed = true,
+                    isActive = true
+                )
+            )
+        }
+    }
+
+    fun dismissDetectedRecurring(key: String) {
+        viewModelScope.launch { prefsRepo.dismissRecurringSuggestion(key) }
+    }
+
+    fun dismissPriceAlert(key: String) {
+        viewModelScope.launch { prefsRepo.dismissPriceAlert(key) }
     }
 }

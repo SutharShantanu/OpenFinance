@@ -208,6 +208,7 @@ fun SettingsScreen(
     var pendingEncryptedPayload by remember { mutableStateOf<String?>(null) }
     var restoreEnvelopeCandidate by remember { mutableStateOf<String?>(null) }
     var showSetPinDialog by remember { mutableStateOf(false) }
+    var showSetDecoyPinDialog by remember { mutableStateOf(false) }
     var showParserBench by remember { mutableStateOf(false) }
     var showStatementIdentity by remember { mutableStateOf(false) }
     var statementPasswordBank by remember { mutableStateOf<String?>(null) }
@@ -408,6 +409,7 @@ fun SettingsScreen(
                             }
                         },
                         onOpenSetPin = { showSetPinDialog = true },
+                        onOpenSetDecoyPin = { showSetDecoyPinDialog = true },
                         onExportEncrypted = { showBackupExportPassphrase = true },
                         onRestoreEncrypted = { restoreEncryptedLauncher.launch(arrayOf("*/*")) },
                         onExportCsv = { exportCsvLauncher.launch("openfinance_export.csv") },
@@ -465,6 +467,7 @@ fun SettingsScreen(
                                 }
                             },
                             onOpenSetPin = { showSetPinDialog = true },
+                            onOpenSetDecoyPin = { showSetDecoyPinDialog = true },
                             onExportEncrypted = { showBackupExportPassphrase = true },
                             onRestoreEncrypted = { restoreEncryptedLauncher.launch(arrayOf("*/*")) },
                             onExportCsv = { exportCsvLauncher.launch("openfinance_export.csv") },
@@ -547,6 +550,20 @@ fun SettingsScreen(
                 showSetPinDialog = false
             },
             onDismiss = { showSetPinDialog = false }
+        )
+    }
+
+    if (showSetDecoyPinDialog) {
+        SetPinDialog(
+            hasExistingPin = state.prefs.hasDecoyPin,
+            title = "Choose a ${com.example.ui.PIN_LENGTH}-digit Decoy PIN",
+            subtitle = "Opens a separate decoy profile with sample data instead of your real accounts.",
+            disableLabel = "Remove decoy PIN",
+            onSetPin = { pin ->
+                viewModel.setDecoyPin(pin)
+                showSetDecoyPinDialog = false
+            },
+            onDismiss = { showSetDecoyPinDialog = false }
         )
     }
 
@@ -925,6 +942,7 @@ private fun SettingsDetailPane(
     onOpenNotificationListener: () -> Unit,
     onRequestNotifPermission: () -> Unit,
     onOpenSetPin: () -> Unit,
+    onOpenSetDecoyPin: () -> Unit,
     onExportEncrypted: () -> Unit,
     onRestoreEncrypted: () -> Unit,
     onExportCsv: () -> Unit,
@@ -1496,10 +1514,10 @@ private fun SettingsDetailPane(
                             else -> false
                         }
                         Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                            SectionHeader(title = "App lock")
+                            SectionHeader(title = "App lock & privacy")
                             Column(verticalArrangement = Arrangement.spacedBy(ListStyle.Segmented.gap)) {
                                 ExpressiveSegmentedItem(
-                                    index = 0, count = 2,
+                                    index = 0, count = 4,
                                     headline = if (p.hasAppPin) "App lock PIN" else "Set an app lock PIN",
                                     supporting = if (p.hasAppPin) "On · asked every time the app opens" else "Locks OpenFinance with a PIN",
                                     onClick = onOpenSetPin,
@@ -1507,7 +1525,15 @@ private fun SettingsDetailPane(
                                     trailing = { ProvenanceBadge(if (p.hasAppPin) "On" else "Off") }
                                 )
                                 ExpressiveSegmentedItem(
-                                    index = 1, count = 2,
+                                    index = 1, count = 4,
+                                    headline = if (p.hasDecoyPin) "Decoy PIN" else "Set a decoy PIN",
+                                    supporting = if (!p.hasAppPin) "Set an app lock PIN first" else if (p.hasDecoyPin) "On · opens a clean separate workspace" else "Different PIN shows a separate workspace",
+                                    onClick = { if (p.hasAppPin) onOpenSetDecoyPin() else viewModel.showStatusMessage("Set an app lock PIN first.") },
+                                    leading = { Icon(Icons.Filled.Security, contentDescription = null) },
+                                    trailing = { ProvenanceBadge(if (p.hasDecoyPin) "On" else "Off") }
+                                )
+                                ExpressiveSegmentedItem(
+                                    index = 2, count = 4,
                                     headline = "Unlock with fingerprint",
                                     supporting = when {
                                         !biometricAvailable -> "No fingerprint enrolled on this phone"
@@ -1520,6 +1546,21 @@ private fun SettingsDetailPane(
                                             checked = p.biometricEnabled && p.hasAppPin,
                                             onCheckedChange = { on -> if (biometricAvailable && p.hasAppPin) viewModel.setBiometricEnabled(on) },
                                             enabled = biometricAvailable && p.hasAppPin
+                                        )
+                                    }
+                                )
+                                ExpressiveSegmentedItem(
+                                    index = 3, count = 4,
+                                    headline = "Block screenshots & recents",
+                                    supporting = if (p.appLockEnabled) "On automatically while App Lock is enabled" else "Hides balances in screenshots and task switcher",
+                                    leading = { Icon(Icons.Filled.Shield, contentDescription = null) },
+                                    trailing = {
+                                        ExpressiveSwitch(
+                                            checked = p.appLockEnabled || p.screenshotBlockingEnabled,
+                                            onCheckedChange = { on ->
+                                                if (!p.appLockEnabled) viewModel.setScreenshotBlockingEnabled(on)
+                                            },
+                                            enabled = !p.appLockEnabled
                                         )
                                     }
                                 )
@@ -1551,7 +1592,7 @@ private fun SettingsDetailPane(
                                 ExpressiveSegmentedItem(
                                     index = 2, count = 3,
                                     headline = "Restore from Google Drive",
-                                    supporting = "Replaces data on this phone with your last Drive backup",
+                                    supporting = "Merges your Drive backup with data on this phone",
                                     onClick = { withDrive("restore") },
                                     leading = { Icon(Icons.Filled.CloudDownload, contentDescription = null) }
                                 )

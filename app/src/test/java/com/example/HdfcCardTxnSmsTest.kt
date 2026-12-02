@@ -27,6 +27,20 @@ class HdfcCardTxnSmsTest {
         )
         assertNotNull("no detection", rec)
         assertEquals(65_600L, rec!!.amountPaise)
+        assertEquals("9999@ptybl", rec.merchant)
         assertTrue("confidence ${rec.confidencePercent}", rec.confidencePercent >= 70)
+    }
+
+    @Test
+    fun keepsDigitLedUpiIdsAsMerchants() {
+        val digitLed = SmsMessage(
+            "AD-HDFCBK-S",
+            "Txn Rs.414.78\nOn HDFC Bank Card 1234\nAt *2369@icic \nby UPI 575127173551\nOn 01-12\nNot You?",
+            1_796_000_100_000L
+        )
+        val rec = TransactionParserEngine.buildDetectionRecord(
+            TransactionSource.SMS_INBOX, "HDFC Bank", digitLed.body, digitLed.timestampMillis, emptyList(), emptyList(), emptyList()
+        )
+        assertEquals("2369@icic", rec!!.merchant)
     }
 }

@@ -14,13 +14,23 @@ import com.example.data.preferences.UserPreferences
 import com.example.domain.engine.AccountingEngine
 import com.example.domain.engine.AnalyticsEngine
 import com.example.domain.engine.LoanEmiCalculator
+import java.io.IOException
 import java.util.concurrent.TimeUnit
+import kotlin.coroutines.resume
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+import okhttp3.Call
+import okhttp3.Callback
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
+import okhttp3.Response
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -34,7 +44,35 @@ class ByokAiService {
     private val client = OkHttpClient.Builder()
         .connectTimeout(20, TimeUnit.SECONDS)
         .readTimeout(35, TimeUnit.SECONDS)
+        // Hard cap for one HTTP round trip, including DNS, connect, write, read and redirects.
+        .callTimeout(45, TimeUnit.SECONDS)
         .build()
+
+    private data class HttpResult(val successful: Boolean, val code: Int, val body: String)
+
+    /** Runs an OkHttp call without blocking a coroutine thread; cancelling the coroutine cancels the call. */
+    private suspend fun execute(request: Request): HttpResult = suspendCancellableCoroutine { cont ->
+        val call = client.newCall(request)
+        cont.invokeOnCancellation { call.cancel() }
+        call.enqueue(object : Callback {
+            override fun onFailure(call: Call, e: IOException) {
+                if (cont.isActive) {
+                    cont.resume(HttpResult(false, 0, e.localizedMessage ?: "Network error"))
+                }
+            }
+
+            override fun onResponse(call: Call, response: Response) {
+                response.use { resp ->
+                    val body = try {
+                        resp.body?.string().orEmpty()
+                    } catch (_: IOException) {
+                        ""
+                    }
+                    if (cont.isActive) cont.resume(HttpResult(resp.isSuccessful, resp.code, body))
+                }
+            }
+        })
+    }
 
     suspend fun askFinancialQuestion(
         question: String,
@@ -122,27 +160,39 @@ class ByokAiService {
      * then its free-tier models when the quota is used up, then the same for every other provider
      * the user saved a key for. Returns the first answer, or the last error.
      */
-    private suspend fun complete(prefs: UserPreferences, keys: Map<AiProviderType, String>, system: String, user: String): AiInsightResult {
+    private suspend fun complete(
+        prefs: UserPreferences,
+        keys: Map<AiProviderType, String>,
+        system: String,
+        user: String,
+        maxDurationMillis: Long = 60_000L
+    ): AiInsightResult = withTimeoutOrNull(maxDurationMillis) {
         val order = listOf(prefs.aiProvider) + keys.keys.filter { it != prefs.aiProvider }
         var last: AiInsightResult = AiInsightResult.Failure("No API key saved. Configure your BYOK key in Settings > AI Assistant.")
         for (provider in order) {
+            currentCoroutineContext().ensureActive()
             val key = keys[provider] ?: continue
             val base = if (provider == prefs.aiProvider) prefs.aiBaseUrl else provider.defaultBaseUrl
-            val models = runCatching { modelCache.getOrPut("${provider.name}:${key.hashCode()}") { listModels(provider, base, key) } }
-                .getOrDefault(emptyList())
-                .ifEmpty { listOf(provider.defaultModel) }
+            val models = try {
+                modelCache.getOrPut("${provider.name}:${key.hashCode()}") { listModels(provider, base, key) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                emptyList()
+            }.ifEmpty { listOf(provider.defaultModel) }
             val candidates = (listOf(models.first()) + freeModels(provider, models)).distinct().take(4)
             for (model in candidates) {
+                currentCoroutineContext().ensureActive()
                 val r = if (provider == AiProviderType.GEMINI) callGemini(base, model, key, system, user)
                 else callOpenAiCompatible(base, model, key, system, user)
-                if (r is AiInsightResult.Success) return r.copy(modelUsed = "${provider.label} · $model")
+                if (r is AiInsightResult.Success) return@withTimeoutOrNull r.copy(modelUsed = "${provider.label} · $model")
                 last = r
                 // Only a used-up quota is worth another model from the same provider.
                 if (r is AiInsightResult.Failure && !isQuotaError(r.message)) break
             }
         }
-        return last
-    }
+        last
+    } ?: AiInsightResult.Failure("AI request timed out. Check your connection and try again.")
 
     private fun buildSanitizedAggregateContext(
         monthKey: String,
@@ -224,7 +274,7 @@ class ByokAiService {
         return sb.toString()
     }
 
-    private fun callGemini(
+    private suspend fun callGemini(
         baseUrl: String,
         model: String,
         apiKey: String,
@@ -267,7 +317,7 @@ class ByokAiService {
         }
     }
 
-    private fun callOpenAiCompatible(
+    private suspend fun callOpenAiCompatible(
         baseUrl: String,
         model: String,
         apiKey: String,
@@ -322,7 +372,7 @@ class ByokAiService {
         """.trimIndent()
         val user = "Categories:\n$catList\n\nPayees:\n" +
             payees.joinToString("\n") { (name, income) -> "- $name (${if (income) "income" else "expense"})" }
-        val result = complete(prefs, keys, system, user)
+        val result = complete(prefs, keys, system, user, maxDurationMillis = 45_000L)
         if (result is AiInsightResult.Failure) android.util.Log.w("OpenFinance", "AI categorize failed: ${result.message}")
         val text = (result as? AiInsightResult.Success)?.answer ?: return@withContext null
         parsePayeeCategories(text, categories.map { it.id }.toSet())
@@ -337,24 +387,22 @@ class ByokAiService {
         val base = baseUrl.trimEnd('/')
         val ids: List<String> = if (provider == AiProviderType.GEMINI) {
             val req = Request.Builder().url("$base/v1beta/models?pageSize=200&key=$apiKey").build()
-            client.newCall(req).execute().use { r ->
-                check(r.isSuccessful) { "Provider returned ${r.code}: check the key" }
-                val arr = JSONObject(r.body?.string().orEmpty()).optJSONArray("models") ?: JSONArray()
-                (0 until arr.length()).map { arr.getJSONObject(it) }
-                    .filter { m -> m.optJSONArray("supportedGenerationMethods")?.toString()?.contains("generateContent") == true }
-                    .map { it.optString("name").removePrefix("models/") }
-            }
+            val r = execute(req)
+            check(r.successful) { "Provider returned ${r.code}: check the key" }
+            val arr = JSONObject(r.body).optJSONArray("models") ?: JSONArray()
+            (0 until arr.length()).map { arr.getJSONObject(it) }
+                .filter { m -> m.optJSONArray("supportedGenerationMethods")?.toString()?.contains("generateContent") == true }
+                .map { it.optString("name").removePrefix("models/") }
         } else {
             val req = Request.Builder().url("$base/v1/models")
                 .addHeader("Authorization", "Bearer $apiKey")
                 .addHeader("x-api-key", apiKey)
                 .addHeader("anthropic-version", "2023-06-01")
                 .build()
-            client.newCall(req).execute().use { r ->
-                check(r.isSuccessful) { "Provider returned ${r.code}: check the key" }
-                val arr = JSONObject(r.body?.string().orEmpty()).optJSONArray("data") ?: JSONArray()
-                (0 until arr.length()).map { arr.getJSONObject(it).optString("id") }
-            }
+            val r = execute(req)
+            check(r.successful) { "Provider returned ${r.code}: check the key" }
+            val arr = JSONObject(r.body).optJSONArray("data") ?: JSONArray()
+            (0 until arr.length()).map { arr.getJSONObject(it).optString("id") }
         }
         val notChat = Regex("""(?i)embed|tts|whisper|dall-e|moderation|image|audio|realtime|transcribe|search|aqa|imagen|veo|learnlm""")
         // Version = the number right after the model family ("gemini-2.5-flash" 2.5, "claude-opus-5-5" 5.5, "gpt-4o" 4).
@@ -372,31 +420,32 @@ class ByokAiService {
             )
     }
 
-    private fun executeAndParse(
+    private suspend fun executeAndParse(
         request: Request,
         extractText: (JSONObject) -> String?
     ): AiInsightResult {
         return try {
-            client.newCall(request).execute().use { resp ->
-                val raw = resp.body?.string().orEmpty()
-                if (!resp.isSuccessful) {
-                    val errMsg = runCatching {
-                        JSONObject(raw).optJSONObject("error")?.optString("message")
-                    }.getOrNull()?.takeIf { it.isNotBlank() }
-                    return AiInsightResult.Failure(
-                        errMsg ?: "Provider returned HTTP ${resp.code}. Verify your API key, model, and endpoint."
-                    )
-                }
-                val text = extractText(JSONObject(raw))?.trim()
-                if (text.isNullOrBlank()) {
-                    AiInsightResult.Failure("Provider returned an empty response.")
-                } else {
-                    AiInsightResult.Success(
-                        answer = text,
-                        disclaimer = "AI Estimate: Based solely on your selected summary metrics; verify figures before major financial decisions."
-                    )
-                }
+            val resp = execute(request)
+            val raw = resp.body
+            if (!resp.successful) {
+                val errMsg = runCatching {
+                    JSONObject(raw).optJSONObject("error")?.optString("message")
+                }.getOrNull()?.takeIf { it.isNotBlank() }
+                return AiInsightResult.Failure(
+                    errMsg ?: "Provider returned HTTP ${resp.code}. Verify your API key, model, and endpoint."
+                )
             }
+            val text = extractText(JSONObject(raw))?.trim()
+            if (text.isNullOrBlank()) {
+                AiInsightResult.Failure("Provider returned an empty response.")
+            } else {
+                AiInsightResult.Success(
+                    answer = text,
+                    disclaimer = "AI Estimate: Based solely on your selected summary metrics; verify figures before major financial decisions."
+                )
+            }
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             AiInsightResult.Failure("Network error reaching AI provider: ${e.localizedMessage ?: "Check connection"}")
         }

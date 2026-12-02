@@ -1,5 +1,6 @@
 package com.example.data.ai
 
+import android.app.Application
 import org.junit.Assert.assertEquals
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -8,7 +9,7 @@ import org.robolectric.annotation.Config
 
 // Robolectric: org.json is a stub in plain JVM unit tests.
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [36])
+@Config(sdk = [36], application = Application::class)
 class PayeeCategoriesTest {
     @Test
     fun keepsOnlyKnownCategoryIdsFromFencedReply() {

@@ -115,7 +115,7 @@ fun PinBoxes(
 
 @Composable
 fun AppLockOverlay(
-    onVerifyPin: (String, onResult: (Boolean) -> Unit) -> Unit,
+    onVerifyPin: (String, onResult: (Boolean, String?) -> Unit) -> Unit,
     /** Shown as a fingerprint button only when the user turned on fingerprint unlock in Settings. */
     onBiometric: (() -> Unit)? = null
 ) {
@@ -160,12 +160,12 @@ fun AppLockOverlay(
                 resetKey = errorPulse,
                 testTag = "app_lock_pin_input",
                 onComplete = { entered ->
-                    onVerifyPin(entered) { matched ->
+                    onVerifyPin(entered) { matched, message ->
                         if (matched) {
                             haptic(ExpressiveHaptic.Confirm)
                         } else {
                             haptic(ExpressiveHaptic.Reject)
-                            errorMsg = "Wrong PIN. Try again."
+                            errorMsg = message ?: "Wrong PIN. Try again."
                             errorPulse++
                             pinInput = ""
                         }

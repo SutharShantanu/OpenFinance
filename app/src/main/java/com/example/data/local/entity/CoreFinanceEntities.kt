@@ -2,6 +2,9 @@ package com.example.data.local.entity
 
 import androidx.room.Entity
 import androidx.room.PrimaryKey
+import androidx.room.Ignore
+import androidx.room.Index
+import kotlinx.serialization.Transient
 import java.util.UUID
 import kotlinx.serialization.Serializable
 
@@ -21,7 +24,8 @@ data class AccountEntity(
     val createdAt: Long = System.currentTimeMillis(),
     val updatedAt: Long = System.currentTimeMillis(),
     val revision: Int = 1,
-    val isDeleted: Boolean = false
+    val isDeleted: Boolean = false,
+    val interestRateBps: Int = 0
 )
 
 @Serializable
@@ -42,7 +46,7 @@ data class CategoryEntity(
 )
 
 @Serializable
-@Entity(tableName = "transactions")
+@Entity(tableName = "transactions", indices = [Index("paymentTarget")])
 data class TransactionEntity(
     @PrimaryKey val id: String = UUID.randomUUID().toString(),
     val amountPaise: Long,
@@ -66,7 +70,13 @@ data class TransactionEntity(
     val createdAt: Long = System.currentTimeMillis(),
     val updatedAt: Long = System.currentTimeMillis(),
     val revision: Int = 1,
-    val isDeleted: Boolean = false
+    val isDeleted: Boolean = false,
+    val tagsCsv: String = "",
+    val warrantyUntilMillis: Long? = null,
+    /** null = available, empty = explicitly unlinked (manual matching only). */
+    val paymentTarget: String? = null,
+    /** User-selected installment. Automatic matches use the debit date against the schedule. */
+    val paymentInstallment: Int? = null
 )
 
 @Serializable
@@ -92,7 +102,7 @@ data class CreditCardEntity(
 
 @Serializable
 @Entity(tableName = "loans")
-data class LoanEntity(
+data class LoanEntity @Ignore constructor(
     @PrimaryKey val id: String = UUID.randomUUID().toString(),
     val name: String,
     val lender: String,
@@ -111,5 +121,45 @@ data class LoanEntity(
     val createdAt: Long = System.currentTimeMillis(),
     val updatedAt: Long = System.currentTimeMillis(),
     val revision: Int = 1,
-    val isDeleted: Boolean = false
-)
+    val isDeleted: Boolean = false,
+    val verifiedAsOfMillis: Long? = null,
+    /** Populated from confirmed debits by the DAO; backups carry the links on the transactions. */
+    @field:Ignore @Transient val installmentPayments: Map<Int, TransactionEntity>? = null
+) {
+    // Room reads the stored loan terms before the DAO attaches its payment rows.
+    constructor(
+        id: String,
+        name: String,
+        lender: String,
+        loanType: String,
+        originalPrincipalPaise: Long,
+        verifiedOutstandingPaise: Long?,
+        interestRateBps: Int,
+        rateType: String,
+        emiAmountPaise: Long,
+        startDateMillis: Long,
+        tenureMonths: Int,
+        paidInstallments: Int,
+        paymentDayOfMonth: Int,
+        linkedAccountId: String?,
+        isDemoData: Boolean,
+        createdAt: Long,
+        updatedAt: Long,
+        revision: Int,
+        isDeleted: Boolean,
+        verifiedAsOfMillis: Long?,
+    ) : this(
+        id, name, lender, loanType, originalPrincipalPaise, verifiedOutstandingPaise, interestRateBps,
+        rateType, emiAmountPaise, startDateMillis, tenureMonths, paidInstallments, paymentDayOfMonth,
+        linkedAccountId, isDemoData, createdAt, updatedAt, revision, isDeleted, verifiedAsOfMillis, null
+    )
+
+    fun isInstallmentPaid(number: Int): Boolean =
+        installmentPayments?.containsKey(number) ?: (number in 1..paidInstallments)
+
+    val nextUnmatchedInstallment: Int?
+        @Ignore get() = (1..tenureMonths).firstOrNull { !isInstallmentPaid(it) }
+
+    val paidAmountPaise: Long
+        @Ignore get() = installmentPayments?.values?.sumOf { it.amountPaise } ?: (emiAmountPaise * paidInstallments)
+}

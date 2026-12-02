@@ -31,7 +31,13 @@ class OpenFinanceViewModelFactory(
             modelClass.isAssignableFrom(InsightsViewModel::class.java) -> InsightsViewModel(
                 repo = container.financeRepository,
                 prefsRepo = container.preferencesRepository,
-                aiService = container.byokAiService
+                aiService = container.byokAiService,
+                readEpfo = {
+                    if (container.isDecoy) null
+                    else kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                        com.example.platform.detection.EpfoSms.read(container.appContext)
+                    }
+                }
             ) as T
             modelClass.isAssignableFrom(PlanningViewModel::class.java) -> PlanningViewModel(
                 repo = container.financeRepository,
@@ -40,13 +46,19 @@ class OpenFinanceViewModelFactory(
             modelClass.isAssignableFrom(SettingsViewModel::class.java) -> SettingsViewModel(
                 repo = container.financeRepository,
                 prefsRepo = container.preferencesRepository,
-                syncSms = container::syncSmsNow,
-                syncEmail = { container.syncEmailStatementsNow(container.appContext) },
+                syncSms = { if (container.isDecoy) null else container.syncSmsNow() },
+                syncEmail = {
+                    if (container.isDecoy) "Not available in this profile."
+                    else container.syncEmailStatementsNow(container.appContext)
+                },
                 disconnectEmail = {
-                    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                        com.example.platform.email.GmailStatements.disconnect(container.appContext)
+                    if (!container.isDecoy) {
+                        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                            com.example.platform.email.GmailStatements.disconnect(container.appContext)
+                        }
                     }
-                }
+                },
+                isDecoy = container.isDecoy
             ) as T
             else -> throw IllegalArgumentException("Unknown ViewModel class: ${modelClass.name}")
         }

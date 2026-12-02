@@ -67,7 +67,9 @@ data class SmsInsights(
     val cards: List<SmsCreditCard>,
     val emis: List<SmsEmi>,
     /** Messages that describe a real money movement (for transaction detection). */
-    val transactionMessages: List<SmsMessage>
+    val transactionMessages: List<SmsMessage>,
+    /** Lender receipts can corroborate an existing bank debit; they are never posted as spending. */
+    val paymentReceipts: List<SmsEmi> = emptyList()
 )
 
 /**
@@ -250,7 +252,8 @@ object SmsInsightEngine {
             accounts = dedupedAccounts,
             cards = freshCards,
             emis = dedupeEmis(emis),
-            transactionMessages = txMessages
+            transactionMessages = txMessages,
+            paymentReceipts = emis.filter { !it.dueDayFromReminder }
         )
     }
 
@@ -356,9 +359,10 @@ object SmsInsightEngine {
         }
 
         // "EMI of INR 1,500 towards your CRED cash EMI is due tomorrow"
-        Regex("""(?i)emi of\s*$CUR$AMT(?:\s*towards your\s+(.+?)\s+emi)?\s*is due\s*(tomorrow|today)?""").find(body)?.let { m ->
+        Regex("""(?i)emi of\s*$CUR$AMT(?:\s*towards your\s+(.+?)\s+emi)?\s*is due\s*(tomorrow|today|in\s+([0-9]{1,2})\s+days?)?""").find(body)?.let { m ->
             val amount = money(m.groupValues[1]) ?: return null
-            val dueDay = dayOf(ts, if (m.groupValues[3].equals("tomorrow", true)) 1 else 0)
+            val daysAhead = m.groupValues[4].toIntOrNull() ?: if (m.groupValues[3].equals("tomorrow", true)) 1 else 0
+            val dueDay = dayOf(ts, daysAhead)
             val product = m.groupValues[2].trim().ifBlank { bank }
             return SmsEmi(product.replaceFirstChar { it.uppercase() }, amount, dueDay, startMillis = ts, lastSeenMillis = ts)
         }
@@ -367,9 +371,11 @@ object SmsInsightEngine {
         Regex("""(?i)payment of\s*(?:loan\s*emi\s*)?(?:$CUR)?$AMT\s*(?:has been received|towards your loan)""").find(body)?.let { m ->
             if (body.contains("card", ignoreCase = true)) return null // card bill payment, not a loan
             val amount = money(m.groupValues[1]) ?: return null
+            if (!Regex("""(?i)confirm receipt|has been received|successfully processed""").containsMatchIn(body) ||
+                Regex("""(?i)failed|unsuccessful|reversed|pending|refund""").containsMatchIn(body)) return null
             val lender = when {
                 body.contains("propelld", true) -> "Propelld"
-                body.contains("cred", true) -> "CRED cash"
+                bank == "CRED" -> "CRED cash"
                 else -> bank
             }
             return SmsEmi(lender, amount, dayOf(ts), startMillis = ts, lastSeenMillis = ts, dueDayFromReminder = false)

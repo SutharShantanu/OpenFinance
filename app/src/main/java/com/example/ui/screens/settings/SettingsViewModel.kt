@@ -39,10 +39,12 @@ class SettingsViewModel(
     private val prefsRepo: UserPreferencesRepository,
     private val syncSms: suspend () -> com.example.data.repository.SmsSyncResult? = { null },
     private val syncEmail: suspend () -> String = { "" },
-    private val disconnectEmail: suspend () -> Unit = {}
+    private val disconnectEmail: suspend () -> Unit = {},
+    private val isDecoy: Boolean = false
 ) : ViewModel() {
 
     fun onGmailAuthorized() {
+        if (isDecoy) { showStatusMessage("Not available in this profile."); return }
         viewModelScope.launch {
             prefsRepo.setGmailConnected(true)
             showStatusMessage("Gmail connected. Reading statements…")
@@ -51,6 +53,7 @@ class SettingsViewModel(
     }
 
     fun syncEmailStatements() {
+        if (isDecoy) { showStatusMessage("Not available in this profile."); return }
         viewModelScope.launch {
             showStatusMessage("Checking Gmail for statements…")
             showStatusMessage(syncEmail())
@@ -78,6 +81,7 @@ class SettingsViewModel(
     suspend fun statementTemplates(): Map<String, String> = prefsRepo.getStatementTemplates()
 
     fun disconnectGmail() {
+        if (isDecoy) { showStatusMessage("Not available in this profile."); return }
         viewModelScope.launch {
             disconnectEmail()
             prefsRepo.setGmailConnected(false)
@@ -127,6 +131,7 @@ class SettingsViewModel(
 
     /** Uploads the full local backup to Drive (hidden app folder) and turns on daily auto-backup. */
     fun backupToDrive(token: String?) {
+        if (isDecoy) { showStatusMessage("Not available in this profile."); return }
         if (token == null) { showStatusMessage("Google Drive access was not granted."); return }
         viewModelScope.launch {
             runCatching {
@@ -141,6 +146,7 @@ class SettingsViewModel(
     }
 
     fun restoreFromDrive(token: String?) {
+        if (isDecoy) { showStatusMessage("Not available in this profile."); return }
         if (token == null) { showStatusMessage("Google Drive access was not granted."); return }
         viewModelScope.launch {
             runCatching {
@@ -148,8 +154,8 @@ class SettingsViewModel(
             }.onSuccess { json ->
                 if (json == null) showStatusMessage("No OpenFinance backup in this Google account yet.")
                 else {
-                    repo.restoreFromJsonPayload(json)
-                    showStatusMessage("Restored your data from Google Drive.")
+                    val summary = repo.restoreFromJsonPayload(json, replaceExisting = false)
+                    showStatusMessage("Merged ${summary.addedOrUpdated} Drive record(s) into this phone.")
                 }
             }.onFailure { showStatusMessage("Drive restore failed: ${it.message}") }
         }
@@ -195,6 +201,7 @@ class SettingsViewModel(
     }
 
     fun fetchSalarySlips(context: android.content.Context, token: String?, quiet: Boolean = false) {
+        if (isDecoy) return
         if (token == null) { showStatusMessage("Google Drive access wasn't granted."); return }
         slipsNeedConsent.value = false
         if (slipsLoading.value) return
@@ -405,6 +412,21 @@ class SettingsViewModel(
         }
     }
 
+    fun setDecoyPin(pin: String?) {
+        viewModelScope.launch {
+            val saved = prefsRepo.setDecoyPin(pin)
+            messageFlow.value = when {
+                pin == null -> "Decoy PIN removed."
+                saved -> "Decoy PIN set. Entering it opens a clean separate workspace."
+                else -> "Decoy PIN must differ from your primary App Lock PIN."
+            }
+        }
+    }
+
+    fun setScreenshotBlockingEnabled(enabled: Boolean) {
+        viewModelScope.launch { prefsRepo.setScreenshotBlockingEnabled(enabled) }
+    }
+
     fun setSyncOutboxEnabled(enabled: Boolean) {
         viewModelScope.launch { prefsRepo.setSyncOutboxEnabled(enabled) }
     }
@@ -437,9 +459,13 @@ class SettingsViewModel(
     fun restoreEncryptedBackup(envelope: String, passphrase: String) {
         viewModelScope.launch {
             runCatching {
-                repo.restoreFromEncryptedBackup(envelope, passphrase)
-            }.onSuccess {
-                messageFlow.value = "Encrypted backup restored successfully."
+                repo.restoreFromEncryptedBackup(envelope, passphrase, replaceExisting = false)
+            }.onSuccess { summary ->
+                messageFlow.value = if (summary.addedOrUpdated > 0) {
+                    "Merged ${summary.addedOrUpdated} record(s) from encrypted backup."
+                } else {
+                    "Backup verified — local records are already up to date."
+                }
             }.onFailure {
                 messageFlow.value = "Restore failed: incorrect passphrase or invalid backup file."
             }

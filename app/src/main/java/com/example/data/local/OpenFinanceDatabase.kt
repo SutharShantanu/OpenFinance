@@ -6,18 +6,23 @@ import androidx.room.Room
 import androidx.room.RoomDatabase
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
+import com.example.core.security.DatabaseKeyManager
+import net.zetetic.database.sqlcipher.SupportOpenHelperFactory
 import com.example.data.local.entity.AccountEntity
 import com.example.data.local.entity.BudgetEntity
 import com.example.data.local.entity.CategoryEntity
 import com.example.data.local.entity.CreditCardEntity
 import com.example.data.local.entity.DetectionRecordEntity
 import com.example.data.local.entity.GoalContributionEntity
+import com.example.data.local.entity.InvestmentEntity
 import com.example.data.local.entity.LoanEntity
+import com.example.data.local.entity.PersonDebtEntity
 import com.example.data.local.entity.RecurringPaymentEntity
 import com.example.data.local.entity.SalaryRecordEntity
 import com.example.data.local.entity.SavingsGoalEntity
 import com.example.data.local.entity.SyncOutboxEntity
 import com.example.data.local.entity.TransactionEntity
+import com.example.data.local.entity.TransactionSplitEntity
 
 @Database(
     entities = [
@@ -32,15 +37,20 @@ import com.example.data.local.entity.TransactionEntity
         GoalContributionEntity::class,
         RecurringPaymentEntity::class,
         DetectionRecordEntity::class,
-        SyncOutboxEntity::class
+        SyncOutboxEntity::class,
+        TransactionSplitEntity::class,
+        InvestmentEntity::class,
+        PersonDebtEntity::class
     ],
-    version = 3,
-    exportSchema = false
+    version = 5,
+    exportSchema = true
 )
 abstract class OpenFinanceDatabase : RoomDatabase() {
     abstract fun dao(): OpenFinanceDao
 
     companion object {
+        private const val DB_NAME = "openfinance_finance.db"
+
         @Volatile
         private var INSTANCE: OpenFinanceDatabase? = null
 
@@ -61,17 +71,58 @@ abstract class OpenFinanceDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_3_4 = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE accounts ADD COLUMN interestRateBps INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE transactions ADD COLUMN tagsCsv TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE transactions ADD COLUMN warrantyUntilMillis INTEGER")
+                db.execSQL(
+                    """CREATE TABLE IF NOT EXISTS `transaction_splits` (`id` TEXT NOT NULL, `transactionId` TEXT NOT NULL, `categoryId` TEXT, `amountPaise` INTEGER NOT NULL, `note` TEXT NOT NULL, `isDemoData` INTEGER NOT NULL, `updatedAt` INTEGER NOT NULL, `revision` INTEGER NOT NULL, `isDeleted` INTEGER NOT NULL, PRIMARY KEY(`id`))"""
+                )
+                db.execSQL(
+                    """CREATE TABLE IF NOT EXISTS `investments` (`id` TEXT NOT NULL, `kind` TEXT NOT NULL, `name` TEXT NOT NULL, `institution` TEXT NOT NULL, `schemeCode` TEXT NOT NULL, `principalPaise` INTEGER NOT NULL, `currentValuePaise` INTEGER NOT NULL, `interestRateBps` INTEGER NOT NULL, `compounding` TEXT NOT NULL, `payoutMode` TEXT NOT NULL, `startMillis` INTEGER NOT NULL, `maturityMillis` INTEGER, `units` REAL NOT NULL, `navPaise` INTEGER NOT NULL, `monthlyContributionPaise` INTEGER NOT NULL, `employerContributionPaise` INTEGER NOT NULL, `isTaxSaving` INTEGER NOT NULL, `lastNavUpdatedMillis` INTEGER, `notes` TEXT NOT NULL, `isDemoData` INTEGER NOT NULL, `createdAt` INTEGER NOT NULL, `updatedAt` INTEGER NOT NULL, `revision` INTEGER NOT NULL, `isDeleted` INTEGER NOT NULL, PRIMARY KEY(`id`))"""
+                )
+                db.execSQL(
+                    """CREATE TABLE IF NOT EXISTS `person_debts` (`id` TEXT NOT NULL, `personName` TEXT NOT NULL, `direction` TEXT NOT NULL, `amountPaise` INTEGER NOT NULL, `settledPaise` INTEGER NOT NULL, `dueMillis` INTEGER, `linkedTransactionId` TEXT, `note` TEXT NOT NULL, `isDemoData` INTEGER NOT NULL, `createdAt` INTEGER NOT NULL, `updatedAt` INTEGER NOT NULL, `revision` INTEGER NOT NULL, `isDeleted` INTEGER NOT NULL, PRIMARY KEY(`id`))"""
+                )
+            }
+        }
+
+        val MIGRATION_4_5 = object : Migration(4, 5) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE transactions ADD COLUMN paymentTarget TEXT")
+                db.execSQL("ALTER TABLE transactions ADD COLUMN paymentInstallment INTEGER")
+                db.execSQL("CREATE INDEX index_transactions_paymentTarget ON transactions(paymentTarget)")
+                db.execSQL("ALTER TABLE loans ADD COLUMN verifiedAsOfMillis INTEGER")
+                db.execSQL("UPDATE loans SET verifiedAsOfMillis = updatedAt WHERE verifiedOutstandingPaise IS NOT NULL")
+                migratePaymentNotes(db)
+            }
+        }
+
         fun getInstance(context: Context): OpenFinanceDatabase {
             return INSTANCE ?: synchronized(this) {
-                INSTANCE ?: Room.databaseBuilder(
-                    context.applicationContext,
-                    OpenFinanceDatabase::class.java,
-                    "openfinance_finance.db"
-                )
-                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
-                    .build()
-                    .also { INSTANCE = it }
+                INSTANCE ?: buildEncrypted(context.applicationContext).also { INSTANCE = it }
             }
+        }
+
+        /** Isolated transient in-memory database used for Decoy PIN sessions. */
+        fun buildInMemory(context: Context): OpenFinanceDatabase =
+            Room.inMemoryDatabaseBuilder(context.applicationContext, OpenFinanceDatabase::class.java)
+                .build()
+
+        private fun buildEncrypted(context: Context): OpenFinanceDatabase {
+            System.loadLibrary("sqlcipher")
+            val passphrase = DatabaseKeyManager.getPassphrase(context)
+            if (!DatabaseKeyManager.isEncrypted(context)) {
+                DatabaseEncryptionMigrator.migrateIfNeeded(context, passphrase)
+                DatabaseKeyManager.markEncrypted(context)
+            } else {
+                DatabaseEncryptionMigrator.cleanupAfterSuccess(context)
+            }
+            return Room.databaseBuilder(context, OpenFinanceDatabase::class.java, DB_NAME)
+                .openHelperFactory(SupportOpenHelperFactory(passphrase))
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
+                .build()
         }
     }
 }

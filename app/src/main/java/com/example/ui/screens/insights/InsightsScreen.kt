@@ -119,19 +119,32 @@ fun InsightsScreen(
     val haptic = rememberHaptics()
     val snackbarHostState = remember { SnackbarHostState() }
 
-    var subTab by remember { mutableIntStateOf(0) } // 0=Overview, 1=Categories, 2=Net Worth, 3=Health & AI
-    var pendingExportContent by remember { mutableStateOf<String?>(null) }
+    var subTab by remember { mutableIntStateOf(0) } // 0=Overview, 1=Categories, 2=Net Worth, 3=Tax, 4=Health & AI
+    var pendingExportBytes by remember { mutableStateOf<ByteArray?>(null) }
+    var showInvestmentDialog by remember { mutableStateOf(false) }
+    var editingInvestment by remember { mutableStateOf<com.example.data.local.entity.InvestmentEntity?>(null) }
+    var deletingInvestment by remember { mutableStateOf<com.example.data.local.entity.InvestmentEntity?>(null) }
+
+    androidx.compose.runtime.LaunchedEffect(state.statusMessage) {
+        val msg = state.statusMessage
+        if (msg != null) {
+            snackbarHostState.showSnackbar(msg)
+            viewModel.clearStatusMessage()
+        }
+    }
 
     val createDocLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("*/*")
     ) { uri ->
-        val payload = pendingExportContent
-        pendingExportContent = null
+        val payload = pendingExportBytes
+        pendingExportBytes = null
         if (uri != null && payload != null) {
             scope.launch {
                 runCatching {
-                    context.contentResolver.openOutputStream(uri)?.use { out ->
-                        out.write(payload.toByteArray())
+                    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                        context.contentResolver.openOutputStream(uri)?.use { out ->
+                            out.write(payload)
+                        }
                     }
                 }.onSuccess {
                     haptic(ExpressiveHaptic.Confirm)
@@ -145,15 +158,30 @@ fun InsightsScreen(
 
     fun exportCsv() {
         scope.launch {
-            pendingExportContent = viewModel.generateCsvReport()
+            pendingExportBytes = viewModel.generateCsvReport().toByteArray()
             createDocLauncher.launch("openfinance-${state.selectedMonthKey}.csv")
         }
     }
 
     fun exportJson() {
         scope.launch {
-            pendingExportContent = viewModel.generateJsonReport()
+            pendingExportBytes = viewModel.generateJsonReport().toByteArray()
             createDocLauncher.launch("openfinance-backup-${state.selectedMonthKey}.json")
+        }
+    }
+
+    fun exportMonthlyPdf() {
+        scope.launch {
+            pendingExportBytes = viewModel.generateMonthlyPdfBytes(context)
+            createDocLauncher.launch("openfinance-statement-${state.selectedMonthKey}.pdf")
+        }
+    }
+
+    fun exportAnnualPdf() {
+        scope.launch {
+            val yr = state.selectedMonthKey.take(4)
+            pendingExportBytes = viewModel.generateAnnualPdfBytes(context)
+            createDocLauncher.launch("openfinance-annual-$yr.pdf")
         }
     }
 
@@ -205,15 +233,17 @@ fun InsightsScreen(
                     ConnectedGroupOption(0, "Overview"),
                     ConnectedGroupOption(1, "Categories"),
                     ConnectedGroupOption(2, "Net Worth"),
-                    ConnectedGroupOption(3, "Health & AI")
+                    ConnectedGroupOption(3, "Tax"),
+                    ConnectedGroupOption(4, "Health & AI")
                 ),
                 selected = subTab,
+                scrollable = true,
                 onSelect = { subTab = it }
             )
 
             SlidingTabContent(
                 targetState = subTab,
-                order = listOf(0, 1, 2, 3),
+                order = listOf(0, 1, 2, 3, 4),
                 modifier = Modifier.weight(1f)
             ) { tab ->
                 when (tab) {
@@ -221,6 +251,8 @@ fun InsightsScreen(
                         state = state,
                         onExportCsv = ::exportCsv,
                         onExportJson = ::exportJson,
+                        onExportMonthlyPdf = ::exportMonthlyPdf,
+                        onExportAnnualPdf = ::exportAnnualPdf,
                         onShareText = { summaryText ->
                             val intent = Intent(Intent.ACTION_SEND).apply {
                                 type = "text/plain"
@@ -232,7 +264,20 @@ fun InsightsScreen(
 
                     1 -> CategoriesBreakdownTab(state = state)
 
-                    2 -> NetWorthTab(state = state)
+                    2 -> NetWorthAndInvestmentsTab(
+                        state = state,
+                        onAddInvestment = { editingInvestment = null; showInvestmentDialog = true },
+                        onEditInvestment = { inv -> editingInvestment = inv; showInvestmentDialog = true },
+                        onDeleteInvestment = { inv -> deletingInvestment = inv },
+                        onRefreshNav = viewModel::refreshInvestmentNav,
+                        onImportEpf = viewModel::importEpfFromSalaryOrSms,
+                        onEditAccountRate = viewModel::updateAccountInterestRate
+                    )
+
+                    3 -> TaxRegimeTab(
+                        state = state,
+                        onUpdateTaxInputs = viewModel::updateTaxInputs
+                    )
 
                     else -> HealthAndAiTab(
                         state = state,
@@ -244,6 +289,33 @@ fun InsightsScreen(
             }
         }
     }
+
+    if (showInvestmentDialog) {
+        AddEditInvestmentDialog(
+            initial = editingInvestment,
+            onSave = { inv ->
+                viewModel.saveInvestment(inv)
+                showInvestmentDialog = false
+                editingInvestment = null
+            },
+            onDismiss = {
+                showInvestmentDialog = false
+                editingInvestment = null
+            }
+        )
+    }
+
+    deletingInvestment?.let { inv ->
+        com.example.ui.components.ConfirmDestructiveDialog(
+            title = "Remove investment",
+            message = "Delete '${inv.name}' from net worth tracking?",
+            onConfirm = {
+                viewModel.deleteInvestment(inv)
+                deletingInvestment = null
+            },
+            onDismiss = { deletingInvestment = null }
+        )
+    }
 }
 
 @Composable
@@ -251,6 +323,8 @@ private fun OverviewTab(
     state: InsightsUiState,
     onExportCsv: () -> Unit,
     onExportJson: () -> Unit,
+    onExportMonthlyPdf: () -> Unit,
+    onExportAnnualPdf: () -> Unit,
     onShareText: (String) -> Unit
 ) {
     val currentFlow = state.monthlyTrend.lastOrNull()
@@ -350,15 +424,55 @@ private fun OverviewTab(
                 }
             }
 
+            state.yearInReview?.let { yr ->
+                item {
+                    Card(
+                        shape = ExpressiveShapes.CardLarge,
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(18.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text("Year in Review (${yr.year})", style = MaterialTheme.typography.titleMediumEmphasized)
+                                ProvenanceBadge("${yr.savingsRatePercent}% saved")
+                            }
+                            com.example.ui.components.SummaryList {
+                                fun m(p: Long) = if (state.prefs.hideBalances) "••••" else MoneyFormatter.formatCompactPaise(p)
+                                com.example.ui.components.SummaryRow("Annual income", m(yr.totalIncomePaise), tone = com.example.ui.components.SummaryTone.Positive)
+                                com.example.ui.components.SummaryRow("Annual spend", m(yr.totalExpensePaise))
+                                com.example.ui.components.SummaryRow("Peak spend month", "${yr.highestSpendMonthLabel} (${m(yr.highestSpendMonthPaise)})")
+                                com.example.ui.components.SummaryRow("Best savings month", "${yr.bestSavingsMonthLabel} (${m(yr.bestSavingsMonthPaise)})")
+                                yr.topCategories.firstOrNull()?.let { c ->
+                                    com.example.ui.components.SummaryRow("Top category", "${c.categoryName} (${c.sharePercent}%)")
+                                }
+                                yr.topMerchants.firstOrNull()?.let { merch ->
+                                    com.example.ui.components.SummaryRow("Top merchant", "${merch.merchant} (${m(merch.totalPaise)})")
+                                }
+                                com.example.ui.components.SummaryRow("Goals completed", "${yr.goalsCompletedCount}", total = true)
+                            }
+                        }
+                    }
+                }
+            }
+
             item {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    SectionHeader(title = "Export & reports")
+                    SectionHeader(title = "Export & PDF reports")
                     ExpressiveSplitButton(
-                        primaryLabel = "Export CSV ledger",
-                        primaryIcon = Icons.Filled.TableView,
-                        onPrimaryClick = onExportCsv,
+                        primaryLabel = "Monthly PDF Statement",
+                        primaryIcon = Icons.Filled.Description,
+                        onPrimaryClick = onExportMonthlyPdf,
                         tonal = true,
                         dropdownItems = listOf(
+                            SplitButtonDropdownItem("Annual PDF Report (${state.yearInReview?.year ?: ""})", Icons.Filled.Description, onExportAnnualPdf),
+                            SplitButtonDropdownItem("Export CSV Ledger", Icons.Filled.TableView, onExportCsv),
                             SplitButtonDropdownItem("Export JSON Snapshot", Icons.Filled.Download, onExportJson),
                             SplitButtonDropdownItem("Share Monthly Summary", Icons.AutoMirrored.Filled.Send) {
                                 val summary = "OpenFinance ${DateUtils.formatMonthLabel(state.selectedMonthKey)}: " +
@@ -440,122 +554,6 @@ private fun CategoriesBreakdownTab(state: InsightsUiState) {
                     }
                 }
             }
-        }
-    }
-}
-
-@Composable
-private fun NetWorthTab(state: InsightsUiState) {
-    val finColors = LocalFinancialColors.current
-    LazyColumn(
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(bottom = 28.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
-    ) {
-        item {
-            Card(
-                shape = ExpressiveShapes.CardLarge,
-                colors = CardDefaults.cardColors(
-                    containerColor = MaterialTheme.colorScheme.primaryContainer,
-                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer
-                )
-            ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(20.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    Text("NET WORTH", style = ExpressiveTextStyles.eyebrow)
-                    OdometerAmountText(
-                        paise = state.netWorthPaise,
-                        masked = state.prefs.hideBalances,
-                        style = MaterialTheme.typography.displaySmallEmphasized,
-                        color = MaterialTheme.colorScheme.onPrimaryContainer
-                    )
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        NetWorthPill("Assets", state.totalAssetsPaise, finColors.income, state.prefs.hideBalances, Modifier.weight(1f))
-                        NetWorthPill("Card Debt", state.totalCardDebtPaise, finColors.warning, state.prefs.hideBalances, Modifier.weight(1f))
-                        NetWorthPill("Loans", state.totalLoanDebtPaise, finColors.expense, state.prefs.hideBalances, Modifier.weight(1f))
-                    }
-                }
-            }
-        }
-
-        if (state.netWorthHistory.isNotEmpty()) {
-            item {
-                Card(
-                    shape = ExpressiveShapes.CardLarge,
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)
-                ) {
-                    Column(
-                        modifier = Modifier.padding(18.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        Text("Net worth trajectory", style = MaterialTheme.typography.titleMediumEmphasized)
-                        NetWorthLineChart(
-                            points = state.netWorthHistory,
-                            masked = state.prefs.hideBalances
-                        )
-                    }
-                }
-            }
-        }
-
-        if (state.forecast.isNotEmpty()) {
-            item {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    SectionHeader(title = "3-Month Cash-Flow Forecast")
-                    Column(verticalArrangement = Arrangement.spacedBy(ListStyle.Segmented.gap)) {
-                        state.forecast.forEachIndexed { idx, f ->
-                            ExpressiveSegmentedItem(
-                                index = idx,
-                                count = state.forecast.size,
-                                headline = f.monthLabel,
-                                supporting = "Committed bills & EMIs deducted",
-                                trailing = {
-                                    AmountText(
-                                        paise = f.projectedNetCashFlowPaise,
-                                        masked = state.prefs.hideBalances,
-                                        showPlusForPositive = true,
-                                        style = MaterialTheme.typography.titleSmallEmphasized
-                                    )
-                                }
-                            )
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun NetWorthPill(
-    label: String,
-    paise: Long,
-    accent: Color,
-    masked: Boolean,
-    modifier: Modifier = Modifier
-) {
-    Surface(
-        modifier = modifier,
-        shape = ExpressiveShapes.CardMedium,
-        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.6f)
-    ) {
-        Column(modifier = Modifier.padding(10.dp)) {
-            Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Spacer(Modifier.height(2.dp))
-            AmountText(
-                paise = paise,
-                masked = masked,
-                color = accent,
-                style = ExpressiveTextStyles.dataSmall.copy(fontWeight = FontWeight.Bold),
-                compact = true
-            )
         }
     }
 }
@@ -644,14 +642,14 @@ private fun HealthAndAiTab(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        NetWorthPill(
+                        NetWorthMetricPill(
                             label = if (report.hasSalaryRecord) "In-Hand / mo" else "Income / mo",
                             paise = report.monthlySalaryBaselinePaise,
                             accent = finColors.income,
                             masked = state.prefs.hideBalances,
                             modifier = Modifier.weight(1f)
                         )
-                        NetWorthPill(
+                        NetWorthMetricPill(
                             label = "Spent / mo",
                             paise = report.monthlyExpensesPaise,
                             accent = finColors.expense,
@@ -663,14 +661,14 @@ private fun HealthAndAiTab(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        NetWorthPill(
+                        NetWorthMetricPill(
                             label = "Card debt",
                             paise = report.totalCardDebtPaise,
                             accent = MaterialTheme.colorScheme.tertiary,
                             masked = state.prefs.hideBalances,
                             modifier = Modifier.weight(1f)
                         )
-                        NetWorthPill(
+                        NetWorthMetricPill(
                             label = "EMIs / mo",
                             paise = report.monthlyEmiPaise,
                             accent = MaterialTheme.colorScheme.primary,

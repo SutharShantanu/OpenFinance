@@ -1,5 +1,6 @@
 package com.example
 
+import android.app.Application
 import android.content.Context
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
@@ -62,7 +63,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [36])
+@Config(sdk = [36], application = Application::class)
 class ExampleRobolectricTest {
 
     @get:Rule
@@ -154,13 +155,17 @@ class ExampleRobolectricTest {
         )
         repo.saveTransaction(emiDebit)
         val txCountBefore = db.dao().getTransactionsOnce().size
-        repo.markNextEmiPaid(loan, emiDebit)
+        assertTrue(repo.markNextEmiPaid(loan, emiDebit))
         val updatedLoan = db.dao().observeLoans().first().first { it.id == "loan_1" }
-        assertEquals(11, updatedLoan.paidInstallments)
+        // Paid count comes only from linked debits, never from a typed-in starting count.
+        assertEquals(1, updatedLoan.paidInstallments)
         // Linked, not invented: no new transaction, and the picked one is tagged.
         assertEquals(txCountBefore, db.dao().getTransactionsOnce().size)
-        assertTrue(db.dao().getTransactionById("tx_emi")!!.notes.contains("Home Loan EMI #11"))
-        assertTrue((updatedLoan.verifiedOutstandingPaise ?: Long.MAX_VALUE) < 800_000_00L)
+        assertEquals("loan:loan_1", db.dao().getTransactionById("tx_emi")!!.paymentTarget)
+        // One debit pays one EMI: a second claim on the same transaction is refused.
+        assertTrue(!repo.markNextEmiPaid(loan, emiDebit))
+        assertEquals(1, db.dao().observeLoans().first().first { it.id == "loan_1" }.paidInstallments)
+        assertTrue(LoanEmiCalculator.effectiveOutstandingPaise(updatedLoan) < 800_000_00L)
 
         prefsRepo.setAutoPostHighConfidence(true)
         val det = repo.ingestRawTextDetection(
@@ -326,7 +331,7 @@ class ExampleRobolectricTest {
         var biometric by androidx.compose.runtime.mutableStateOf<(() -> Unit)?>(null)
         composeTestRule.setContent {
             OpenFinanceTheme(darkTheme = true, amoledBlack = true) {
-                AppLockOverlay(onVerifyPin = { _, cb -> cb(true) }, onBiometric = biometric)
+                AppLockOverlay(onVerifyPin = { _, cb -> cb(true, null) }, onBiometric = biometric)
             }
         }
         composeTestRule.onNodeWithTag("app_lock_pin_input").performScrollTo().assertIsDisplayed()

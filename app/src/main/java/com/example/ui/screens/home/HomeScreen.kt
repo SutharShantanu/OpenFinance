@@ -296,6 +296,52 @@ fun HomeScreen(
                         }
                     }
 
+                    if (state.accountSummaries.isNotEmpty()) {
+                        item {
+                            Surface(
+                                shape = ExpressiveShapes.CardMedium,
+                                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable {
+                                        haptic(ExpressiveHaptic.Tap)
+                                        onNavigateToPlanning()
+                                    }
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column {
+                                        Text(
+                                            "Safe to spend (${state.safeToSpend.daysRemainingInMonth}d left)",
+                                            style = MaterialTheme.typography.labelLarge
+                                        )
+                                        Text(
+                                            "After ${state.safeToSpend.upcomingItemsCount} upcoming bill(s)/EMI(s)",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                    Column(horizontalAlignment = Alignment.End) {
+                                        AmountText(
+                                            paise = state.safeToSpend.safeToSpendPaise,
+                                            masked = state.prefs.hideBalances,
+                                            color = finColors.income,
+                                            style = MaterialTheme.typography.titleSmallEmphasized
+                                        )
+                                        Text(
+                                            "${if (state.prefs.hideBalances) "••••" else MoneyFormatter.formatCompactPaise(state.safeToSpend.dailyAllowancePaise)}/day",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+
                     // ── Quick Actions (Manual Expense Only + SMS / Review) ─────
                     item {
                         Row(

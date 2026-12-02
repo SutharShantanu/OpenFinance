@@ -13,9 +13,11 @@ import com.example.data.local.entity.DetectionDirection
 import com.example.data.local.entity.DetectionRecordEntity
 import com.example.data.local.entity.DetectionStatus
 import com.example.data.local.entity.GoalContributionEntity
+import com.example.data.local.entity.InvestmentEntity
 import com.example.data.local.entity.LoanEntity
 import com.example.data.local.entity.OpenFinanceBackupPayload
 import com.example.data.local.entity.PaymentMethod
+import com.example.data.local.entity.PersonDebtEntity
 import com.example.data.local.entity.RecurringPaymentEntity
 import com.example.data.local.entity.SalaryRecordEntity
 import com.example.data.local.entity.SavingsGoalEntity
@@ -23,10 +25,16 @@ import com.example.data.local.entity.SyncOutboxEntity
 import com.example.data.local.entity.SyncState
 import com.example.data.local.entity.TransactionEntity
 import com.example.data.local.entity.TransactionSource
+import com.example.data.local.entity.TransactionSplitEntity
 import com.example.data.local.entity.TransactionStatus
 import com.example.data.local.entity.TransactionType
 import com.example.data.preferences.UserPreferencesRepository
 import com.example.domain.engine.CsvStatementEngine
+import com.example.domain.engine.isConfirmedDebit
+import com.example.domain.engine.EmiReceiptMatcher
+import com.example.domain.engine.SmsEmi
+import com.example.domain.engine.canLinkPayment
+import com.example.domain.engine.installmentNear
 import com.example.domain.engine.LoanEmiCalculator
 import com.example.domain.engine.TransactionParserEngine
 import com.example.domain.engine.AccountingEngine
@@ -39,6 +47,8 @@ import com.example.data.local.entity.BalanceProvenance
 import com.example.data.local.entity.LoanType
 import java.util.UUID
 import kotlin.math.max
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.serialization.json.Json
@@ -59,7 +69,7 @@ const val LINKED_PAYMENT_PREFIX = "Paid: "
 class FinanceRepository(
     private val dao: OpenFinanceDao,
     private val prefsRepo: UserPreferencesRepository,
-    private val database: OpenFinanceDatabase? = null
+    private val database: OpenFinanceDatabase
 ) {
     private val json = Json { ignoreUnknownKeys = true; prettyPrint = true }
     private val ai = com.example.data.ai.ByokAiService()
@@ -67,7 +77,7 @@ class FinanceRepository(
     private val aiAsked = java.util.Collections.synchronizedSet(mutableSetOf<String>())
 
     private suspend fun <T> runInTransaction(block: suspend () -> T): T {
-        return database?.withTransaction { block() } ?: block()
+        return database.withTransaction { block() }
     }
 
     val accounts: Flow<List<AccountEntity>> = dao.observeAccounts()
@@ -82,6 +92,9 @@ class FinanceRepository(
     val recurringPayments: Flow<List<RecurringPaymentEntity>> = dao.observeRecurringPayments()
     val detections: Flow<List<DetectionRecordEntity>> = dao.observeDetections()
     val syncOutbox: Flow<List<SyncOutboxEntity>> = dao.observeSyncOutbox()
+    val transactionSplits: Flow<List<TransactionSplitEntity>> = dao.observeTransactionSplits()
+    val investments: Flow<List<InvestmentEntity>> = dao.observeInvestments()
+    val personDebts: Flow<List<PersonDebtEntity>> = dao.observePersonDebts()
 
     suspend fun ensureDefaultCategories() {
         val existingIds = dao.getCategoriesOnce().map { it.id }.toSet()
@@ -109,6 +122,21 @@ class FinanceRepository(
         prefsRepo.setDemoDataLoaded(true)
     }
 
+    suspend fun seedDecoyWorkspace() {
+        ensureDefaultCategories()
+        if (dao.getAccountsOnce().isNotEmpty()) return
+        val demo = DemoDataSeeder.createRealisticIndianDemo()
+        dao.upsertAccounts(demo.accounts.map { it.copy(isDemoData = false) })
+        dao.upsertCreditCards(demo.creditCards.map { it.copy(isDemoData = false) })
+        dao.upsertTransactions(demo.transactions.map { it.copy(isDemoData = false) })
+        dao.upsertLoans(demo.loans.map { it.copy(isDemoData = false) })
+        dao.upsertSalaryRecords(demo.salaries.map { it.copy(isDemoData = false) })
+        dao.upsertBudgets(demo.budgets.map { it.copy(isDemoData = false) })
+        dao.upsertSavingsGoals(demo.goals.map { it.copy(isDemoData = false) })
+        dao.upsertGoalContributions(demo.goalContributions.map { it.copy(isDemoData = false) })
+        dao.upsertRecurringPayments(demo.recurringPayments.map { it.copy(isDemoData = false) })
+    }
+
     suspend fun clearDemoData() {
         dao.deleteDemoTransactions()
         dao.deleteDemoAccounts()
@@ -120,7 +148,61 @@ class FinanceRepository(
         dao.deleteDemoGoals()
         dao.deleteDemoRecurring()
         dao.deleteDemoDetections()
+        dao.deleteDemoTransactionSplits()
+        dao.deleteDemoInvestments()
+        dao.deleteDemoPersonDebts()
         prefsRepo.setDemoDataLoaded(false)
+    }
+
+    suspend fun replaceTransactionSplits(
+        transactionId: String,
+        splits: List<TransactionSplitEntity>
+    ) {
+        runInTransaction {
+            val now = System.currentTimeMillis()
+            dao.softDeleteSplitsForTransaction(transactionId, now)
+            if (splits.isNotEmpty()) {
+                dao.upsertTransactionSplits(
+                    splits.map {
+                        it.copy(
+                            transactionId = transactionId,
+                            updatedAt = now,
+                            revision = it.revision + 1,
+                            isDeleted = false
+                        )
+                    }
+                )
+            }
+        }
+    }
+
+    suspend fun saveInvestment(investment: InvestmentEntity) {
+        val updated = investment.copy(updatedAt = System.currentTimeMillis(), revision = investment.revision + 1)
+        dao.upsertInvestment(updated)
+        recordOutbox("Investment", updated.id, "UPSERT", json.encodeToString(updated), updated.revision)
+    }
+
+    suspend fun deleteInvestmentSoft(investment: InvestmentEntity) {
+        val deleted = investment.copy(isDeleted = true, updatedAt = System.currentTimeMillis(), revision = investment.revision + 1)
+        dao.upsertInvestment(deleted)
+        recordOutbox("Investment", deleted.id, "DELETE", "{}", deleted.revision)
+    }
+
+    suspend fun savePersonDebt(debt: PersonDebtEntity) {
+        val updated = debt.copy(updatedAt = System.currentTimeMillis(), revision = debt.revision + 1)
+        dao.upsertPersonDebt(updated)
+        recordOutbox("PersonDebt", updated.id, "UPSERT", json.encodeToString(updated), updated.revision)
+    }
+
+    suspend fun settlePersonDebt(debt: PersonDebtEntity, settledAmountPaise: Long) {
+        val newSettled = (debt.settledPaise + settledAmountPaise.coerceAtLeast(0L)).coerceAtMost(debt.amountPaise)
+        savePersonDebt(debt.copy(settledPaise = newSettled))
+    }
+
+    suspend fun deletePersonDebtSoft(debt: PersonDebtEntity) {
+        val deleted = debt.copy(isDeleted = true, updatedAt = System.currentTimeMillis(), revision = debt.revision + 1)
+        dao.upsertPersonDebt(deleted)
+        recordOutbox("PersonDebt", deleted.id, "DELETE", "{}", deleted.revision)
     }
 
     // Account CRUD
@@ -149,9 +231,14 @@ class FinanceRepository(
     suspend fun saveTransaction(tx: TransactionEntity) {
         runInTransaction {
             val now = System.currentTimeMillis()
-            val updated = tx.copy(updatedAt = now, revision = tx.revision + 1)
-            dao.upsertTransaction(updated)
-            recordOutbox("Transaction", updated.id, "UPSERT", json.encodeToString(updated), updated.revision)
+            val stored = dao.getTransactionById(tx.id)
+            val updated = tx.copy(
+                updatedAt = now,
+                revision = (stored?.revision ?: tx.revision) + 1,
+                paymentTarget = stored?.paymentTarget,
+                paymentInstallment = stored?.paymentInstallment
+            )
+            writeTransaction(updated)
 
             if (updated.type == TransactionType.REVERSAL.name && !updated.linkedTransactionId.isNullOrBlank()) {
                 val original = dao.getTransactionById(updated.linkedTransactionId)
@@ -171,6 +258,21 @@ class FinanceRepository(
                     )
                 }
             }
+        }
+    }
+
+    private suspend fun writeTransaction(tx: TransactionEntity) {
+        dao.upsertTransaction(tx)
+        recordOutbox("Transaction", tx.id, "UPSERT", json.encodeToString(tx), tx.revision)
+    }
+
+    /** A rule or inbox scan can finish after the user edits or claims a debit. Skip stale results. */
+    private suspend fun applyScannedTransactions(updates: List<TransactionEntity>) {
+        if (updates.isEmpty()) return
+        runInTransaction {
+            val current = dao.getTransactionsOnce().associateBy { it.id }
+            val fresh = updates.filter { update -> current[update.id]?.revision == update.revision - 1 }
+            if (fresh.isNotEmpty()) dao.upsertTransactions(fresh)
         }
     }
 
@@ -214,70 +316,75 @@ class FinanceRepository(
 
     // Loan CRUD
     suspend fun saveLoan(loan: LoanEntity) {
-        val updated = loan.copy(updatedAt = System.currentTimeMillis(), revision = loan.revision + 1)
+        val now = System.currentTimeMillis()
+        val updated = loan.copy(
+            verifiedAsOfMillis = loan.verifiedAsOfMillis ?: now.takeIf { loan.verifiedOutstandingPaise != null },
+            updatedAt = now, revision = loan.revision + 1
+        )
         dao.upsertLoan(updated)
         recordOutbox("Loan", updated.id, "UPSERT", json.encodeToString(updated), updated.revision)
     }
 
-    /**
-     * Marks the next EMI paid against a transaction the user picked (usually the bank SMS debit), so the
-     * payment is never invented or double counted.
-     */
-    suspend fun markNextEmiPaid(loan: LoanEntity, paidWith: TransactionEntity) {
-        if (loan.paidInstallments >= loan.tenureMonths) return
-        runInTransaction {
-            val principalComp = LoanEmiCalculator.nextInstallmentPrincipalPaise(loan)
-            val newVerified = loan.verifiedOutstandingPaise?.let { max(0L, it - principalComp) }
-            val now = System.currentTimeMillis()
-            val updated = loan.copy(
-                paidInstallments = loan.paidInstallments + 1,
-                verifiedOutstandingPaise = newVerified,
-                updatedAt = now,
-                revision = loan.revision + 1
-            )
-            dao.upsertLoan(updated)
-            recordOutbox("Loan", updated.id, "UPSERT", json.encodeToString(updated), updated.revision)
-            val emiCatId = dao.getCategoriesOnce().firstOrNull { it.id == "cat_emi" || it.name.contains("EMI", ignoreCase = true) }?.id
-            saveTransaction(
-                paidWith.copy(
-                    type = TransactionType.EXPENSE.name,
-                    categoryId = emiCatId ?: paidWith.categoryId,
-                    notes = linkNote(paidWith.notes, "${loan.name} EMI #${updated.paidInstallments}"),
-                    isReviewed = true
-                )
-            )
+    /** Claim one stored, confirmed debit inside the same transaction that checks its owner and installment. */
+    suspend fun markNextEmiPaid(
+        loan: LoanEntity, paidWith: TransactionEntity, number: Int? = null
+    ): Boolean = runInTransaction {
+        val live = dao.getLoanPayments(loan.id)?.resolved() ?: return@runInTransaction false
+        val installment = number ?: live.nextUnmatchedInstallment ?: return@runInTransaction false
+        if (live.id.startsWith("ccemi-") || installment !in 1..live.tenureMonths || live.isInstallmentPaid(installment)) {
+            return@runInTransaction false
         }
+        val tx = availablePayment(paidWith.id) ?: return@runInTransaction false
+        linkLoanDebit(live, tx, installment, automatic = false)
+        true
+    }
+
+    private suspend fun availablePayment(id: String) =
+        dao.getTransactionById(id)?.takeIf { it.canLinkPayment() && it.timestampMillis <= System.currentTimeMillis() }
+
+    private suspend fun linkLoanDebit(loan: LoanEntity, tx: TransactionEntity, number: Int, automatic: Boolean) {
+        writeTransaction(tx.copy(
+            type = TransactionType.EXPENSE.name,
+            categoryId = "cat_emi",
+            paymentTarget = "loan:${loan.id}",
+            paymentInstallment = if (automatic) null else number,
+            updatedAt = System.currentTimeMillis(),
+            revision = tx.revision + 1,
+            isReviewed = !automatic || tx.isReviewed
+        ))
+        // Demo records carry a starting count. Real loan counts are always read from linked debits.
+        if (loan.isDemoData || loan.id.startsWith("demo_loan_")) saveLoan(loan.copy(paidInstallments = number))
+    }
+
+    suspend fun unlinkLoanPayment(loanId: String, transactionId: String) = runInTransaction {
+        val tx = dao.getTransactionById(transactionId) ?: return@runInTransaction
+        if (tx.paymentTarget != "loan:$loanId") return@runInTransaction
+        writeTransaction(tx.copy(paymentTarget = "", paymentInstallment = null,
+            updatedAt = System.currentTimeMillis(), revision = tx.revision + 1))
     }
 
     /** Marks a picked bank debit as this card's bill payment (a transfer into the card). */
-    suspend fun linkCardBillPayment(cardId: String, cardLabel: String, paidWith: TransactionEntity) {
-        saveTransaction(
-            paidWith.copy(
-                type = TransactionType.TRANSFER.name,
-                creditCardId = cardId,
-                categoryId = null,
-                isCreditCardBillPayment = true,
-                notes = linkNote(paidWith.notes, "$cardLabel bill"),
-                isReviewed = true
-            )
-        )
+    suspend fun linkCardBillPayment(cardId: String, cardLabel: String, paidWith: TransactionEntity): Boolean = runInTransaction {
+        val tx = availablePayment(paidWith.id) ?: return@runInTransaction false
+        if (dao.getCreditCardsOnce().none { it.id == cardId }) return@runInTransaction false
+        writeTransaction(tx.copy(type = TransactionType.TRANSFER.name, creditCardId = cardId,
+            categoryId = null, isCreditCardBillPayment = true, paymentTarget = "card:$cardId",
+            notes = linkNote(tx.notes, "$cardLabel bill"), isReviewed = true,
+            updatedAt = System.currentTimeMillis(), revision = tx.revision + 1))
+        true
     }
 
-    /** Tags a picked transaction as this bill's payment and advances its next due date. */
-    suspend fun linkRecurringPayment(payment: RecurringPaymentEntity, nextDueMillis: Long, paidWith: TransactionEntity) {
+    suspend fun linkRecurringPayment(payment: RecurringPaymentEntity, nextDueMillis: Long, paidWith: TransactionEntity): Boolean =
         runInTransaction {
-            saveTransaction(
-                paidWith.copy(
-                    categoryId = payment.categoryId ?: paidWith.categoryId,
-                    notes = linkNote(paidWith.notes, payment.title),
-                    isReviewed = true
-                )
-            )
-            saveRecurringPayment(
-                payment.copy(lastPaidMillis = paidWith.timestampMillis, nextDueDateMillis = nextDueMillis, isConfirmed = true)
-            )
+            val tx = availablePayment(paidWith.id) ?: return@runInTransaction false
+            val live = dao.getRecurringPaymentsOnce().firstOrNull { it.id == payment.id } ?: return@runInTransaction false
+            if (live.nextDueDateMillis != payment.nextDueDateMillis || !live.isActive) return@runInTransaction false
+            writeTransaction(tx.copy(categoryId = live.categoryId ?: tx.categoryId, paymentTarget = "bill:${live.id}",
+                notes = linkNote(tx.notes, live.title), isReviewed = true,
+                updatedAt = System.currentTimeMillis(), revision = tx.revision + 1))
+            saveRecurringPayment(live.copy(lastPaidMillis = tx.timestampMillis, nextDueDateMillis = nextDueMillis, isConfirmed = true))
+            true
         }
-    }
 
     /**
      * Remembers "this merchant goes in this category" from a user's pick, and files every other
@@ -296,7 +403,7 @@ class FinanceRepository(
         // Past choices the user made by hand count as rules too (latest pick per merchant wins);
         // explicit rules from learnMerchantCategory override them.
         val implicit = all.filter {
-            !it.isDeleted && it.isReviewed && it.categoryId != null &&
+            !it.isDeleted && it.isReviewed && it.paymentTarget.isNullOrEmpty() && it.categoryId != null &&
                 cats[it.categoryId]?.accountingRole != com.example.data.local.entity.CategoryAccountingRole.TRANSFER.name
         }.sortedBy { it.updatedAt }.mapNotNull { t -> merchantKey(t.merchant)?.let { it to t.categoryId!! } }.toMap()
         val rules = implicit + prefsRepo.getMerchantRules()
@@ -313,7 +420,7 @@ class FinanceRepository(
             if (catIsIncome != (tx.type == TransactionType.INCOME.name)) return@mapNotNull null
             tx.copy(categoryId = cat.id, updatedAt = System.currentTimeMillis(), revision = tx.revision + 1)
         }
-        if (updates.isNotEmpty()) dao.upsertTransactions(updates)
+        applyScannedTransactions(updates)
         return updates.size
     }
 
@@ -321,35 +428,52 @@ class FinanceRepository(
      * Files transactions that rules couldn't place by asking the user's own AI provider (BYOK) what
      * each payee is. Only payee names leave the phone. No-op unless AI is on and consented.
      * AI picks stay unreviewed, so a later manual pick still wins.
+     *
+     * Background runs (after sync) send the newest 40 unreviewed payees once per process. A manual
+     * run ([manual] = true, from the Activity button) covers every uncategorised payee, reviewed or
+     * not, in batches of 40. [onProgress] reports (filed, batchesDone, totalBatches) after each batch.
+     * Returns how many transactions were filed, or null when the first AI call failed.
      */
-    suspend fun aiCategorize(): Int {
+    suspend fun aiCategorize(
+        manual: Boolean = false,
+        onProgress: (filed: Int, done: Int, total: Int) -> Unit = { _, _, _ -> }
+    ): Int? {
         val prefs = prefsRepo.preferences.first()
         if (!prefs.aiEnabled || !prefs.aiConsentGranted) return 0
         val cats = dao.getCategoriesOnce().filter { !it.isDeleted }
         val pending = dao.getTransactionsOnce().filter {
-            !it.isDeleted && it.categoryId == null && !it.isReviewed &&
+            !it.isDeleted && it.categoryId == null && (manual || !it.isReviewed) &&
                 (it.type == TransactionType.EXPENSE.name || it.type == TransactionType.INCOME.name) && merchantKey(it.merchant) != null
         }
         if (pending.isEmpty()) return 0
-        // ponytail: newest 60 payees per run; older ones get picked up on later syncs.
-        val ask = pending.sortedByDescending { it.timestampMillis }
-            .distinctBy { merchantKey(it.merchant) }
-            .filter { merchantKey(it.merchant) !in aiAsked }.take(60)
-        if (ask.isEmpty()) return 0
-        val payees = ask.map { it.merchant.trim() to (it.type == TransactionType.INCOME.name) }
-        val answer = ai.categorizePayees(prefs, prefsRepo.getAiKeys(), payees, cats) ?: return 0
-        ask.forEach { tx -> merchantKey(tx.merchant)?.let(aiAsked::add) }
-        val picks = answer.mapNotNull { (name, id) -> merchantKey(name)?.let { it to id } }.toMap()
+        val payeesNewestFirst = pending.sortedByDescending { it.timestampMillis }.distinctBy { merchantKey(it.merchant) }
+        val batches = if (manual) payeesNewestFirst.chunked(40)
+        else listOf(payeesNewestFirst.filter { merchantKey(it.merchant) !in aiAsked }.take(40))
         val byId = cats.associateBy { it.id }
-        val now = System.currentTimeMillis()
-        val updates = pending.mapNotNull { tx ->
-            val cat = merchantKey(tx.merchant)?.let(picks::get)?.let(byId::get) ?: return@mapNotNull null
-            val catIsIncome = cat.type == com.example.data.local.entity.CategoryType.INCOME.name
-            if (catIsIncome != (tx.type == TransactionType.INCOME.name)) return@mapNotNull null
-            tx.copy(categoryId = cat.id, updatedAt = now, revision = tx.revision + 1)
+        var filed = 0
+        for ((index, ask) in batches.withIndex()) {
+            currentCoroutineContext().ensureActive()
+            if (ask.isEmpty()) {
+                onProgress(filed, index + 1, batches.size)
+                continue
+            }
+            val payees = ask.map { it.merchant.trim() to (it.type == TransactionType.INCOME.name) }
+            val answer = ai.categorizePayees(prefs, prefsRepo.getAiKeys(), payees, cats)
+                ?: return if (filed > 0) filed else null
+            ask.forEach { tx -> merchantKey(tx.merchant)?.let(aiAsked::add) }
+            val picks = answer.mapNotNull { (name, id) -> merchantKey(name)?.let { it to id } }.toMap()
+            val now = System.currentTimeMillis()
+            val updates = pending.mapNotNull { tx ->
+                val cat = merchantKey(tx.merchant)?.let(picks::get)?.let(byId::get) ?: return@mapNotNull null
+                val catIsIncome = cat.type == com.example.data.local.entity.CategoryType.INCOME.name
+                if (catIsIncome != (tx.type == TransactionType.INCOME.name)) return@mapNotNull null
+                tx.copy(categoryId = cat.id, isReviewed = false, updatedAt = now, revision = tx.revision + 1)
+            }
+            applyScannedTransactions(updates)
+            filed += updates.size
+            onProgress(filed, index + 1, batches.size)
         }
-        if (updates.isNotEmpty()) dao.upsertTransactions(updates)
-        return updates.size
+        return filed
     }
 
     /** Income/expense transactions added since [sinceMillis] that rules and AI couldn't categorise. */
@@ -564,19 +688,21 @@ class FinanceRepository(
         }
         if (digits.length >= 3) {
             val tail = digits.takeLast(3)
+            // Prefer a same-bank card/account. Only fall back to another bank when its digits are unique.
             val cardHits = cards.filter { it.lastFourDigits.endsWith(tail) }
             val matchedCard = cardHits.firstOrNull {
                 bankLabel.isNotBlank() && (it.bankName.contains(bankLabel, true) || bankLabel.contains(it.bankName, true))
-            } ?: cardHits.firstOrNull()
+            } ?: cardHits.singleOrNull()
             if (matchedCard != null) return null to matchedCard.id
 
             val acctHits = accounts.filter { it.lastFourDigits.endsWith(tail) }
             val matchedAcct = acctHits.firstOrNull {
                 bankLabel.isNotBlank() && (it.institution.contains(bankLabel, true) || bankLabel.contains(it.institution, true))
-            } ?: acctHits.firstOrNull()
+            } ?: acctHits.singleOrNull()
             if (matchedAcct != null) return matchedAcct.id to null
         }
-        return accounts.firstOrNull()?.id to null
+        // No safe match: leave it unassigned rather than corrupting the first account's balance.
+        return null to null
     }
 
     /**
@@ -637,9 +763,9 @@ class FinanceRepository(
                 )
                 if (entity.lastFourDigits.length < acc.digits.length) entity = entity.copy(lastFourDigits = acc.digits)
                 val smsBalance = acc.balancePaise
-                val userReconciledLater = entity.balanceProvenance == BalanceProvenance.RECONCILED.name &&
-                    acc.balanceAtMillis <= entity.updatedAt
-                if (smsBalance != null && entity.balanceProvenance != BalanceProvenance.MANUAL.name && !userReconciledLater) {
+                // The latest bank SMS is authoritative. RECONCILED was set by old builds and used to
+                // freeze the balance forever; treat it like any other discovered balance.
+                if (smsBalance != null && entity.balanceProvenance != BalanceProvenance.MANUAL.name) {
                     // The SMS balance is a snapshot at that message; later transactions must still move it.
                     val computedWithoutOffset = AccountingEngine.computeAccountBalancePaise(
                         entity.copy(reconciliationOffsetPaise = 0L),
@@ -709,8 +835,7 @@ class FinanceRepository(
                     // Statement-mirrored card EMI ("ccemi-…") already covers this plan.
                     if (existingLoans.any { it.id.startsWith("ccemi-") && kotlin.math.abs(it.originalPrincipalPaise - emi.principalPaise) <= 10_000 }) continue
                     val existing = existingLoans.firstOrNull { it.name == title && it.emiAmountPaise == emi.emiPaise }
-                    val elapsed = monthsBetween(emi.startMillis, nowMillis).coerceIn(0, emi.tenureMonths)
-                    val loan = (existing ?: LoanEntity(
+                    val loan = existing ?: LoanEntity(
                         name = title,
                         lender = emi.lender,
                         loanType = if (emi.linkedCardLast4 != null) LoanType.CREDIT_CARD_EMI.name else LoanType.PERSONAL.name,
@@ -720,7 +845,7 @@ class FinanceRepository(
                         startDateMillis = emi.startMillis,
                         tenureMonths = emi.tenureMonths,
                         paymentDayOfMonth = emi.dueDayOfMonth
-                    )).let { if (it.paidInstallments < elapsed) it.copy(paidInstallments = elapsed) else it }
+                    )
                     if (loan != existing) {
                         saveLoan(loan)
                         emisTouched++
@@ -758,7 +883,7 @@ class FinanceRepository(
                 (it.description == "Recurring payment" ||
                     (it.paymentMethod == PaymentMethod.AUTO_DEBIT.name && Regex(""" EMI #\d+$""").containsMatchIn(it.description)))
         }
-        if (invented.isNotEmpty()) dao.upsertTransactions(invented.map {
+        if (invented.isNotEmpty()) applyScannedTransactions(invented.map {
             it.copy(isDeleted = true, updatedAt = nowMillis, revision = it.revision + 1)
         })
 
@@ -770,7 +895,7 @@ class FinanceRepository(
                         (it.type == TransactionType.INCOME.name && loanCreditRegex.containsMatchIn(it.merchant))
                     )
         }
-        if (misbooked.isNotEmpty()) dao.upsertTransactions(misbooked.map {
+        if (misbooked.isNotEmpty()) applyScannedTransactions(misbooked.map {
             it.copy(type = TransactionType.TRANSFER.name, categoryId = null, updatedAt = nowMillis, revision = it.revision + 1)
         })
 
@@ -791,7 +916,39 @@ class FinanceRepository(
                 else -> null
             }
         }
-        if (categoryFixes.isNotEmpty()) dao.upsertTransactions(categoryFixes)
+        applyScannedTransactions(categoryFixes)
+
+        // Older builds posted card spends to an account when the card had not been discovered yet.
+        // Re-check unreviewed SMS transactions against their source detection and move them.
+        val approvedDetections = dao.getDetectionsOnce().filter {
+            it.rawSource == TransactionSource.SMS_INBOX.name && it.status == DetectionStatus.APPROVED.name
+        }
+        val reassigned = dao.getTransactionsOnce().mapNotNull { tx ->
+            if (tx.isDeleted || tx.isReviewed || tx.source != TransactionSource.SMS_INBOX.name) return@mapNotNull null
+            if (tx.type != TransactionType.EXPENSE.name && tx.type != TransactionType.INCOME.name) return@mapNotNull null
+            val det = approvedDetections.firstOrNull {
+                it.amountPaise == tx.amountPaise && it.timestampMillis == tx.timestampMillis &&
+                    (it.direction == DetectionDirection.DEBIT.name) == (tx.type == TransactionType.EXPENSE.name)
+            } ?: return@mapNotNull null
+            if (det.accountHint.isBlank()) return@mapNotNull null
+            val (accountId, cardId) = matchAccountOrCardByHint(det.accountHint, det.sourceLabel)
+            when {
+                cardId != null && tx.creditCardId != cardId -> tx.copy(
+                    accountId = null,
+                    creditCardId = cardId,
+                    paymentMethod = PaymentMethod.CREDIT_CARD.name,
+                    updatedAt = nowMillis,
+                    revision = tx.revision + 1
+                )
+                cardId == null && accountId != null && tx.creditCardId == null && tx.accountId != accountId -> tx.copy(
+                    accountId = accountId,
+                    updatedAt = nowMillis,
+                    revision = tx.revision + 1
+                )
+                else -> null
+            }
+        }
+        applyScannedTransactions(reassigned)
 
         mirrorEntities()
 
@@ -801,7 +958,17 @@ class FinanceRepository(
         val existingTx = dao.getTransactionsOnce()
         val newDetections = mutableListOf<DetectionRecordEntity>()
         val knownDetections = dao.getDetectionsOnce().toMutableList()
-        for (msg in insights.transactionMessages.filter { nowMillis - it.timestampMillis <= 60 * dayMs }) {
+        // The ordinary inbox window is shorter than many loans. Backfill a historical bank debit
+        // only when a lender independently acknowledged that amount from the same payee.
+        val receiptsByAmount = insights.paymentReceipts.groupBy { it.emiPaise }
+        for (msg in insights.transactionMessages) {
+            if (nowMillis - msg.timestampMillis > 60 * dayMs) {
+                if (insights.paymentReceipts.none { EmiReceiptMatcher.nearReceipt(it, msg.timestampMillis) }) continue
+                val parsed = TransactionParserEngine.parseText(msg.body, SmsInsightEngine.bankForSender(msg.sender).orEmpty(), categories) ?: continue
+                if (parsed.direction != DetectionDirection.DEBIT || receiptsByAmount[parsed.amountPaise].orEmpty().none {
+                        EmiReceiptMatcher.nearReceipt(it, msg.timestampMillis) && EmiReceiptMatcher.samePayee(it, parsed.merchant)
+                    }) continue
+            }
             val label = SmsInsightEngine.bankForSender(msg.sender) ?: msg.sender
             val record = TransactionParserEngine.buildDetectionRecord(
                 rawSource = TransactionSource.SMS_INBOX,
@@ -857,11 +1024,35 @@ class FinanceRepository(
                 dao.upsertDetection(det.copy(status = DetectionStatus.APPROVED.name))
             }
         }
+        reconcileEmiReceipts(insights.paymentReceipts)
         if (toPost.isNotEmpty()) mirrorEntities()
         applyMerchantRules()
         runCatching { aiCategorize() }
 
         return SmsSyncResult(accountsTouched, cardsTouched, emisTouched, detectionsAdded, insights)
+    }
+
+    private suspend fun reconcileEmiReceipts(receipts: List<SmsEmi>) {
+        if (receipts.isEmpty()) return
+        runInTransaction {
+            val loans = dao.getLoansOnce()
+            val debits = dao.getTransactionsOnce().filter {
+                it.source != TransactionSource.MANUAL.name && it.isConfirmedDebit() && it.accountId != null
+            }.groupBy { it.amountPaise }
+            for (receipt in receipts) {
+                // Include already-owned debits in ambiguity checks. A repeated receipt must not
+                // spill onto a different debit after the first one has been claimed.
+                val tx = debits[receipt.emiPaise].orEmpty().singleOrNull {
+                    EmiReceiptMatcher.nearReceipt(receipt, it.timestampMillis) && EmiReceiptMatcher.samePayee(receipt, it.merchant)
+                } ?: continue
+                val loan = EmiReceiptMatcher.matchingLoan(receipt, loans, tx) ?: continue
+                val number = loan.installmentNear(tx.timestampMillis) ?: continue
+                val current = availablePayment(tx.id) ?: continue
+                if (current.paymentTarget != null) continue
+                val live = dao.getLoanPayments(loan.id)?.resolved() ?: continue
+                if (!live.isInstallmentPaid(number)) linkLoanDebit(live, current, number, automatic = true)
+            }
+        }
     }
 
     // ponytail: name match only; a real CRED cashback also lands here, but those are tiny.
@@ -921,13 +1112,6 @@ class FinanceRepository(
     private fun dayOfMonth(millis: Long): Int =
         java.util.Calendar.getInstance().apply { timeInMillis = millis }.get(java.util.Calendar.DAY_OF_MONTH)
 
-    private fun monthsBetween(start: Long, end: Long): Int {
-        val a = java.util.Calendar.getInstance().apply { timeInMillis = start }
-        val b = java.util.Calendar.getInstance().apply { timeInMillis = end }
-        return (b.get(java.util.Calendar.YEAR) - a.get(java.util.Calendar.YEAR)) * 12 +
-            (b.get(java.util.Calendar.MONTH) - a.get(java.util.Calendar.MONTH))
-    }
-
     /** Annual rate (bps) that makes the EMI formula reproduce the lender's EMI. Bisection, 0–60% p.a. */
     private fun impliedAnnualRateBps(principal: Long, emi: Long, months: Int): Int {
         if (emi * months <= principal) return 0
@@ -952,7 +1136,10 @@ class FinanceRepository(
             budgets = dao.getBudgetsOnce(),
             savingsGoals = dao.getSavingsGoalsOnce(),
             goalContributions = dao.getGoalContributionsOnce(),
-            recurringPayments = dao.getRecurringPaymentsOnce()
+            recurringPayments = dao.getRecurringPaymentsOnce(),
+            transactionSplits = dao.getTransactionSplitsOnce(),
+            investments = dao.getInvestmentsOnce(),
+            personDebts = dao.getPersonDebtsOnce()
         )
         return json.encodeToString(payload)
     }
@@ -962,36 +1149,129 @@ class FinanceRepository(
         return BackupCryptoManager.encryptBackup(plain, passphrase)
     }
 
-    suspend fun restoreFromEncryptedBackup(envelopeText: String, passphrase: String) {
+    suspend fun restoreFromEncryptedBackup(
+        envelopeText: String,
+        passphrase: String,
+        replaceExisting: Boolean = false
+    ): BackupRestoreSummary {
         val plain = BackupCryptoManager.decryptBackup(envelopeText, passphrase)
-        restoreFromJsonPayload(plain)
+        return restoreFromJsonPayload(plain, replaceExisting = replaceExisting)
     }
 
-    suspend fun restoreFromJsonPayload(plainJson: String) {
+    suspend fun restoreFromJsonPayload(
+        plainJson: String,
+        replaceExisting: Boolean = false
+    ): BackupRestoreSummary {
         val payload = json.decodeFromString<OpenFinanceBackupPayload>(plainJson)
+        var addedOrUpdated = 0
+        var skippedOlder = 0
         runInTransaction {
-            dao.clearTransactions()
-            dao.clearAccounts()
-            dao.clearCreditCards()
-            dao.clearLoans()
-            dao.clearSalaries()
-            dao.clearBudgets()
-            dao.clearGoalContributions()
-            dao.clearGoals()
-            dao.clearRecurring()
-            dao.clearDetections()
+            if (replaceExisting) {
+                dao.clearTransactions()
+                dao.clearAccounts()
+                dao.clearCreditCards()
+                dao.clearLoans()
+                dao.clearSalaries()
+                dao.clearBudgets()
+                dao.clearGoalContributions()
+                dao.clearGoals()
+                dao.clearRecurring()
+                dao.clearDetections()
+                dao.clearTransactionSplits()
+                dao.clearInvestments()
+                dao.clearPersonDebts()
 
-            if (payload.categories.isNotEmpty()) dao.upsertCategories(payload.categories) else ensureDefaultCategories()
-            if (payload.accounts.isNotEmpty()) dao.upsertAccounts(payload.accounts)
-            if (payload.creditCards.isNotEmpty()) dao.upsertCreditCards(payload.creditCards)
-            if (payload.transactions.isNotEmpty()) dao.upsertTransactions(payload.transactions)
-            if (payload.loans.isNotEmpty()) dao.upsertLoans(payload.loans)
-            if (payload.salaryRecords.isNotEmpty()) dao.upsertSalaryRecords(payload.salaryRecords)
-            if (payload.budgets.isNotEmpty()) dao.upsertBudgets(payload.budgets)
-            if (payload.savingsGoals.isNotEmpty()) dao.upsertSavingsGoals(payload.savingsGoals)
-            if (payload.goalContributions.isNotEmpty()) dao.upsertGoalContributions(payload.goalContributions)
-            if (payload.recurringPayments.isNotEmpty()) dao.upsertRecurringPayments(payload.recurringPayments)
+                if (payload.categories.isNotEmpty()) dao.upsertCategories(payload.categories) else ensureDefaultCategories()
+                if (payload.accounts.isNotEmpty()) dao.upsertAccounts(payload.accounts)
+                if (payload.creditCards.isNotEmpty()) dao.upsertCreditCards(payload.creditCards)
+                if (payload.transactions.isNotEmpty()) dao.upsertTransactions(payload.transactions)
+                if (payload.loans.isNotEmpty()) dao.upsertLoans(payload.loans)
+                if (payload.salaryRecords.isNotEmpty()) dao.upsertSalaryRecords(payload.salaryRecords)
+                if (payload.budgets.isNotEmpty()) dao.upsertBudgets(payload.budgets)
+                if (payload.savingsGoals.isNotEmpty()) dao.upsertSavingsGoals(payload.savingsGoals)
+                if (payload.goalContributions.isNotEmpty()) dao.upsertGoalContributions(payload.goalContributions)
+                if (payload.recurringPayments.isNotEmpty()) dao.upsertRecurringPayments(payload.recurringPayments)
+                if (payload.transactionSplits.isNotEmpty()) dao.upsertTransactionSplits(payload.transactionSplits)
+                if (payload.investments.isNotEmpty()) dao.upsertInvestments(payload.investments)
+                if (payload.personDebts.isNotEmpty()) dao.upsertPersonDebts(payload.personDebts)
+                addedOrUpdated = payload.categories.size + payload.accounts.size + payload.creditCards.size +
+                    payload.transactions.size + payload.loans.size + payload.salaryRecords.size +
+                    payload.budgets.size + payload.savingsGoals.size + payload.goalContributions.size +
+                    payload.recurringPayments.size + payload.transactionSplits.size +
+                    payload.investments.size + payload.personDebts.size
+                com.example.data.local.migratePaymentNotes(database.openHelper.writableDatabase)
+                return@runInTransaction
+            }
+
+            fun <T> mergeByVersion(
+                existing: List<T>,
+                incoming: List<T>,
+                idOf: (T) -> String,
+                updatedAtOf: (T) -> Long,
+                revisionOf: (T) -> Int
+            ): List<T> {
+                val map = existing.associateBy(idOf)
+                val winners = mutableListOf<T>()
+                for (item in incoming) {
+                    val local = map[idOf(item)]
+                    val take = local == null ||
+                        updatedAtOf(item) > updatedAtOf(local) ||
+                        (updatedAtOf(item) == updatedAtOf(local) && revisionOf(item) > revisionOf(local))
+                    if (take) {
+                        winners += item
+                        addedOrUpdated++
+                    } else {
+                        skippedOlder++
+                    }
+                }
+                return winners
+            }
+
+            val cats = mergeByVersion(dao.getAllCategoriesIncludingDeleted(), payload.categories, { it.id }, { it.updatedAt }, { 0 })
+            if (cats.isNotEmpty()) dao.upsertCategories(cats)
+            ensureDefaultCategories()
+
+            val accts = mergeByVersion(dao.getAllAccountsIncludingDeleted(), payload.accounts, { it.id }, { it.updatedAt }, { it.revision })
+            if (accts.isNotEmpty()) dao.upsertAccounts(accts)
+
+            val cards = mergeByVersion(dao.getAllCreditCardsIncludingDeleted(), payload.creditCards, { it.id }, { it.updatedAt }, { it.revision })
+            if (cards.isNotEmpty()) dao.upsertCreditCards(cards)
+
+            val txs = mergeByVersion(dao.getAllTransactionsIncludingDeleted(), payload.transactions, { it.id }, { it.updatedAt }, { it.revision })
+            if (txs.isNotEmpty()) dao.upsertTransactions(txs)
+
+            val loans = mergeByVersion(dao.getAllLoansIncludingDeleted(), payload.loans, { it.id }, { it.updatedAt }, { it.revision })
+            if (loans.isNotEmpty()) dao.upsertLoans(loans)
+
+            val salaries = mergeByVersion(dao.getAllSalaryRecordsIncludingDeleted(), payload.salaryRecords, { it.id }, { it.updatedAt }, { it.revision })
+            if (salaries.isNotEmpty()) dao.upsertSalaryRecords(salaries)
+
+            val budgets = mergeByVersion(dao.getAllBudgetsIncludingDeleted(), payload.budgets, { it.id }, { it.updatedAt }, { it.revision })
+            if (budgets.isNotEmpty()) dao.upsertBudgets(budgets)
+
+            val goals = mergeByVersion(dao.getAllSavingsGoalsIncludingDeleted(), payload.savingsGoals, { it.id }, { it.updatedAt }, { it.revision })
+            if (goals.isNotEmpty()) dao.upsertSavingsGoals(goals)
+
+            val existingContribIds = dao.getGoalContributionsOnce().map { it.id }.toSet()
+            val newContribs = payload.goalContributions.filter { it.id !in existingContribIds }
+            addedOrUpdated += newContribs.size
+            skippedOlder += (payload.goalContributions.size - newContribs.size)
+            if (newContribs.isNotEmpty()) dao.upsertGoalContributions(newContribs)
+
+            val recurring = mergeByVersion(dao.getAllRecurringPaymentsIncludingDeleted(), payload.recurringPayments, { it.id }, { it.updatedAt }, { it.revision })
+            if (recurring.isNotEmpty()) dao.upsertRecurringPayments(recurring)
+
+            val splits = mergeByVersion(dao.getAllTransactionSplitsIncludingDeleted(), payload.transactionSplits, { it.id }, { it.updatedAt }, { it.revision })
+            if (splits.isNotEmpty()) dao.upsertTransactionSplits(splits)
+
+            val investments = mergeByVersion(dao.getAllInvestmentsIncludingDeleted(), payload.investments, { it.id }, { it.updatedAt }, { it.revision })
+            if (investments.isNotEmpty()) dao.upsertInvestments(investments)
+
+            val personDebts = mergeByVersion(dao.getAllPersonDebtsIncludingDeleted(), payload.personDebts, { it.id }, { it.updatedAt }, { it.revision })
+            if (personDebts.isNotEmpty()) dao.upsertPersonDebts(personDebts)
+            com.example.data.local.migratePaymentNotes(database.openHelper.writableDatabase)
         }
+        return BackupRestoreSummary(addedOrUpdated = addedOrUpdated, skippedOlder = skippedOlder, replaced = replaceExisting)
     }
 
     suspend fun exportCsvString(): String {
@@ -1030,6 +1310,12 @@ class FinanceRepository(
         )
     }
 }
+
+data class BackupRestoreSummary(
+    val addedOrUpdated: Int,
+    val skippedOlder: Int,
+    val replaced: Boolean
+)
 
 data class SmsSyncResult(
     val accountsUpdated: Int,

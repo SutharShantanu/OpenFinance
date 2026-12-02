@@ -2,4 +2,7 @@
 <paths>
     <!-- Downloaded update APKs handed to the system installer -->
     <cache-path name="updates" path="updates/" />
+    <!-- Ephemeral decrypted receipt previews and generated PDF reports -->
+    <cache-path name="receipts" path="receipt_preview/" />
+    <cache-path name="reports" path="reports/" />
 </paths>

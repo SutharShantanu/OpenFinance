@@ -67,11 +67,16 @@ object BillPlanner {
         for (l in loans.filter {
             !it.isDeleted && it.paidInstallments < it.tenureMonths && it.loanType != com.example.data.local.entity.LoanType.CREDIT_CARD_EMI.name
         }) {
-            val first = DateUtils.nextOccurrenceForDayOfMonth(l.paymentDayOfMonth, nowMillis)
             val title = if (l.name.contains("EMI", true)) l.name else "${l.name} EMI"
-            items += BillItem("l-${l.id}", title, BillKind.EMI, l.emiAmountPaise, first, loan = l)
-            if (l.paidInstallments + 1 < l.tenureMonths) {
-                items += BillItem("l-${l.id}-n", title, BillKind.EMI, l.emiAmountPaise, addMonths(first, 1), loan = l)
+            val dues = if (l.installmentPayments != null) {
+                l.upcomingInstallments(nowMillis).take(2).map(l::installmentDate).toList()
+            } else {
+                val first = DateUtils.nextOccurrenceForDayOfMonth(l.paymentDayOfMonth, nowMillis)
+                listOf(first, addMonths(first, 1)).take((l.tenureMonths - l.paidInstallments).coerceAtMost(2))
+            }
+            dues.forEachIndexed { i, due ->
+                val key = if (i == 0) "l-${l.id}" else "l-${l.id}-n"
+                items += BillItem(key, title, BillKind.EMI, l.emiAmountPaise, due, loan = l)
             }
         }
 

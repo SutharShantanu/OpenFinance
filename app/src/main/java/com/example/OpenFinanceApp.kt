@@ -30,14 +30,21 @@ data class SmsSyncStatus(
     val error: String? = null
 )
 
-class AppContainer(context: Context) {
+class AppContainer(
+    context: Context,
+    val isDecoy: Boolean = false
+) {
     val appContext: Context = context.applicationContext
     private val smsMutex = Mutex()
     private val _smsSyncStatus = MutableStateFlow(SmsSyncStatus())
     val smsSyncStatus: StateFlow<SmsSyncStatus> = _smsSyncStatus
 
-    val database: OpenFinanceDatabase = OpenFinanceDatabase.getInstance(context)
-    val preferencesRepository: UserPreferencesRepository = UserPreferencesRepository(context)
+    val database: OpenFinanceDatabase = if (isDecoy) {
+        OpenFinanceDatabase.buildInMemory(context)
+    } else {
+        OpenFinanceDatabase.getInstance(context)
+    }
+    val preferencesRepository: UserPreferencesRepository = UserPreferencesRepository(context, isDecoy = isDecoy)
     val financeRepository: FinanceRepository = FinanceRepository(
         dao = database.dao(),
         prefsRepo = preferencesRepository,
@@ -45,9 +52,13 @@ class AppContainer(context: Context) {
     )
     val byokAiService: ByokAiService = ByokAiService()
 
-    /** Reads bank SMS and mirrors accounts, cards, bills, EMIs and recent transactions. No-op without READ_SMS. */
+    suspend fun ensureDecoySeeded() {
+        if (isDecoy) financeRepository.seedDecoyWorkspace()
+    }
+
+    /** Reads bank SMS and mirrors accounts, cards, bills, EMIs and recent transactions. No-op without READ_SMS or in decoy mode. */
     suspend fun syncSmsNow(): SmsSyncResult? = withContext(Dispatchers.IO) {
-        if (!SmsInbox.hasPermission(appContext)) return@withContext null
+        if (isDecoy || !SmsInbox.hasPermission(appContext)) return@withContext null
         smsMutex.withLock {
             _smsSyncStatus.value = _smsSyncStatus.value.copy(running = true, error = null)
             try {
@@ -70,6 +81,7 @@ class AppContainer(context: Context) {
 
 /** Fetches card statements from Gmail (if connected), then re-syncs. Returns a short status line. */
 suspend fun AppContainer.syncEmailStatementsNow(context: Context): String = withContext(Dispatchers.IO) {
+    if (isDecoy) return@withContext "Not available in this profile."
     val prefs = preferencesRepository
     val status = try {
         val identity = prefs.getStatementIdentity()

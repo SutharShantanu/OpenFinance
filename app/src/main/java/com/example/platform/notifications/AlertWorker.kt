@@ -1,5 +1,7 @@
 package com.example.platform.notifications
 
+import com.example.domain.engine.installmentDate
+import com.example.domain.engine.upcomingInstallments
 import android.content.Context
 import androidx.work.CoroutineWorker
 import androidx.work.ExistingPeriodicWorkPolicy
@@ -12,6 +14,7 @@ import com.example.core.util.MoneyFormatter
 import com.example.data.local.entity.TransactionStatus
 import com.example.data.local.entity.TransactionType
 import com.example.domain.engine.AccountingEngine
+import com.example.domain.engine.RecurringDetectionEngine
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.flow.first
 
@@ -73,7 +76,10 @@ class AlertWorker(
         if (prefs.notifyEmiReminders) {
             val loans = repo.loans.first().filter { !it.isDeleted && it.paidInstallments < it.tenureMonths }
             loans.forEachIndexed { idx, loan ->
-                val nextDue = DateUtils.nextOccurrenceForDayOfMonth(loan.paymentDayOfMonth, now)
+                val nextNumber = if (loan.installmentPayments == null) loan.paidInstallments + 1
+                    else loan.upcomingInstallments(now).firstOrNull() ?: return@forEachIndexed
+                val nextDue = if (loan.installmentPayments == null) DateUtils.nextOccurrenceForDayOfMonth(loan.paymentDayOfMonth, now)
+                    else loan.installmentDate(nextNumber)
                 val daysLeft = DateUtils.daysUntil(nextDue, now)
                 if (daysLeft in 0..3) {
                     AlertNotificationHelper.showReminderNotification(
@@ -131,6 +137,41 @@ class AlertWorker(
                         "${latestSalary.employerName} credit of ~${MoneyFormatter.formatCompactPaise(latestSalary.actualInHandPaise)} expected within $daysLeft day(s)."
                     )
                 }
+            }
+        }
+
+        if (prefs.notifyWarrantyReminders) {
+            transactions
+                .filter { !it.isDeleted && it.warrantyUntilMillis != null }
+                .forEachIndexed { idx, tx ->
+                    val until = tx.warrantyUntilMillis ?: return@forEachIndexed
+                    val daysLeft = DateUtils.daysUntil(until, now)
+                    if (daysLeft in 0..14) {
+                        AlertNotificationHelper.showReminderNotification(
+                            applicationContext,
+                            7000 + idx,
+                            "Warranty Expiring Soon: ${tx.merchant}",
+                            if (daysLeft == 0) "Warranty expires today." else "Warranty expires in $daysLeft day(s)."
+                        )
+                    }
+                }
+        }
+
+        if (prefs.notifyPriceAlerts) {
+            val recurring = repo.recurringPayments.first()
+            val priceAlerts = RecurringDetectionEngine.detectPriceChanges(
+                transactions = transactions,
+                existingRecurring = recurring,
+                dismissedAlertKeys = prefs.dismissedPriceAlertKeys,
+                nowMillis = now
+            )
+            priceAlerts.take(3).forEachIndexed { idx, alert ->
+                AlertNotificationHelper.showReminderNotification(
+                    applicationContext,
+                    7500 + idx,
+                    "Subscription Price Hike: ${alert.title}",
+                    "Jumped +${alert.percentChange}% from ${MoneyFormatter.formatPaise(alert.previousAmountPaise)} to ${MoneyFormatter.formatPaise(alert.latestAmountPaise)}."
+                )
             }
         }
 

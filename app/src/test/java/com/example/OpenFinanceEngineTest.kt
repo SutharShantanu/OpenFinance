@@ -163,6 +163,16 @@ class OpenFinanceEngineTest {
         )
         assertNotNull(sbiCard)
         assertEquals("XX54", sbiCard!!.accountHint)
+
+        val iciciCard = TransactionParserEngine.parseText(
+            "ICICI Bank Credit Card XX9013 debited for INR 408.00 on 11-Nov-26 for " +
+                "UPI-105798914977-BLINKIT. To dispute call 18001080/SMS BLOCK 9013 to 9215676766",
+            "ICICI Bank",
+            cats
+        )
+        assertNotNull(iciciCard)
+        assertEquals("BLINKIT", iciciCard!!.merchant)
+        assertEquals("XX9013", iciciCard.accountHint)
     }
 
     @Test

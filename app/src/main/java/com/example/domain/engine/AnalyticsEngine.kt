@@ -10,6 +10,7 @@ import com.example.data.local.entity.PaymentMethod
 import com.example.data.local.entity.RecurringPaymentEntity
 import com.example.data.local.entity.SalaryRecordEntity
 import com.example.data.local.entity.TransactionEntity
+import com.example.data.local.entity.TransactionSplitEntity
 import com.example.data.local.entity.TransactionStatus
 import com.example.data.local.entity.TransactionType
 import kotlin.math.max
@@ -90,18 +91,22 @@ object AnalyticsEngine {
     fun categoryBreakdown(
         monthKey: String,
         transactions: List<TransactionEntity>,
-        categories: List<CategoryEntity>
+        categories: List<CategoryEntity>,
+        splits: List<TransactionSplitEntity> = emptyList()
     ): List<CategoryBreakdownItem> {
         val (start, end) = DateUtils.monthBounds(monthKey)
         val categoryMap = categories.associateBy { it.id }
         val txById = transactions.filter { !it.isDeleted }.associateBy { it.id }
+        val splitsByTxId = if (splits.isEmpty()) emptyMap() else splits.filter { !it.isDeleted }.groupBy { it.transactionId }
         val totals = mutableMapOf<String?, Long>()
 
         for (tx in transactions) {
             if (tx.isDeleted || tx.status != TransactionStatus.CONFIRMED.name) continue
             if (tx.timestampMillis !in start..end) continue
             if (tx.type == TransactionType.EXPENSE.name) {
-                totals[tx.categoryId] = (totals[tx.categoryId] ?: 0L) + tx.amountPaise
+                for ((catId, amt) in AccountingEngine.expenseAllocations(tx, splitsByTxId)) {
+                    totals[catId] = (totals[catId] ?: 0L) + amt
+                }
             }
         }
         for (tx in transactions) {

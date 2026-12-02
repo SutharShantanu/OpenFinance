@@ -1,5 +1,7 @@
 package com.example.ui.screens.home
 
+import com.example.domain.engine.installmentDate
+import com.example.domain.engine.upcomingInstallments
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.core.util.DateUtils
@@ -9,10 +11,13 @@ import com.example.data.local.entity.BudgetEntity
 import com.example.data.local.entity.CategoryEntity
 import com.example.data.local.entity.CreditCardEntity
 import com.example.data.local.entity.DetectionStatus
+import com.example.data.local.entity.InvestmentEntity
 import com.example.data.local.entity.LoanEntity
+import com.example.data.local.entity.PersonDebtEntity
 import com.example.data.local.entity.RecurringPaymentEntity
 import com.example.data.local.entity.SavingsGoalEntity
 import com.example.data.local.entity.TransactionEntity
+import com.example.data.local.entity.TransactionSplitEntity
 import com.example.data.local.entity.TransactionStatus
 import com.example.data.local.entity.TransactionType
 import com.example.data.preferences.UserPreferences
@@ -20,7 +25,11 @@ import com.example.data.preferences.UserPreferencesRepository
 import com.example.data.repository.FinanceRepository
 import com.example.domain.engine.AccountBalanceSummary
 import com.example.domain.engine.AccountingEngine
+import com.example.domain.engine.InvestmentEngine
 import com.example.domain.engine.MonthlyCashFlowSummary
+import com.example.domain.engine.PlanningEngine
+import com.example.domain.engine.RecurringDetectionEngine
+import com.example.domain.engine.SafeToSpendSummary
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -72,6 +81,7 @@ data class HomeUiState(
     val allTransactions: List<TransactionEntity> = emptyList(),
     val pendingDetectionCount: Int = 0,
     val uncategorizedCount: Int = 0,
+    val safeToSpend: SafeToSpendSummary = SafeToSpendSummary(0L, 0L, 0L, 30, 0L, 0),
     val alerts: List<FinancialAlertUi> = emptyList()
 )
 
@@ -101,7 +111,10 @@ class HomeViewModel(
         repo.budgets,
         repo.savingsGoals,
         repo.recurringPayments,
-        repo.detections
+        repo.detections,
+        repo.transactionSplits,
+        repo.investments,
+        repo.personDebts
     ) { values ->
         val monthKey = values[0] as String
         val prefs = values[1] as UserPreferences
@@ -123,17 +136,41 @@ class HomeViewModel(
         val recurring = values[9] as List<RecurringPaymentEntity>
         @Suppress("UNCHECKED_CAST")
         val detections = values[10] as List<com.example.data.local.entity.DetectionRecordEntity>
+        @Suppress("UNCHECKED_CAST")
+        val splits = values[11] as List<TransactionSplitEntity>
+        @Suppress("UNCHECKED_CAST")
+        val investments = values[12] as List<InvestmentEntity>
+        @Suppress("UNCHECKED_CAST")
+        val personDebts = values[13] as List<PersonDebtEntity>
 
+        val now = System.currentTimeMillis()
         val activeAccounts = accounts.filter { !it.isArchived }
         val accountSummaries = activeAccounts.map { acct ->
             AccountBalanceSummary(acct, AccountingEngine.computeAccountBalancePaise(acct, transactions))
         }
         val totalBalance = accountSummaries.sumOf { it.balancePaise }
-        val netWorth = AccountingEngine.computeNetWorthPaise(accounts, cards, loans, transactions)
+        val nwBreakdown = InvestmentEngine.computeNetWorthBreakdown(
+            accounts = accounts,
+            cards = cards,
+            loans = loans,
+            transactions = transactions,
+            investments = investments,
+            personDebts = personDebts,
+            nowMillis = now
+        )
+        val netWorth = nwBreakdown.netWorthPaise
         val cashFlow = AccountingEngine.computeMonthlyCashFlow(monthKey, transactions)
 
         val cardSummaries = cards.map { AccountingEngine.computeCreditCardSummary(it, transactions) }
         val totalCardDebt = cardSummaries.sumOf { it.currentOutstandingPaise }
+        val safeToSpend = PlanningEngine.computeSafeToSpend(
+            accounts = accounts,
+            transactions = transactions,
+            recurring = recurring,
+            cards = cardSummaries,
+            loans = loans,
+            nowMillis = now
+        )
 
         val activeLoans = loans.filter { it.paidInstallments < it.tenureMonths }
         val loanEmis = activeLoans.sumOf { it.emiAmountPaise }
@@ -149,22 +186,23 @@ class HomeViewModel(
         val txById = transactions.filter { !it.isDeleted }.associateBy { it.id }
 
         val budgetProgress = budgets.filter { it.monthKey == monthKey }.map { b ->
-            val spent = AccountingEngine.computeMonthlyBudgetSpentPaise(b, monthTransactions, txById)
+            val spent = AccountingEngine.computeMonthlyBudgetSpentPaise(b, monthTransactions, txById, splits)
             val limit = (b.limitPaise + b.rolloverCarriedPaise).coerceAtLeast(1L)
             val pct = ((spent * 100L) / limit).toInt()
             BudgetProgressUi(b, spent, limit, pct)
         }
-
-        val now = System.currentTimeMillis()
         val upcomingObligations = buildList {
             // Card EMIs are paid inside the card bill listed below, so they aren't separate obligations.
             activeLoans.filter { it.loanType != com.example.data.local.entity.LoanType.CREDIT_CARD_EMI.name }.forEach { loan ->
-                val nextDue = DateUtils.nextOccurrenceForDayOfMonth(loan.paymentDayOfMonth, now)
+                val nextNumber = if (loan.installmentPayments == null) loan.paidInstallments + 1
+                    else loan.upcomingInstallments(now).firstOrNull() ?: return@forEach
+                val nextDue = if (loan.installmentPayments == null) DateUtils.nextOccurrenceForDayOfMonth(loan.paymentDayOfMonth, now)
+                    else loan.installmentDate(nextNumber)
                 add(
                     UpcomingObligationUi(
                         id = "emi_${loan.id}",
                         title = loan.name,
-                        subtitle = "EMI #${loan.paidInstallments + 1}/${loan.tenureMonths} • ${loan.lender}",
+                        subtitle = "EMI #$nextNumber/${loan.tenureMonths} • ${loan.lender}",
                         amountPaise = loan.emiAmountPaise,
                         dueDateMillis = nextDue,
                         kind = "EMI"
@@ -246,6 +284,35 @@ class HomeViewModel(
                     )
                 )
             }
+            RecurringDetectionEngine.detectPriceChanges(
+                transactions = transactions,
+                existingRecurring = recurring,
+                dismissedAlertKeys = prefs.dismissedPriceAlertKeys,
+                nowMillis = now
+            ).take(2).forEach { alert ->
+                add(
+                    FinancialAlertUi(
+                        id = "alert_price_${alert.key}",
+                        title = "${alert.title} subscription up +${alert.percentChange}%",
+                        message = "${MoneyFormatter.formatPaise(alert.previousAmountPaise)} -> ${MoneyFormatter.formatPaise(alert.latestAmountPaise)}",
+                        isWarning = true
+                    )
+                )
+            }
+            transactions.filter { !it.isDeleted && it.warrantyUntilMillis != null }.forEach { tx ->
+                val until = tx.warrantyUntilMillis ?: return@forEach
+                val daysLeft = DateUtils.daysUntil(until, now)
+                if (daysLeft in 0..14) {
+                    add(
+                        FinancialAlertUi(
+                            id = "alert_warranty_${tx.id}",
+                            title = "Warranty expiring: ${tx.merchant}",
+                            message = if (daysLeft == 0) "Expires today." else "Expires in $daysLeft day(s).",
+                            isWarning = true
+                        )
+                    )
+                }
+            }
         }
 
         val isEmpty = accounts.isEmpty() && transactions.isEmpty() && cards.isEmpty() && loans.isEmpty()
@@ -271,6 +338,7 @@ class HomeViewModel(
             allTransactions = transactions,
             pendingDetectionCount = pendingDetCount,
             uncategorizedCount = uncategorizedCount,
+            safeToSpend = safeToSpend,
             alerts = alerts
         )
     }.stateIn(

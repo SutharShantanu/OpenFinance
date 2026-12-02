@@ -1,5 +1,8 @@
 package com.example.data.local
 
+import androidx.room.Embedded
+import androidx.room.Relation
+import androidx.room.Transaction
 import androidx.room.Dao
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
@@ -10,13 +13,27 @@ import com.example.data.local.entity.CategoryEntity
 import com.example.data.local.entity.CreditCardEntity
 import com.example.data.local.entity.DetectionRecordEntity
 import com.example.data.local.entity.GoalContributionEntity
+import com.example.data.local.entity.InvestmentEntity
 import com.example.data.local.entity.LoanEntity
+import com.example.data.local.entity.PersonDebtEntity
 import com.example.data.local.entity.RecurringPaymentEntity
 import com.example.data.local.entity.SalaryRecordEntity
 import com.example.data.local.entity.SavingsGoalEntity
 import com.example.data.local.entity.SyncOutboxEntity
 import com.example.data.local.entity.TransactionEntity
+import com.example.data.local.entity.TransactionSplitEntity
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.map
+import com.example.domain.engine.withPayments
+
+data class LoanPaymentRows(
+    @Embedded val loan: LoanEntity,
+    val targetKey: String,
+    @Relation(parentColumn = "targetKey", entityColumn = "paymentTarget")
+    val payments: List<TransactionEntity>
+) {
+    fun resolved(): LoanEntity = loan.withPayments(payments)
+}
 
 @Dao
 interface OpenFinanceDao {
@@ -44,6 +61,9 @@ interface OpenFinanceDao {
     @Query("SELECT * FROM categories WHERE isDeleted = 0")
     suspend fun getCategoriesOnce(): List<CategoryEntity>
 
+    @Query("SELECT * FROM categories")
+    suspend fun getAllCategoriesIncludingDeleted(): List<CategoryEntity>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertCategory(category: CategoryEntity)
 
@@ -56,6 +76,9 @@ interface OpenFinanceDao {
 
     @Query("SELECT * FROM transactions WHERE isDeleted = 0 ORDER BY timestampMillis DESC")
     suspend fun getTransactionsOnce(): List<TransactionEntity>
+
+    @Query("SELECT * FROM transactions")
+    suspend fun getAllTransactionsIncludingDeleted(): List<TransactionEntity>
 
     @Query("SELECT * FROM transactions WHERE id = :id AND isDeleted = 0 LIMIT 1")
     suspend fun getTransactionById(id: String): TransactionEntity?
@@ -73,6 +96,9 @@ interface OpenFinanceDao {
     @Query("SELECT * FROM credit_cards WHERE isDeleted = 0")
     suspend fun getCreditCardsOnce(): List<CreditCardEntity>
 
+    @Query("SELECT * FROM credit_cards")
+    suspend fun getAllCreditCardsIncludingDeleted(): List<CreditCardEntity>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertCreditCard(card: CreditCardEntity)
 
@@ -80,11 +106,24 @@ interface OpenFinanceDao {
     suspend fun upsertCreditCards(cards: List<CreditCardEntity>)
 
     // Loans
-    @Query("SELECT * FROM loans WHERE isDeleted = 0 ORDER BY startDateMillis DESC")
-    fun observeLoans(): Flow<List<LoanEntity>>
+    @Transaction
+    @Query("SELECT *, 'loan:' || id AS targetKey FROM loans WHERE isDeleted = 0 ORDER BY startDateMillis DESC")
+    fun observeLoanPayments(): Flow<List<LoanPaymentRows>>
 
-    @Query("SELECT * FROM loans WHERE isDeleted = 0")
-    suspend fun getLoansOnce(): List<LoanEntity>
+    fun observeLoans(): Flow<List<LoanEntity>> = observeLoanPayments().map { rows -> rows.map { it.resolved() } }
+
+    @Transaction
+    @Query("SELECT *, 'loan:' || id AS targetKey FROM loans WHERE isDeleted = 0")
+    suspend fun getLoanPaymentsOnce(): List<LoanPaymentRows>
+
+    suspend fun getLoansOnce(): List<LoanEntity> = getLoanPaymentsOnce().map { it.resolved() }
+
+    @Transaction
+    @Query("SELECT *, 'loan:' || id AS targetKey FROM loans WHERE id = :id AND isDeleted = 0")
+    suspend fun getLoanPayments(id: String): LoanPaymentRows?
+
+    @Query("SELECT * FROM loans")
+    suspend fun getAllLoansIncludingDeleted(): List<LoanEntity>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertLoan(loan: LoanEntity)
@@ -99,6 +138,9 @@ interface OpenFinanceDao {
     @Query("SELECT * FROM salary_records WHERE isDeleted = 0 ORDER BY effectiveDateMillis DESC")
     suspend fun getSalaryRecordsOnce(): List<SalaryRecordEntity>
 
+    @Query("SELECT * FROM salary_records")
+    suspend fun getAllSalaryRecordsIncludingDeleted(): List<SalaryRecordEntity>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertSalaryRecord(record: SalaryRecordEntity)
 
@@ -112,6 +154,9 @@ interface OpenFinanceDao {
     @Query("SELECT * FROM budgets WHERE isDeleted = 0")
     suspend fun getBudgetsOnce(): List<BudgetEntity>
 
+    @Query("SELECT * FROM budgets")
+    suspend fun getAllBudgetsIncludingDeleted(): List<BudgetEntity>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertBudget(budget: BudgetEntity)
 
@@ -124,6 +169,9 @@ interface OpenFinanceDao {
 
     @Query("SELECT * FROM savings_goals WHERE isDeleted = 0")
     suspend fun getSavingsGoalsOnce(): List<SavingsGoalEntity>
+
+    @Query("SELECT * FROM savings_goals")
+    suspend fun getAllSavingsGoalsIncludingDeleted(): List<SavingsGoalEntity>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertSavingsGoal(goal: SavingsGoalEntity)
@@ -149,6 +197,9 @@ interface OpenFinanceDao {
 
     @Query("SELECT * FROM recurring_payments WHERE isDeleted = 0")
     suspend fun getRecurringPaymentsOnce(): List<RecurringPaymentEntity>
+
+    @Query("SELECT * FROM recurring_payments")
+    suspend fun getAllRecurringPaymentsIncludingDeleted(): List<RecurringPaymentEntity>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertRecurringPayment(payment: RecurringPaymentEntity)
@@ -212,6 +263,75 @@ interface OpenFinanceDao {
 
     @Query("DELETE FROM detection_records WHERE isDemoData = 1")
     suspend fun deleteDemoDetections()
+
+    // Transaction Splits
+    @Query("SELECT * FROM transaction_splits WHERE isDeleted = 0")
+    fun observeTransactionSplits(): Flow<List<TransactionSplitEntity>>
+
+    @Query("SELECT * FROM transaction_splits WHERE isDeleted = 0")
+    suspend fun getTransactionSplitsOnce(): List<TransactionSplitEntity>
+
+    @Query("SELECT * FROM transaction_splits WHERE transactionId = :transactionId AND isDeleted = 0")
+    suspend fun getSplitsForTransaction(transactionId: String): List<TransactionSplitEntity>
+
+    @Query("SELECT * FROM transaction_splits")
+    suspend fun getAllTransactionSplitsIncludingDeleted(): List<TransactionSplitEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertTransactionSplits(splits: List<TransactionSplitEntity>)
+
+    @Query("UPDATE transaction_splits SET isDeleted = 1, updatedAt = :updatedAt, revision = revision + 1 WHERE transactionId = :transactionId AND isDeleted = 0")
+    suspend fun softDeleteSplitsForTransaction(transactionId: String, updatedAt: Long)
+
+    @Query("DELETE FROM transaction_splits WHERE isDemoData = 1")
+    suspend fun deleteDemoTransactionSplits()
+
+    @Query("DELETE FROM transaction_splits")
+    suspend fun clearTransactionSplits()
+
+    // Investments (FD, EPF, NPS, MF, Stocks, PPF)
+    @Query("SELECT * FROM investments WHERE isDeleted = 0 ORDER BY startMillis DESC")
+    fun observeInvestments(): Flow<List<InvestmentEntity>>
+
+    @Query("SELECT * FROM investments WHERE isDeleted = 0")
+    suspend fun getInvestmentsOnce(): List<InvestmentEntity>
+
+    @Query("SELECT * FROM investments")
+    suspend fun getAllInvestmentsIncludingDeleted(): List<InvestmentEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertInvestment(investment: InvestmentEntity)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertInvestments(investments: List<InvestmentEntity>)
+
+    @Query("DELETE FROM investments WHERE isDemoData = 1")
+    suspend fun deleteDemoInvestments()
+
+    @Query("DELETE FROM investments")
+    suspend fun clearInvestments()
+
+    // Person-level IOUs / Debts
+    @Query("SELECT * FROM person_debts WHERE isDeleted = 0 ORDER BY updatedAt DESC")
+    fun observePersonDebts(): Flow<List<PersonDebtEntity>>
+
+    @Query("SELECT * FROM person_debts WHERE isDeleted = 0")
+    suspend fun getPersonDebtsOnce(): List<PersonDebtEntity>
+
+    @Query("SELECT * FROM person_debts")
+    suspend fun getAllPersonDebtsIncludingDeleted(): List<PersonDebtEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertPersonDebt(debt: PersonDebtEntity)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertPersonDebts(debts: List<PersonDebtEntity>)
+
+    @Query("DELETE FROM person_debts WHERE isDemoData = 1")
+    suspend fun deleteDemoPersonDebts()
+
+    @Query("DELETE FROM person_debts")
+    suspend fun clearPersonDebts()
 
     // Wipe All Financial Data (for Restore / Reset)
     @Query("DELETE FROM accounts")

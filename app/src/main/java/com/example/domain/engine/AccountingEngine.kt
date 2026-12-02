@@ -6,6 +6,7 @@ import com.example.data.local.entity.BudgetEntity
 import com.example.data.local.entity.CreditCardEntity
 import com.example.data.local.entity.LoanEntity
 import com.example.data.local.entity.TransactionEntity
+import com.example.data.local.entity.TransactionSplitEntity
 import com.example.data.local.entity.TransactionStatus
 import com.example.data.local.entity.TransactionType
 import kotlin.math.max
@@ -60,22 +61,53 @@ object AccountingEngine {
     }
 
     /**
+     * Resolves `(categoryId, amountPaise)` allocations for an expense transaction, honoring any active
+     * split lines while preserving unallocated remainder on `tx.categoryId` if splits sum to less.
+     */
+    fun expenseAllocations(
+        tx: TransactionEntity,
+        splitsByTxId: Map<String, List<TransactionSplitEntity>>
+    ): List<Pair<String?, Long>> {
+        val txSplits = splitsByTxId[tx.id].orEmpty().filter { !it.isDeleted && it.amountPaise > 0L }
+        if (txSplits.isEmpty()) return listOf(tx.categoryId to tx.amountPaise)
+        val allocated = mutableListOf<Pair<String?, Long>>()
+        var remaining = tx.amountPaise
+        for (split in txSplits) {
+            val take = minOf(split.amountPaise, remaining)
+            if (take > 0L) {
+                allocated += split.categoryId to take
+                remaining -= take
+            }
+            if (remaining <= 0L) break
+        }
+        if (remaining > 0L) {
+            allocated += tx.categoryId to remaining
+        }
+        return allocated
+    }
+
+    /**
      * Computes net confirmed budget spend for a month, subtracting confirmed refunds
-     * (matching categoryId for category budgets via linked original transaction, or all refunds for overall budgets).
+     * (matching categoryId for category budgets via linked original transaction, or all refunds for overall budgets)
+     * and honoring category split lines when provided.
      */
     fun computeMonthlyBudgetSpentPaise(
         budget: BudgetEntity,
         monthTransactions: List<TransactionEntity>,
-        txById: Map<String, TransactionEntity>
+        txById: Map<String, TransactionEntity>,
+        splits: List<TransactionSplitEntity> = emptyList()
     ): Long {
+        val splitsByTxId = if (splits.isEmpty()) emptyMap() else splits.filter { !it.isDeleted }.groupBy { it.transactionId }
         var gross = 0L
         var refunds = 0L
         for (tx in monthTransactions) {
             if (tx.isDeleted || tx.status != TransactionStatus.CONFIRMED.name) continue
             when (tx.type) {
                 TransactionType.EXPENSE.name -> {
-                    if (budget.categoryId == null || tx.categoryId == budget.categoryId) {
-                        gross += tx.amountPaise
+                    for ((catId, amt) in expenseAllocations(tx, splitsByTxId)) {
+                        if (budget.categoryId == null || catId == budget.categoryId) {
+                            gross += amt
+                        }
                     }
                 }
                 TransactionType.REFUND.name -> {

@@ -381,6 +381,9 @@ fun PassphraseDialog(
 @Composable
 fun SetPinDialog(
     hasExistingPin: Boolean,
+    title: String = "Choose a ${com.example.ui.PIN_LENGTH}-digit PIN",
+    subtitle: String = "You'll enter it to open OpenFinance.",
+    disableLabel: String = "Turn off app lock",
     onSetPin: (String?) -> Unit,
     onDismiss: () -> Unit
 ) {
@@ -391,11 +394,11 @@ fun SetPinDialog(
     AlertDialog(
         onDismissRequest = onDismiss,
         shape = ExpressiveShapes.CardLarge,
-        title = { Text(if (first == null) "Choose a ${com.example.ui.PIN_LENGTH}-digit PIN" else "Confirm your PIN") },
+        title = { Text(if (first == null) title else "Confirm your PIN") },
         text = {
             Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(
-                    errorMsg ?: if (first == null) "You'll enter it to open OpenFinance." else "Enter the same PIN again.",
+                    errorMsg ?: if (first == null) subtitle else "Enter the same PIN again.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = if (errorMsg != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -417,7 +420,7 @@ fun SetPinDialog(
         },
         confirmButton = {
             if (hasExistingPin) {
-                TextButton(onClick = { onSetPin(null); onDismiss() }) { Text("Turn off app lock") }
+                TextButton(onClick = { onSetPin(null); onDismiss() }) { Text(disableLabel) }
             }
         },
         dismissButton = {

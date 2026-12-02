@@ -55,6 +55,7 @@ object TransactionParserEngine {
 
     // Ordered from most to least specific; first hit wins.
     private val merchantRegexes = listOf(
+        Regex("""(?i)\bfor\s+UPI-[0-9]+-([A-Za-z0-9][A-Za-z0-9 &._@*'-]{1,40}?)(?:\.|\s+To\b|$)"""),
         Regex("""(?i);\s*([A-Za-z0-9][A-Za-z0-9 &._'-]{1,40}?)\s+credited"""),
         Regex("""(?i)\btrf to\s+([A-Za-z0-9 &._'-]{2,40}?)\s+Ref"""),
         Regex("""(?i)\bat\s+([A-Za-z0-9*@][A-Za-z0-9 &._@*'-]{1,40}?)(?:\s+(?:on|by|via|ref|avl|limit)\b|\.\s|\.$|$)"""),
@@ -106,7 +107,10 @@ object TransactionParserEngine {
         val rawMerchant = merchantRegexes.asSequence()
             .flatMap { r -> r.findAll(normalized).map { it.groupValues[1] } }
             .map { it.trim().replace(Regex("""\s+"""), " ").trimStart('*').trimEnd('.', ',', '-', ' ') }
-            .firstOrNull { it.length >= 2 && !merchantStopWords.containsMatchIn(it) && !it.first().isDigit() }
+            .firstOrNull {
+                it.length >= 2 && (it.any { c -> c.isLetter() } || it.contains('@')) &&
+                    !merchantStopWords.containsMatchIn(it)
+            }
             ?: sourceLabel
         val merchant = rawMerchant.ifBlank { sourceLabel }
 

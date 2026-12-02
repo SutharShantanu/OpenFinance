@@ -15,5 +15,8 @@ data class OpenFinanceBackupPayload(
     val budgets: List<BudgetEntity> = emptyList(),
     val savingsGoals: List<SavingsGoalEntity> = emptyList(),
     val goalContributions: List<GoalContributionEntity> = emptyList(),
-    val recurringPayments: List<RecurringPaymentEntity> = emptyList()
+    val recurringPayments: List<RecurringPaymentEntity> = emptyList(),
+    val transactionSplits: List<TransactionSplitEntity> = emptyList(),
+    val investments: List<InvestmentEntity> = emptyList(),
+    val personDebts: List<PersonDebtEntity> = emptyList()
 )

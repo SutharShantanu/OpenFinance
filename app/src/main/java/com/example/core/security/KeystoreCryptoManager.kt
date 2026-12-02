@@ -39,17 +39,38 @@ object KeystoreCryptoManager {
         return keyGenerator.generateKey()
     }
 
+    fun encryptBytes(plainBytes: ByteArray): ByteArray {
+        val cipher = Cipher.getInstance(TRANSFORMATION)
+        cipher.init(Cipher.ENCRYPT_MODE, getOrCreateSecretKey())
+        val iv = cipher.iv
+        val encrypted = cipher.doFinal(plainBytes)
+        val combined = ByteArray(iv.size + encrypted.size)
+        System.arraycopy(iv, 0, combined, 0, iv.size)
+        System.arraycopy(encrypted, 0, combined, iv.size, encrypted.size)
+        return combined
+    }
+
+    fun decryptBytes(combined: ByteArray): ByteArray? {
+        if (combined.size <= IV_LENGTH_BYTES) return null
+        return try {
+            val iv = combined.copyOfRange(0, IV_LENGTH_BYTES)
+            val encrypted = combined.copyOfRange(IV_LENGTH_BYTES, combined.size)
+            val cipher = Cipher.getInstance(TRANSFORMATION)
+            cipher.init(
+                Cipher.DECRYPT_MODE,
+                getOrCreateSecretKey(),
+                GCMParameterSpec(TAG_LENGTH_BITS, iv)
+            )
+            cipher.doFinal(encrypted)
+        } catch (_: Exception) {
+            null
+        }
+    }
+
     fun encrypt(plainText: String): String {
         if (plainText.isEmpty()) return ""
         return try {
-            val cipher = Cipher.getInstance(TRANSFORMATION)
-            cipher.init(Cipher.ENCRYPT_MODE, getOrCreateSecretKey())
-            val iv = cipher.iv
-            val encrypted = cipher.doFinal(plainText.toByteArray(Charsets.UTF_8))
-            val combined = ByteArray(iv.size + encrypted.size)
-            System.arraycopy(iv, 0, combined, 0, iv.size)
-            System.arraycopy(encrypted, 0, combined, iv.size, encrypted.size)
-            Base64.encodeToString(combined, Base64.NO_WRAP)
+            Base64.encodeToString(encryptBytes(plainText.toByteArray(Charsets.UTF_8)), Base64.NO_WRAP)
         } catch (_: Exception) {
             ""
         }
@@ -59,16 +80,7 @@ object KeystoreCryptoManager {
         if (cipherTextBase64.isEmpty()) return ""
         return try {
             val combined = Base64.decode(cipherTextBase64, Base64.NO_WRAP)
-            if (combined.size <= IV_LENGTH_BYTES) return ""
-            val iv = combined.copyOfRange(0, IV_LENGTH_BYTES)
-            val encrypted = combined.copyOfRange(IV_LENGTH_BYTES, combined.size)
-            val cipher = Cipher.getInstance(TRANSFORMATION)
-            cipher.init(
-                Cipher.DECRYPT_MODE,
-                getOrCreateSecretKey(),
-                GCMParameterSpec(TAG_LENGTH_BITS, iv)
-            )
-            String(cipher.doFinal(encrypted), Charsets.UTF_8)
+            decryptBytes(combined)?.toString(Charsets.UTF_8).orEmpty()
         } catch (_: Exception) {
             ""
         }

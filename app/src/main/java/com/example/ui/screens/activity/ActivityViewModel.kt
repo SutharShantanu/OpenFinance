@@ -8,21 +8,30 @@ import com.example.data.local.entity.CategoryEntity
 import com.example.data.local.entity.CategoryAccountingRole
 import com.example.data.local.entity.CategoryType
 import com.example.data.local.entity.CreditCardEntity
+import com.example.data.local.entity.DebtDirection
 import com.example.data.local.entity.DetectionRecordEntity
 import com.example.data.local.entity.DetectionStatus
+import com.example.data.local.entity.PersonDebtEntity
 import com.example.data.local.entity.TransactionEntity
 import com.example.data.local.entity.TransactionSource
+import com.example.data.local.entity.TransactionSplitEntity
 import com.example.data.local.entity.TransactionStatus
 import com.example.data.local.entity.TransactionType
+import com.example.data.local.entity.parsedTags
 import com.example.data.preferences.UserPreferences
 import com.example.data.preferences.UserPreferencesRepository
 import com.example.data.repository.FinanceRepository
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
 enum class TransactionSortOption(val label: String) {
     NEWEST("Newest"),
@@ -36,6 +45,7 @@ data class ActivityFilterState(
     val typeFilter: TransactionType? = null,
     val accountFilterId: String? = null,
     val categoryFilterId: String? = null,
+    val tagFilter: String? = null,
     val uncategorizedOnly: Boolean = false,
     val minRupees: String = "",
     val maxRupees: String = "",
@@ -55,7 +65,16 @@ data class ActivityUiState(
     val accounts: List<AccountEntity> = emptyList(),
     val creditCards: List<CreditCardEntity> = emptyList(),
     val categories: List<CategoryEntity> = emptyList(),
+    val splitsByTxId: Map<String, List<TransactionSplitEntity>> = emptyMap(),
+    val personDebts: List<PersonDebtEntity> = emptyList(),
+    val availableTags: List<String> = emptyList(),
     val statusBanner: String? = null
+)
+
+data class AiCategorizeProgress(
+    val filed: Int,
+    val done: Int,
+    val total: Int
 )
 
 class ActivityViewModel(
@@ -80,6 +99,8 @@ class ActivityViewModel(
         repo.accounts,
         repo.creditCards,
         repo.categories,
+        repo.transactionSplits,
+        repo.personDebts,
         bannerFlow
     ) { values ->
         val prefs = values[0] as UserPreferences
@@ -94,7 +115,17 @@ class ActivityViewModel(
         val cards = values[5] as List<CreditCardEntity>
         @Suppress("UNCHECKED_CAST")
         val categories = values[6] as List<CategoryEntity>
-        val banner = values[7] as String?
+        @Suppress("UNCHECKED_CAST")
+        val splits = values[7] as List<TransactionSplitEntity>
+        @Suppress("UNCHECKED_CAST")
+        val personDebts = values[8] as List<PersonDebtEntity>
+        val banner = values[9] as String?
+
+        val splitsByTxId = splits.filter { !it.isDeleted }.groupBy { it.transactionId }
+        val availableTags = txs.filter { !it.isDeleted }
+            .flatMap { it.parsedTags() }
+            .distinct()
+            .sorted()
 
         val minPaise = MoneyFormatter.parseNonNegativeRupeesToPaise(filters.minRupees)
         val maxPaise = MoneyFormatter.parseNonNegativeRupeesToPaise(filters.maxRupees)
@@ -104,12 +135,16 @@ class ActivityViewModel(
             val matchesQuery = query.isEmpty() ||
                 tx.merchant.contains(query, ignoreCase = true) ||
                 tx.description.contains(query, ignoreCase = true) ||
-                tx.notes.contains(query, ignoreCase = true)
+                tx.notes.contains(query, ignoreCase = true) ||
+                tx.tagsCsv.contains(query, ignoreCase = true)
             val matchesType = filters.typeFilter == null || tx.type == filters.typeFilter.name
             val matchesAcct = filters.accountFilterId == null ||
                 tx.accountId == filters.accountFilterId ||
                 tx.destinationAccountId == filters.accountFilterId
-            val matchesCat = filters.categoryFilterId == null || tx.categoryId == filters.categoryFilterId
+            val matchesCat = filters.categoryFilterId == null ||
+                tx.categoryId == filters.categoryFilterId ||
+                splitsByTxId[tx.id].orEmpty().any { it.categoryId == filters.categoryFilterId }
+            val matchesTag = filters.tagFilter == null || filters.tagFilter in tx.parsedTags()
             val matchesUncat = !filters.uncategorizedOnly || (
                 tx.categoryId == null &&
                     tx.type != TransactionType.TRANSFER.name &&
@@ -119,7 +154,7 @@ class ActivityViewModel(
             val matchesMax = maxPaise == null || tx.amountPaise <= maxPaise
             val matchesStart = filters.startDateMillis == null || tx.timestampMillis >= filters.startDateMillis
             val matchesEnd = filters.endDateMillis == null || tx.timestampMillis <= filters.endDateMillis
-            matchesQuery && matchesType && matchesAcct && matchesCat && matchesUncat && matchesMin && matchesMax && matchesStart && matchesEnd
+            matchesQuery && matchesType && matchesAcct && matchesCat && matchesTag && matchesUncat && matchesMin && matchesMax && matchesStart && matchesEnd
         }
 
         val sorted = when (filters.sortOption) {
@@ -147,6 +182,9 @@ class ActivityViewModel(
             accounts = accounts,
             creditCards = cards,
             categories = categories,
+            splitsByTxId = splitsByTxId,
+            personDebts = personDebts.filter { !it.isDeleted },
+            availableTags = availableTags,
             statusBanner = banner
         )
     }.stateIn(
@@ -163,9 +201,49 @@ class ActivityViewModel(
         filtersFlow.value = ActivityFilterState()
     }
 
-    fun saveTransaction(tx: TransactionEntity) {
+    fun saveTransaction(tx: TransactionEntity, splits: List<TransactionSplitEntity> = emptyList()) {
         viewModelScope.launch {
             repo.saveTransaction(tx)
+            repo.replaceTransactionSplits(tx.id, splits)
+        }
+    }
+
+    fun savePersonDebt(
+        personName: String,
+        direction: DebtDirection,
+        amountPaise: Long,
+        dueMillis: Long? = null,
+        linkedTransactionId: String? = null,
+        note: String = ""
+    ) {
+        val clean = personName.trim()
+        if (clean.isEmpty() || amountPaise <= 0L) return
+        viewModelScope.launch {
+            repo.savePersonDebt(
+                PersonDebtEntity(
+                    personName = clean,
+                    direction = direction.name,
+                    amountPaise = amountPaise,
+                    dueMillis = dueMillis,
+                    linkedTransactionId = linkedTransactionId,
+                    note = note.trim()
+                )
+            )
+            bannerFlow.value = "Saved IOU with $clean."
+        }
+    }
+
+    fun settlePersonDebt(debt: PersonDebtEntity, settledAmountPaise: Long) {
+        viewModelScope.launch {
+            repo.settlePersonDebt(debt, settledAmountPaise)
+            bannerFlow.value = "Updated settlement with ${debt.personName}."
+        }
+    }
+
+    fun deletePersonDebt(debt: PersonDebtEntity) {
+        viewModelScope.launch {
+            repo.deletePersonDebtSoft(debt)
+            bannerFlow.value = "Removed IOU with ${debt.personName}."
         }
     }
 
@@ -306,6 +384,77 @@ class ActivityViewModel(
             repo.deleteCategorySoft(cat)
             bannerFlow.value = "Removed category '${cat.name}'."
         }
+    }
+
+    private val _aiCategorizing = MutableStateFlow(false)
+    val aiCategorizing: StateFlow<Boolean> = _aiCategorizing
+    private val _aiProgress = MutableStateFlow<AiCategorizeProgress?>(null)
+    val aiProgress: StateFlow<AiCategorizeProgress?> = _aiProgress
+    private var aiJob: Job? = null
+
+    /**
+     * Asks the user's AI provider to file every uncategorised payee. A second tap stops the run.
+     * Progress is reported per batch and the whole run is capped so a slow provider cannot leave
+     * the spinner on screen forever.
+     */
+    fun aiCategorize() {
+        if (aiJob?.isActive == true) {
+            val filedSoFar = _aiProgress.value?.filed ?: 0
+            aiJob?.cancel()
+            _aiCategorizing.value = false
+            _aiProgress.value = null
+            bannerFlow.value = if (filedSoFar > 0) {
+                "Stopping AI after $filedSoFar transaction(s)…"
+            } else {
+                "Stopping AI…"
+            }
+            return
+        }
+        val job = viewModelScope.launch(start = CoroutineStart.LAZY) {
+            val prefs = prefsRepo.preferences.first()
+            if (!prefs.aiEnabled || !prefs.aiConsentGranted) {
+                bannerFlow.value = "Turn on the AI assistant in Settings to sort categories with AI."
+                return@launch
+            }
+            bannerFlow.value = null
+            _aiCategorizing.value = true
+            _aiProgress.value = AiCategorizeProgress(filed = 0, done = 0, total = 0)
+            var lastFiled = 0
+            try {
+                val filed = withTimeoutOrNull(180_000L) {
+                    repo.aiCategorize(manual = true) { filed, done, total ->
+                        lastFiled = filed
+                        _aiProgress.value = AiCategorizeProgress(filed, done, total)
+                    }
+                }
+                bannerFlow.value = when {
+                    filed == null && lastFiled > 0 ->
+                        "AI stopped after filing $lastFiled transaction(s). Tap AI to continue."
+                    filed == null ->
+                        "AI could not reach your provider in time. Check your connection or key and try again."
+                    filed == 0 -> "AI couldn't place any of the remaining payees."
+                    else -> "AI filed $filed transaction(s). Check them in Needs category's review list."
+                }
+            } catch (e: CancellationException) {
+                if (aiJob === this.coroutineContext[Job]) {
+                    val filedSoFar = maxOf(lastFiled, _aiProgress.value?.filed ?: 0)
+                    bannerFlow.value = if (filedSoFar > 0) {
+                        "AI stopped after filing $filedSoFar transaction(s)."
+                    } else {
+                        "AI stopped before filing anything."
+                    }
+                }
+                throw e
+            } finally {
+                if (aiJob === this.coroutineContext[Job]) {
+                    _aiCategorizing.value = false
+                    _aiProgress.value = null
+                    aiJob = null
+                }
+            }
+        }
+        aiJob = job
+        job.start()
     }
 
     fun clearBanner() {

@@ -1,5 +1,6 @@
 package com.example.ui.components
 
+import android.content.Intent
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
@@ -7,6 +8,8 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -55,6 +58,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
@@ -63,6 +67,9 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
+import com.example.core.security.DecryptedReceipt
+import com.example.core.security.ReceiptCryptoManager
+import com.example.core.util.DateUtils
 import com.example.core.util.MoneyFormatter
 import com.example.data.local.entity.AccountEntity
 import com.example.data.local.entity.CategoryEntity
@@ -70,11 +77,24 @@ import com.example.data.local.entity.CreditCardEntity
 import com.example.data.local.entity.PaymentMethod
 import com.example.data.local.entity.TransactionEntity
 import com.example.data.local.entity.TransactionSource
+import com.example.data.local.entity.TransactionSplitEntity
 import com.example.data.local.entity.TransactionStatus
 import com.example.data.local.entity.TransactionType
+import com.example.data.local.entity.parsedTags
 import com.example.ui.theme.ExpressiveShapes
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
-@OptIn(ExperimentalMaterial3Api::class)
+private data class DraftSplitLine(
+    val id: String = java.util.UUID.randomUUID().toString(),
+    val categoryId: String?,
+    val amountRupees: String
+)
+
+private val SUGGESTED_TAGS = listOf("work", "reimbursable", "tax-deductible", "travel", "family", "warranty")
+
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun TransactionEditorSheet(
     initialTransaction: TransactionEntity?,
@@ -84,8 +104,12 @@ fun TransactionEditorSheet(
     categories: List<CategoryEntity>,
     recentTransactions: List<TransactionEntity>,
     onSave: (TransactionEntity) -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    initialSplits: List<TransactionSplitEntity> = emptyList(),
+    onSaveWithSplits: ((TransactionEntity, List<TransactionSplitEntity>) -> Unit)? = null
 ) {
+    val context = LocalContext.current
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
     val activeAccounts = remember(accounts) { accounts.filter { !it.isArchived } }
     val isManualCreation = initialTransaction == null
     val canReclassifyType = initialTransaction != null && initialTransaction.source != TransactionSource.MANUAL.name
@@ -143,14 +167,52 @@ fun TransactionEditorSheet(
     }
     var linkedTxId by remember { mutableStateOf(initialTransaction?.linkedTransactionId) }
     var receiptUri by remember { mutableStateOf(initialTransaction?.receiptUri) }
+    var decryptedPreview by remember { mutableStateOf<DecryptedReceipt?>(null) }
+    var tags by remember { mutableStateOf(initialTransaction?.parsedTags().orEmpty()) }
+    var customTagText by remember { mutableStateOf("") }
+    var warrantyUntilMillis by remember { mutableStateOf(initialTransaction?.warrantyUntilMillis) }
+    var splitEnabled by remember { mutableStateOf(initialSplits.isNotEmpty()) }
+    var splitLines by remember {
+        mutableStateOf<List<DraftSplitLine>>(
+            if (initialSplits.isNotEmpty()) {
+                initialSplits.map { DraftSplitLine(it.id, it.categoryId, MoneyFormatter.paiseToEditableString(it.amountPaise)) }
+            } else {
+                emptyList()
+            }
+        )
+    }
     var errorMsg by remember { mutableStateOf<String?>(null) }
 
-    // Zero-permission Android Photo Picker per Play Policy
+    LaunchedEffect(receiptUri) {
+        val current = receiptUri
+        decryptedPreview = if (ReceiptCryptoManager.isEncryptedReceiptUri(current)) {
+            withContext(Dispatchers.IO) { ReceiptCryptoManager.loadDecryptedPreview(context, current!!) }
+        } else {
+            null
+        }
+    }
+
+    fun attachEncryptedUri(source: Uri) {
+        scope.launch {
+            runCatching {
+                withContext(Dispatchers.IO) { ReceiptCryptoManager.importFromUri(context, source) }
+            }.onSuccess { encryptedScheme ->
+                receiptUri = encryptedScheme
+                errorMsg = null
+            }.onFailure { err ->
+                errorMsg = err.message ?: "Could not encrypt attachment."
+            }
+        }
+    }
+
+    // Zero-permission Android Photo Picker per Play Policy; bytes copied & encrypted into app storage
     val photoPickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia(),
-        onResult = { uri: Uri? ->
-            uri?.let { receiptUri = it.toString() }
-        }
+        onResult = { uri: Uri? -> uri?.let(::attachEncryptedUri) }
+    )
+    val docPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument(),
+        onResult = { uri: Uri? -> uri?.let(::attachEncryptedUri) }
     )
 
     val filteredCategories = remember(categories, selectedType) {
@@ -360,6 +422,99 @@ fun TransactionEditorSheet(
                         )
                     }
                 }
+                if (onSaveWithSplits != null && (selectedType == TransactionType.EXPENSE || selectedType == TransactionType.INCOME)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("Split across categories", style = MaterialTheme.typography.bodyMedium)
+                        Switch(
+                            checked = splitEnabled,
+                            onCheckedChange = { enabled ->
+                                splitEnabled = enabled
+                                if (enabled && splitLines.isEmpty()) {
+                                    val totalP = MoneyFormatter.parsePositiveRupeesToPaise(amountText) ?: 0L
+                                    val half = totalP / 2L
+                                    val firstCat = selectedCategoryId ?: filteredCategories.firstOrNull()?.id
+                                    val secondCat = filteredCategories.firstOrNull { it.id != firstCat }?.id ?: firstCat
+                                    splitLines = listOf(
+                                        DraftSplitLine(categoryId = firstCat, amountRupees = if (half > 0) MoneyFormatter.paiseToEditableString(half) else ""),
+                                        DraftSplitLine(categoryId = secondCat, amountRupees = if (totalP - half > 0) MoneyFormatter.paiseToEditableString(totalP - half) else "")
+                                    )
+                                }
+                            }
+                        )
+                    }
+                    if (splitEnabled) {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            splitLines.forEachIndexed { idx, line ->
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    var catOpen by remember { mutableStateOf(false) }
+                                    val catName = categories.firstOrNull { it.id == line.categoryId }?.name ?: "Category"
+                                    ExposedDropdownMenuBox(
+                                        expanded = catOpen,
+                                        onExpandedChange = { catOpen = !catOpen },
+                                        modifier = Modifier.weight(1.2f)
+                                    ) {
+                                        OutlinedTextField(
+                                            value = catName,
+                                            onValueChange = {},
+                                            readOnly = true,
+                                            singleLine = true,
+                                            label = { Text("Split ${idx + 1}") },
+                                            trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = catOpen) },
+                                            modifier = Modifier.menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable).fillMaxWidth()
+                                        )
+                                        DropdownMenu(expanded = catOpen, onDismissRequest = { catOpen = false }) {
+                                            filteredCategories.forEach { cat ->
+                                                DropdownMenuItem(
+                                                    text = { Text(cat.name) },
+                                                    onClick = {
+                                                        splitLines = splitLines.toMutableList().also { it[idx] = line.copy(categoryId = cat.id) }
+                                                        catOpen = false
+                                                    }
+                                                )
+                                            }
+                                        }
+                                    }
+                                    OutlinedTextField(
+                                        value = line.amountRupees,
+                                        onValueChange = { txt ->
+                                            splitLines = splitLines.toMutableList().also { it[idx] = line.copy(amountRupees = txt) }
+                                        },
+                                        label = { Text("INR") },
+                                        singleLine = true,
+                                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                                        modifier = Modifier.weight(0.9f)
+                                    )
+                                    if (splitLines.size > 2) {
+                                        IconButton(onClick = { splitLines = splitLines.filterIndexed { i, _ -> i != idx } }) {
+                                            Icon(Icons.Filled.Close, contentDescription = "Remove split")
+                                        }
+                                    }
+                                }
+                            }
+                            if (splitLines.size < 5) {
+                                TextButton(onClick = {
+                                    val totalP = MoneyFormatter.parsePositiveRupeesToPaise(amountText) ?: 0L
+                                    val assigned = splitLines.sumOf { MoneyFormatter.parseNonNegativeRupeesToPaise(it.amountRupees) ?: 0L }
+                                    val rem = (totalP - assigned).coerceAtLeast(0L)
+                                    splitLines = splitLines + DraftSplitLine(
+                                        categoryId = filteredCategories.firstOrNull()?.id,
+                                        amountRupees = if (rem > 0L) MoneyFormatter.paiseToEditableString(rem) else ""
+                                    )
+                                }) {
+                                    Text("+ Add split line")
+                                }
+                            }
+                        }
+                    }
+                }
             }
 
             Text("Payment method", style = MaterialTheme.typography.labelLarge)
@@ -420,36 +575,155 @@ fun TransactionEditorSheet(
                     Text("Mark as pending", style = MaterialTheme.typography.bodyMedium)
                 }
 
-                OutlinedButton(
-                    onClick = {
-                        photoPickerLauncher.launch(
-                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-                        )
-                    },
-                    modifier = Modifier.heightIn(min = 48.dp)
-                ) {
-                    Icon(Icons.Filled.AttachFile, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text(if (receiptUri == null) "Attach Receipt" else "Change Receipt")
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(
+                        onClick = {
+                            photoPickerLauncher.launch(
+                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                            )
+                        },
+                        modifier = Modifier.heightIn(min = 48.dp)
+                    ) {
+                        Icon(Icons.Filled.AttachFile, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text(if (receiptUri == null) "Receipt" else "Replace")
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            docPickerLauncher.launch(arrayOf("image/*", "application/pdf"))
+                        },
+                        modifier = Modifier.heightIn(min = 48.dp)
+                    ) {
+                        Text("PDF")
+                    }
                 }
             }
 
             if (!receiptUri.isNullOrBlank()) {
+                val preview = decryptedPreview
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier.fillMaxWidth()
                 ) {
-                    AsyncImage(
-                        model = receiptUri,
-                        contentDescription = "Receipt attachment preview",
-                        modifier = Modifier
-                            .size(56.dp)
-                            .clip(ExpressiveShapes.CardCompact),
-                        contentScale = ContentScale.Crop
-                    )
-                    TextButton(onClick = { receiptUri = null }) {
-                        Text("Remove receipt")
+                    if (preview != null && !preview.meta.mimeType.contains("pdf", true)) {
+                        AsyncImage(
+                            model = preview.previewFile,
+                            contentDescription = "Encrypted receipt preview",
+                            modifier = Modifier
+                                .size(56.dp)
+                                .clip(ExpressiveShapes.CardCompact),
+                            contentScale = ContentScale.Crop
+                        )
+                    } else if (!ReceiptCryptoManager.isEncryptedReceiptUri(receiptUri)) {
+                        AsyncImage(
+                            model = receiptUri,
+                            contentDescription = "Receipt attachment preview",
+                            modifier = Modifier
+                                .size(56.dp)
+                                .clip(ExpressiveShapes.CardCompact),
+                            contentScale = ContentScale.Crop
+                        )
                     }
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = preview?.meta?.displayName ?: "Encrypted receipt",
+                            style = MaterialTheme.typography.bodyMedium
+                        )
+                        Text(
+                            text = if (ReceiptCryptoManager.isEncryptedReceiptUri(receiptUri)) "Encrypted on device" else "Attached receipt",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
+                    if (preview != null) {
+                        TextButton(onClick = {
+                            runCatching {
+                                val shareUri = ReceiptCryptoManager.shareableUriForPreviewFile(context, preview.previewFile)
+                                val viewIntent = Intent(Intent.ACTION_VIEW).apply {
+                                    setDataAndType(shareUri, preview.meta.mimeType)
+                                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                }
+                                context.startActivity(viewIntent)
+                            }
+                        }) {
+                            Text("View")
+                        }
+                    }
+                    TextButton(onClick = {
+                        ReceiptCryptoManager.deleteEncryptedReceipt(context, receiptUri)
+                        receiptUri = null
+                    }) {
+                        Text("Remove")
+                    }
+                }
+            }
+
+            Text("Tags", style = MaterialTheme.typography.labelLarge)
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                (SUGGESTED_TAGS + tags).distinct().forEach { tag ->
+                    val selected = tag in tags
+                    FilterChip(
+                        selected = selected,
+                        onClick = {
+                            tags = if (selected) tags - tag else tags + tag
+                        },
+                        label = { Text("#$tag") }
+                    )
+                }
+            }
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                OutlinedTextField(
+                    value = customTagText,
+                    onValueChange = { customTagText = it },
+                    label = { Text("Custom tag") },
+                    singleLine = true,
+                    modifier = Modifier.weight(1f)
+                )
+                OutlinedButton(onClick = {
+                    val clean = customTagText.trim().lowercase().removePrefix("#").replace(",", "")
+                    if (clean.isNotEmpty() && clean !in tags) {
+                        tags = tags + clean
+                    }
+                    customTagText = ""
+                }) {
+                    Text("Add")
+                }
+            }
+
+            if (selectedType == TransactionType.EXPENSE) {
+                Text("Warranty reminder", style = MaterialTheme.typography.labelLarge)
+                val baseMillis = initialTransaction?.timestampMillis ?: System.currentTimeMillis()
+                Row(
+                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    listOf(0 to "None", 6 to "6 mo", 12 to "1 yr", 24 to "2 yr", 36 to "3 yr").forEach { (months, label) ->
+                        val targetMillis = if (months == 0) null else DateUtils.addMonths(baseMillis, months)
+                        val selected = if (months == 0) {
+                            warrantyUntilMillis == null
+                        } else {
+                            warrantyUntilMillis != null && kotlin.math.abs((warrantyUntilMillis ?: 0L) - (targetMillis ?: 0L)) < 3L * 86_400_000L
+                        }
+                        FilterChip(
+                            selected = selected,
+                            onClick = { warrantyUntilMillis = targetMillis },
+                            label = { Text(label) }
+                        )
+                    }
+                }
+                warrantyUntilMillis?.let { until ->
+                    Text(
+                        "Protected until ${DateUtils.formatShortDate(until)}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.primary
+                    )
                 }
             }
 
@@ -530,13 +804,36 @@ fun TransactionEditorSheet(
                         null
                     }
 
+                    val resolvedSplits = if (splitEnabled && selectedType != TransactionType.TRANSFER) {
+                        val built = splitLines.mapNotNull { line ->
+                            val linePaise = MoneyFormatter.parsePositiveRupeesToPaise(line.amountRupees) ?: return@mapNotNull null
+                            TransactionSplitEntity(
+                                id = line.id,
+                                transactionId = initialTransaction?.id ?: "",
+                                categoryId = line.categoryId,
+                                amountPaise = linePaise
+                            )
+                        }
+                        if (built.size != splitLines.size) {
+                            errorMsg = "Every split line must have a positive INR amount."
+                            return@Button
+                        }
+                        if (built.sumOf { it.amountPaise } != paise) {
+                            errorMsg = "Split amounts must total ${MoneyFormatter.formatPaise(paise)}."
+                            return@Button
+                        }
+                        built
+                    } else {
+                        emptyList()
+                    }
+
                     val entity = (initialTransaction ?: TransactionEntity(amountPaise = paise)).copy(
                         amountPaise = paise,
                         type = selectedType.name,
                         accountId = finalAccount,
                         destinationAccountId = finalDest,
                         creditCardId = finalCard,
-                        categoryId = if (selectedType == TransactionType.TRANSFER) null else selectedCategoryId,
+                        categoryId = if (selectedType == TransactionType.TRANSFER) null else (resolvedSplits.firstOrNull()?.categoryId ?: selectedCategoryId),
                         merchant = merchant.trim().ifBlank { selectedType.label },
                         description = description.trim(),
                         paymentMethod = paymentMethod.name,
@@ -550,9 +847,15 @@ fun TransactionEditorSheet(
                         receiptUri = receiptUri,
                         isReviewed = true,
                         notes = notes.trim(),
-                        isCreditCardBillPayment = selectedType == TransactionType.TRANSFER && isCcBillPayment
+                        isCreditCardBillPayment = selectedType == TransactionType.TRANSFER && isCcBillPayment,
+                        tagsCsv = tags.joinToString(","),
+                        warrantyUntilMillis = if (selectedType == TransactionType.EXPENSE) warrantyUntilMillis else null
                     )
-                    onSave(entity)
+                    if (onSaveWithSplits != null) {
+                        onSaveWithSplits(entity, resolvedSplits)
+                    } else {
+                        onSave(entity)
+                    }
                 },
                 shape = CircleShape,
                 modifier = Modifier

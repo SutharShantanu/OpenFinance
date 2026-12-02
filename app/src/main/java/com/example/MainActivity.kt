@@ -3,6 +3,7 @@
 package com.example
 
 import android.os.Bundle
+import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -39,6 +40,7 @@ import androidx.compose.material3.WideNavigationRailItem
 import androidx.compose.material3.WideNavigationRailValue
 import androidx.compose.material3.rememberWideNavigationRailState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -112,19 +114,46 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         val container = (application as OpenFinanceApp).container
-        val factory = OpenFinanceViewModelFactory(container)
 
         setContent {
             val prefs by container.preferencesRepository.preferences
                 .collectAsStateWithLifecycle(initialValue = UserPreferences())
-            val detections by container.financeRepository.detections
+            var unlockedSession by remember { mutableStateOf(false) }
+            var decoySession by remember { mutableStateOf(false) }
+            var decoyContainer by remember { mutableStateOf<AppContainer?>(null) }
+
+            val activeContainer = if (decoySession) {
+                decoyContainer ?: container
+            } else {
+                container
+            }
+            val activeFactory = remember(activeContainer) {
+                OpenFinanceViewModelFactory(activeContainer)
+            }
+            val activePrefs by activeContainer.preferencesRepository.preferences
+                .collectAsStateWithLifecycle(initialValue = UserPreferences())
+            val detections by activeContainer.financeRepository.detections
                 .collectAsStateWithLifecycle(initialValue = emptyList())
             val pendingCount = remember(detections) {
                 detections.count { it.status == DetectionStatus.PENDING.name }
             }
-            var unlockedSession by remember { mutableStateOf(false) }
 
-            val darkTheme = when (prefs.themeMode) {
+            // Keep balances and transactions out of screenshots, screen recordings and the recents
+            // thumbnail whenever app lock or explicit privacy screenshot blocking is enabled.
+            val secureWindow = prefs.appLockEnabled ||
+                prefs.screenshotBlockingEnabled ||
+                activePrefs.screenshotBlockingEnabled
+            LaunchedEffect(secureWindow) {
+                if (secureWindow) {
+                    this@MainActivity.window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+                } else {
+                    this@MainActivity.window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+                }
+            }
+
+            val isLocked = prefs.appLockEnabled && prefs.hasAppPin && !unlockedSession
+            val uiPrefs = if (isLocked) prefs else activePrefs
+            val darkTheme = when (uiPrefs.themeMode) {
                 ThemeMode.SYSTEM -> androidx.compose.foundation.isSystemInDarkTheme()
                 ThemeMode.LIGHT -> false
                 ThemeMode.DARK -> true
@@ -132,14 +161,14 @@ class MainActivity : ComponentActivity() {
 
             OpenFinanceTheme(
                 darkTheme = darkTheme,
-                dynamicColor = prefs.dynamicColorEnabled,
-                accentPalette = prefs.accentPalette,
-                amoledBlack = prefs.amoledBlackEnabled,
-                fontChoice = prefs.appFontChoice,
-                reduceMotion = prefs.reduceMotionOverride,
-                haptics = prefs.hapticsEnabled
+                dynamicColor = uiPrefs.dynamicColorEnabled,
+                accentPalette = uiPrefs.accentPalette,
+                amoledBlack = uiPrefs.amoledBlackEnabled,
+                fontChoice = uiPrefs.appFontChoice,
+                reduceMotion = uiPrefs.reduceMotionOverride,
+                haptics = uiPrefs.hapticsEnabled
             ) {
-                if (prefs.appLockEnabled && prefs.hasAppPin && !unlockedSession) {
+                if (isLocked) {
                     // Fingerprint (Android 9+), only when the user turned it on in Settings: prompt once on open,
                     // and again from the lock screen's fingerprint button. The PIN stays as fallback.
                     val canBiometric = prefs.biometricEnabled && android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.P
@@ -154,6 +183,7 @@ class MainActivity : ComponentActivity() {
                                     mainExecutor,
                                     object : android.hardware.biometrics.BiometricPrompt.AuthenticationCallback() {
                                         override fun onAuthenticationSucceeded(result: android.hardware.biometrics.BiometricPrompt.AuthenticationResult?) {
+                                            decoySession = false
                                             unlockedSession = true
                                         }
                                     }
@@ -165,18 +195,36 @@ class MainActivity : ComponentActivity() {
                         onBiometric = if (canBiometric) promptBiometric else null,
                         onVerifyPin = { pin, onResult ->
                             lifecycleScope.launch {
-                                val ok = container.preferencesRepository.verifyPin(pin)
-                                if (ok) unlockedSession = true
-                                onResult(ok)
+                                when (val result = container.preferencesRepository.verifyPinDetailed(pin)) {
+                                    is com.example.core.security.PinVerification.Success -> {
+                                        if (result.isDecoy) {
+                                            val dc = decoyContainer ?: AppContainer(
+                                                context = applicationContext,
+                                                isDecoy = true
+                                            ).also { decoyContainer = it }
+                                            dc.ensureDecoySeeded()
+                                            decoySession = true
+                                        } else {
+                                            decoySession = false
+                                        }
+                                        unlockedSession = true
+                                        onResult(true, null)
+                                    }
+                                    is com.example.core.security.PinVerification.Failure -> {
+                                        onResult(false, result.message())
+                                    }
+                                }
                             }
                         }
                     )
                 } else {
-                    OpenFinanceMainShell(
-                        factory = factory,
-                        pendingDetectionCount = pendingCount
-                    )
-                    com.example.ui.ReleaseSheetsHost(container.preferencesRepository)
+                    androidx.compose.runtime.key(decoySession) {
+                        OpenFinanceMainShell(
+                            factory = activeFactory,
+                            pendingDetectionCount = pendingCount
+                        )
+                        com.example.ui.ReleaseSheetsHost(activeContainer.preferencesRepository)
+                    }
                 }
             }
         }

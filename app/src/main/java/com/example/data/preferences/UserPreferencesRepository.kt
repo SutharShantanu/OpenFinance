@@ -9,11 +9,14 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.example.core.security.KeystoreCryptoManager
+import com.example.core.security.PinHasher
+import com.example.core.security.PinVerification
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 
 private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(name = "openfinance_prefs")
+private val Context.decoyDataStore: DataStore<Preferences> by preferencesDataStore(name = "openfinance_prefs_decoy")
 
 enum class ThemeMode(val label: String) {
     SYSTEM("System"),
@@ -72,6 +75,8 @@ data class UserPreferences(
     val notifySalaryReminders: Boolean = true,
     val appLockEnabled: Boolean = false,
     val hasAppPin: Boolean = false,
+    val hasDecoyPin: Boolean = false,
+    val screenshotBlockingEnabled: Boolean = false,
     val aiEnabled: Boolean = false,
     val aiProvider: AiProviderType = AiProviderType.GEMINI,
     val aiModelName: String = AiProviderType.GEMINI.defaultModel,
@@ -103,10 +108,20 @@ data class UserPreferences(
     val amoledBlackEnabled: Boolean = false,
     val appFontChoice: String = "default",
     val reduceMotionOverride: Boolean = false,
-    val hapticsEnabled: Boolean = true
+    val hapticsEnabled: Boolean = true,
+    val taxProfileJson: String = "",
+    val dismissedRecurringKeys: Set<String> = emptySet(),
+    val dismissedPriceAlertKeys: Set<String> = emptySet(),
+    val notifyWarrantyReminders: Boolean = true,
+    val notifyPriceAlerts: Boolean = true
 )
 
-class UserPreferencesRepository(private val context: Context) {
+class UserPreferencesRepository(
+    private val context: Context,
+    val isDecoy: Boolean = false
+) {
+    private val dataStore: DataStore<Preferences>
+        get() = if (isDecoy) context.decoyDataStore else context.dataStore
 
     private object Keys {
         val THEME_MODE = stringPreferencesKey("theme_mode")
@@ -123,6 +138,10 @@ class UserPreferencesRepository(private val context: Context) {
         val NOTIFY_SALARY = booleanPreferencesKey("notify_salary")
         val APP_LOCK_ENABLED = booleanPreferencesKey("app_lock_enabled")
         val APP_PIN_HASH = stringPreferencesKey("app_pin_hash")
+        val APP_DECOY_PIN_HASH = stringPreferencesKey("app_decoy_pin_hash")
+        val BLOCK_SCREENSHOTS = booleanPreferencesKey("block_screenshots")
+        val APP_PIN_FAILED_ATTEMPTS = androidx.datastore.preferences.core.intPreferencesKey("app_pin_failed_attempts")
+        val APP_PIN_LOCKED_UNTIL = androidx.datastore.preferences.core.longPreferencesKey("app_pin_locked_until")
         val AI_ENABLED = booleanPreferencesKey("ai_enabled")
         val AI_PROVIDER = stringPreferencesKey("ai_provider")
         val AI_MODEL = stringPreferencesKey("ai_model")
@@ -155,10 +174,15 @@ class UserPreferencesRepository(private val context: Context) {
         val APP_FONT_CHOICE = stringPreferencesKey("app_font_choice")
         val REDUCE_MOTION_OVERRIDE = booleanPreferencesKey("reduce_motion_override")
         val HAPTICS_ENABLED = booleanPreferencesKey("haptics_enabled")
+        val TAX_PROFILE_JSON = stringPreferencesKey("tax_profile_json")
+        val DISMISSED_RECURRING_KEYS = stringSetPreferencesKey("dismissed_recurring_keys")
+        val DISMISSED_PRICE_ALERT_KEYS = stringSetPreferencesKey("dismissed_price_alert_keys")
+        val NOTIFY_WARRANTY = booleanPreferencesKey("notify_warranty")
+        val NOTIFY_PRICE_ALERTS = booleanPreferencesKey("notify_price_alerts")
         const val STATEMENT_TPL_PREFIX = "statement_tpl_"
     }
 
-    val preferences: Flow<UserPreferences> = context.dataStore.data.map { prefs ->
+    val preferences: Flow<UserPreferences> = dataStore.data.map { prefs ->
         val provider = prefs[Keys.AI_PROVIDER]?.let {
             runCatching { AiProviderType.valueOf(it) }.getOrNull()
         } ?: AiProviderType.GEMINI
@@ -183,6 +207,8 @@ class UserPreferencesRepository(private val context: Context) {
             notifySalaryReminders = prefs[Keys.NOTIFY_SALARY] ?: true,
             appLockEnabled = prefs[Keys.APP_LOCK_ENABLED] ?: false,
             hasAppPin = !prefs[Keys.APP_PIN_HASH].isNullOrEmpty(),
+            hasDecoyPin = !prefs[Keys.APP_DECOY_PIN_HASH].isNullOrEmpty(),
+            screenshotBlockingEnabled = prefs[Keys.BLOCK_SCREENSHOTS] ?: false,
             aiEnabled = prefs[Keys.AI_ENABLED] ?: false,
             aiProvider = provider,
             aiModelName = prefs[Keys.AI_MODEL]?.takeIf { it.isNotBlank() } ?: provider.defaultModel,
@@ -212,32 +238,61 @@ class UserPreferencesRepository(private val context: Context) {
             amoledBlackEnabled = false, // removed from UI; always standard dark
             appFontChoice = prefs[Keys.APP_FONT_CHOICE]?.takeIf { it.isNotBlank() } ?: "default",
             reduceMotionOverride = false, // removed from UI; system animator scale still respected
-            hapticsEnabled = prefs[Keys.HAPTICS_ENABLED] ?: true
+            hapticsEnabled = prefs[Keys.HAPTICS_ENABLED] ?: true,
+            taxProfileJson = prefs[Keys.TAX_PROFILE_JSON].orEmpty(),
+            dismissedRecurringKeys = prefs[Keys.DISMISSED_RECURRING_KEYS] ?: emptySet(),
+            dismissedPriceAlertKeys = prefs[Keys.DISMISSED_PRICE_ALERT_KEYS] ?: emptySet(),
+            notifyWarrantyReminders = prefs[Keys.NOTIFY_WARRANTY] ?: true,
+            notifyPriceAlerts = prefs[Keys.NOTIFY_PRICE_ALERTS] ?: true
         )
     }
 
+    suspend fun setTaxProfileJson(json: String) {
+        dataStore.edit { it[Keys.TAX_PROFILE_JSON] = json }
+    }
+
+    suspend fun dismissRecurringSuggestion(key: String) {
+        dataStore.edit { prefs ->
+            prefs[Keys.DISMISSED_RECURRING_KEYS] = (prefs[Keys.DISMISSED_RECURRING_KEYS] ?: emptySet()) + key
+        }
+    }
+
+    suspend fun dismissPriceAlert(key: String) {
+        dataStore.edit { prefs ->
+            prefs[Keys.DISMISSED_PRICE_ALERT_KEYS] = (prefs[Keys.DISMISSED_PRICE_ALERT_KEYS] ?: emptySet()) + key
+        }
+    }
+
+    suspend fun setNotifyWarrantyReminders(enabled: Boolean) {
+        dataStore.edit { it[Keys.NOTIFY_WARRANTY] = enabled }
+    }
+
+    suspend fun setNotifyPriceAlerts(enabled: Boolean) {
+        dataStore.edit { it[Keys.NOTIFY_PRICE_ALERTS] = enabled }
+    }
+
     suspend fun setThemeMode(mode: ThemeMode) {
-        context.dataStore.edit { it[Keys.THEME_MODE] = mode.name }
+        dataStore.edit { it[Keys.THEME_MODE] = mode.name }
     }
 
     suspend fun setDynamicColorEnabled(enabled: Boolean) {
-        context.dataStore.edit { it[Keys.DYNAMIC_COLOR] = enabled }
+        dataStore.edit { it[Keys.DYNAMIC_COLOR] = enabled }
     }
 
     suspend fun setAccentPalette(palette: AccentPalette) {
-        context.dataStore.edit { it[Keys.ACCENT_PALETTE] = palette.name }
+        dataStore.edit { it[Keys.ACCENT_PALETTE] = palette.name }
     }
 
     suspend fun setHideBalances(hide: Boolean) {
-        context.dataStore.edit { it[Keys.HIDE_BALANCES] = hide }
+        dataStore.edit { it[Keys.HIDE_BALANCES] = hide }
     }
 
     suspend fun setAutoPostHighConfidence(enabled: Boolean) {
-        context.dataStore.edit { it[Keys.AUTO_POST_HIGH_CONF] = enabled }
+        dataStore.edit { it[Keys.AUTO_POST_HIGH_CONF] = enabled }
     }
 
     suspend fun toggleNotificationPackage(packageName: String, enabled: Boolean) {
-        context.dataStore.edit { prefs ->
+        dataStore.edit { prefs ->
             val current = (prefs[Keys.ENABLED_NOTIF_APPS]
                 ?: DEFAULT_SUPPORTED_APPS.map { it.packageName }.toSet()).toMutableSet()
             if (enabled) current.add(packageName) else current.remove(packageName)
@@ -253,7 +308,7 @@ class UserPreferencesRepository(private val context: Context) {
         goal: Boolean? = null,
         salary: Boolean? = null
     ) {
-        context.dataStore.edit { prefs ->
+        dataStore.edit { prefs ->
             budget?.let { prefs[Keys.NOTIFY_BUDGET] = it }
             emi?.let { prefs[Keys.NOTIFY_EMI] = it }
             card?.let { prefs[Keys.NOTIFY_CARD] = it }
@@ -264,28 +319,98 @@ class UserPreferencesRepository(private val context: Context) {
     }
 
     suspend fun setAppLockPin(pin: String?) {
-        context.dataStore.edit { prefs ->
+        dataStore.edit { prefs ->
             if (pin.isNullOrBlank()) {
                 prefs[Keys.APP_LOCK_ENABLED] = false
                 prefs.remove(Keys.APP_PIN_HASH)
+                prefs.remove(Keys.APP_DECOY_PIN_HASH)
             } else {
-                prefs[Keys.APP_PIN_HASH] = KeystoreCryptoManager.hashPin(pin)
+                prefs[Keys.APP_PIN_HASH] = PinHasher.hash(pin)
                 prefs[Keys.APP_LOCK_ENABLED] = true
+                val existingDecoy = prefs[Keys.APP_DECOY_PIN_HASH]
+                if (existingDecoy != null && PinHasher.verify(pin, existingDecoy) is PinHasher.VerifyResult.Success) {
+                    prefs.remove(Keys.APP_DECOY_PIN_HASH)
+                }
             }
+            prefs.remove(Keys.APP_PIN_FAILED_ATTEMPTS)
+            prefs.remove(Keys.APP_PIN_LOCKED_UNTIL)
         }
+    }
+
+    /** Stores a separate decoy PIN; returns false if it matches the primary PIN. */
+    suspend fun setDecoyPin(pin: String?): Boolean {
+        if (pin.isNullOrBlank()) {
+            dataStore.edit { it.remove(Keys.APP_DECOY_PIN_HASH) }
+            return true
+        }
+        var rejected = false
+        dataStore.edit { prefs ->
+            val primaryHash = prefs[Keys.APP_PIN_HASH]
+            if (primaryHash != null && PinHasher.verify(pin, primaryHash) is PinHasher.VerifyResult.Success) {
+                rejected = true
+                return@edit
+            }
+            prefs[Keys.APP_DECOY_PIN_HASH] = PinHasher.hash(pin)
+        }
+        return !rejected
+    }
+
+    suspend fun setScreenshotBlockingEnabled(enabled: Boolean) {
+        dataStore.edit { it[Keys.BLOCK_SCREENSHOTS] = enabled }
     }
 
     suspend fun setAppLockEnabled(enabled: Boolean) {
-        context.dataStore.edit { it[Keys.APP_LOCK_ENABLED] = enabled }
+        dataStore.edit { it[Keys.APP_LOCK_ENABLED] = enabled }
     }
 
-    suspend fun verifyPin(pin: String): Boolean {
-        var matched = false
-        context.dataStore.edit { prefs ->
-            val saved = prefs[Keys.APP_PIN_HASH]
-            matched = saved != null && saved == KeystoreCryptoManager.hashPin(pin)
+    suspend fun verifyPin(pin: String): Boolean =
+        verifyPinDetailed(pin) is PinVerification.Success
+
+    /**
+     * Verifies a primary or decoy PIN and applies failed-attempt lockout. Legacy hashes are upgraded
+     * to PBKDF2 in place so existing users keep their PIN without a reset.
+     */
+    suspend fun verifyPinDetailed(pin: String): PinVerification {
+        var result: PinVerification = PinVerification.Failure(0, 0L)
+        dataStore.edit { prefs ->
+            val now = System.currentTimeMillis()
+            val lockedUntil = prefs[Keys.APP_PIN_LOCKED_UNTIL] ?: 0L
+            if (lockedUntil > now) {
+                result = PinVerification.Failure(0, lockedUntil - now)
+                return@edit
+            }
+            val primarySaved = prefs[Keys.APP_PIN_HASH]
+            val decoySaved = prefs[Keys.APP_DECOY_PIN_HASH]
+            if (primarySaved == null && decoySaved == null) {
+                result = PinVerification.Failure(0, 0L)
+                return@edit
+            }
+            val primaryCheck = primarySaved?.let { PinHasher.verify(pin, it) }
+            if (primaryCheck is PinHasher.VerifyResult.Success) {
+                if (primaryCheck.needsUpgrade) prefs[Keys.APP_PIN_HASH] = PinHasher.hash(pin)
+                prefs.remove(Keys.APP_PIN_FAILED_ATTEMPTS)
+                prefs.remove(Keys.APP_PIN_LOCKED_UNTIL)
+                result = PinVerification.Success(primaryCheck.needsUpgrade, isDecoy = false)
+                return@edit
+            }
+            val decoyCheck = decoySaved?.let { PinHasher.verify(pin, it) }
+            if (decoyCheck is PinHasher.VerifyResult.Success) {
+                if (decoyCheck.needsUpgrade) prefs[Keys.APP_DECOY_PIN_HASH] = PinHasher.hash(pin)
+                prefs.remove(Keys.APP_PIN_FAILED_ATTEMPTS)
+                prefs.remove(Keys.APP_PIN_LOCKED_UNTIL)
+                result = PinVerification.Success(decoyCheck.needsUpgrade, isDecoy = true)
+                return@edit
+            }
+            val attempts = (prefs[Keys.APP_PIN_FAILED_ATTEMPTS] ?: 0) + 1
+            prefs[Keys.APP_PIN_FAILED_ATTEMPTS] = attempts
+            val delay = PinHasher.lockDelayMillis(attempts)
+            if (delay > 0) prefs[Keys.APP_PIN_LOCKED_UNTIL] = now + delay
+            result = PinVerification.Failure(
+                remainingAttempts = (PinHasher.MAX_ATTEMPTS - attempts).coerceAtLeast(0),
+                lockRemainingMillis = delay
+            )
         }
-        return matched
+        return result
     }
 
     /**
@@ -305,7 +430,7 @@ class UserPreferencesRepository(private val context: Context) {
         shareDebt: Boolean
     ) {
         val keys = (getAiKeys() - removedKeys + newKeys.mapValues { it.value.trim() }).filterValues { it.isNotBlank() }
-        context.dataStore.edit { prefs ->
+        dataStore.edit { prefs ->
             prefs[Keys.AI_ENABLED] = enabled
             prefs[Keys.AI_PROVIDER] = primary.name
             prefs[Keys.AI_BASE_URL] = baseUrl.ifBlank { primary.defaultBaseUrl }
@@ -322,7 +447,7 @@ class UserPreferencesRepository(private val context: Context) {
     }
 
     suspend fun disconnectAi() {
-        context.dataStore.edit { prefs ->
+        dataStore.edit { prefs ->
             prefs[Keys.AI_ENABLED] = false
             prefs[Keys.AI_CONSENT] = false
             prefs.remove(Keys.AI_ENCRYPTED_KEY)
@@ -332,23 +457,23 @@ class UserPreferencesRepository(private val context: Context) {
         }
     }
 
-    suspend fun lastSeenVersion(): String = context.dataStore.data.first()[Keys.LAST_SEEN_VERSION].orEmpty()
-    suspend fun setLastSeenVersion(v: String) { context.dataStore.edit { it[Keys.LAST_SEEN_VERSION] = v } }
-    suspend fun dismissedUpdateTag(): String = context.dataStore.data.first()[Keys.DISMISSED_UPDATE_TAG].orEmpty()
-    suspend fun setDismissedUpdateTag(tag: String) { context.dataStore.edit { it[Keys.DISMISSED_UPDATE_TAG] = tag } }
+    suspend fun lastSeenVersion(): String = dataStore.data.first()[Keys.LAST_SEEN_VERSION].orEmpty()
+    suspend fun setLastSeenVersion(v: String) { dataStore.edit { it[Keys.LAST_SEEN_VERSION] = v } }
+    suspend fun dismissedUpdateTag(): String = dataStore.data.first()[Keys.DISMISSED_UPDATE_TAG].orEmpty()
+    suspend fun setDismissedUpdateTag(tag: String) { dataStore.edit { it[Keys.DISMISSED_UPDATE_TAG] = tag } }
 
     /** The AI chat (recent turns) as JSON, decrypted; empty when none. */
     suspend fun loadAiChat(): String =
-        context.dataStore.data.first()[Keys.AI_CHAT_ENC]?.takeIf { it.isNotBlank() }
+        dataStore.data.first()[Keys.AI_CHAT_ENC]?.takeIf { it.isNotBlank() }
             ?.let { runCatching { KeystoreCryptoManager.decrypt(it) }.getOrNull() }.orEmpty()
 
     suspend fun saveAiChat(json: String) {
-        context.dataStore.edit { if (json.isBlank()) it.remove(Keys.AI_CHAT_ENC) else it[Keys.AI_CHAT_ENC] = KeystoreCryptoManager.encrypt(json) }
+        dataStore.edit { if (json.isBlank()) it.remove(Keys.AI_CHAT_ENC) else it[Keys.AI_CHAT_ENC] = KeystoreCryptoManager.encrypt(json) }
     }
 
     /** Every saved API key by provider (decrypted, on-device only). A legacy single key counts as the primary's. */
     suspend fun getAiKeys(): Map<AiProviderType, String> {
-        val prefs = context.dataStore.data.first()
+        val prefs = dataStore.data.first()
         val map = mutableMapOf<AiProviderType, String>()
         prefs[Keys.AI_KEYS_ENC]?.takeIf { it.isNotBlank() }?.let { enc ->
             runCatching {
@@ -364,50 +489,50 @@ class UserPreferencesRepository(private val context: Context) {
     }
 
     suspend fun setDemoDataLoaded(loaded: Boolean) {
-        context.dataStore.edit { it[Keys.DEMO_DATA_LOADED] = loaded }
+        dataStore.edit { it[Keys.DEMO_DATA_LOADED] = loaded }
     }
 
     suspend fun setGmailConnected(connected: Boolean) {
-        context.dataStore.edit { it[Keys.GMAIL_CONNECTED] = connected }
+        dataStore.edit { it[Keys.GMAIL_CONNECTED] = connected }
     }
 
     suspend fun setGmailStatus(status: String) {
-        context.dataStore.edit { it[Keys.GMAIL_STATUS] = status }
+        dataStore.edit { it[Keys.GMAIL_STATUS] = status }
     }
 
     /** Name and DOB (DDMMYYYY) used only on-device to unlock statement PDFs; stored Keystore-encrypted. */
     suspend fun saveStatementIdentity(name: String, dobDdMmYyyy: String) {
-        context.dataStore.edit {
+        dataStore.edit {
             it[Keys.STATEMENT_IDENTITY_ENC] = KeystoreCryptoManager.encrypt("${name.trim()}|${dobDdMmYyyy.filter(Char::isDigit)}")
         }
     }
 
     suspend fun getStatementIdentity(): Pair<String, String>? {
-        val enc = context.dataStore.data.first()[Keys.STATEMENT_IDENTITY_ENC].orEmpty()
+        val enc = dataStore.data.first()[Keys.STATEMENT_IDENTITY_ENC].orEmpty()
         if (enc.isEmpty()) return null
         val plain = runCatching { KeystoreCryptoManager.decrypt(enc) }.getOrNull() ?: return null
         return plain.substringBefore('|') to plain.substringAfter('|', "")
     }
 
     suspend fun setLockedStatementBanks(codes: Set<String>) {
-        context.dataStore.edit { it[Keys.LOCKED_STATEMENT_BANKS] = codes }
+        dataStore.edit { it[Keys.LOCKED_STATEMENT_BANKS] = codes }
     }
 
     suspend fun setStatementBanksSeen(codes: Set<String>) {
-        context.dataStore.edit { it[Keys.STATEMENT_BANKS_SEEN] = codes }
+        dataStore.edit { it[Keys.STATEMENT_BANKS_SEEN] = codes }
     }
 
     /** Password recipe (e.g. "{NAME4}{last4}") for one bank + kind ("CARD"/"ACCOUNT"), Keystore-encrypted. Blank clears it. */
     suspend fun setStatementTemplate(bankCode: String, kind: String, template: String) {
         val key = stringPreferencesKey(Keys.STATEMENT_TPL_PREFIX + bankCode + "_" + kind)
-        context.dataStore.edit {
+        dataStore.edit {
             if (template.isBlank()) it.remove(key) else it[key] = KeystoreCryptoManager.encrypt(template)
         }
     }
 
     /** "CODE_KIND" to recipe. */
     suspend fun getStatementTemplates(): Map<String, String> =
-        context.dataStore.data.first().asMap().mapNotNull { (k, v) ->
+        dataStore.data.first().asMap().mapNotNull { (k, v) ->
             if (!k.name.startsWith(Keys.STATEMENT_TPL_PREFIX)) return@mapNotNull null
             val tpl = runCatching { KeystoreCryptoManager.decrypt(v as String) }.getOrNull() ?: return@mapNotNull null
             k.name.removePrefix(Keys.STATEMENT_TPL_PREFIX) to tpl
@@ -415,7 +540,7 @@ class UserPreferencesRepository(private val context: Context) {
 
     /** Merchant key to category id, learned from the user's own categorisations. */
     suspend fun getMerchantRules(): Map<String, String> {
-        val raw = context.dataStore.data.first()[Keys.MERCHANT_RULES].orEmpty()
+        val raw = dataStore.data.first()[Keys.MERCHANT_RULES].orEmpty()
         if (raw.isBlank()) return emptyMap()
         return runCatching {
             val o = org.json.JSONObject(raw)
@@ -425,11 +550,11 @@ class UserPreferencesRepository(private val context: Context) {
 
     suspend fun putMerchantRule(merchantKey: String, categoryId: String) {
         val rules = getMerchantRules() + (merchantKey to categoryId)
-        context.dataStore.edit { it[Keys.MERCHANT_RULES] = org.json.JSONObject(rules).toString() }
+        dataStore.edit { it[Keys.MERCHANT_RULES] = org.json.JSONObject(rules).toString() }
     }
 
     suspend fun setGoogleProfile(name: String, email: String, photoUrl: String?) {
-        context.dataStore.edit {
+        dataStore.edit {
             it[Keys.GOOGLE_NAME] = name
             it[Keys.GOOGLE_EMAIL] = email
             if (photoUrl.isNullOrBlank()) it.remove(Keys.GOOGLE_PHOTO) else it[Keys.GOOGLE_PHOTO] = photoUrl
@@ -437,32 +562,32 @@ class UserPreferencesRepository(private val context: Context) {
     }
 
     suspend fun clearGoogleProfile() {
-        context.dataStore.edit {
+        dataStore.edit {
             it.remove(Keys.GOOGLE_NAME); it.remove(Keys.GOOGLE_EMAIL); it.remove(Keys.GOOGLE_PHOTO)
         }
     }
 
-    suspend fun setBiometricEnabled(on: Boolean) { context.dataStore.edit { it[Keys.BIOMETRIC] = on } }
-    suspend fun setDriveBackupEnabled(on: Boolean) { context.dataStore.edit { it[Keys.DRIVE_BACKUP] = on } }
-    suspend fun setLastDriveBackup(stamp: String) { context.dataStore.edit { it[Keys.LAST_DRIVE_BACKUP] = stamp } }
+    suspend fun setBiometricEnabled(on: Boolean) { dataStore.edit { it[Keys.BIOMETRIC] = on } }
+    suspend fun setDriveBackupEnabled(on: Boolean) { dataStore.edit { it[Keys.DRIVE_BACKUP] = on } }
+    suspend fun setLastDriveBackup(stamp: String) { dataStore.edit { it[Keys.LAST_DRIVE_BACKUP] = stamp } }
 
     suspend fun setSyncOutboxEnabled(enabled: Boolean) {
-        context.dataStore.edit { it[Keys.SYNC_OUTBOX_ENABLED] = enabled }
+        dataStore.edit { it[Keys.SYNC_OUTBOX_ENABLED] = enabled }
     }
 
     suspend fun setAmoledBlackEnabled(enabled: Boolean) {
-        context.dataStore.edit { it[Keys.AMOLED_BLACK] = enabled }
+        dataStore.edit { it[Keys.AMOLED_BLACK] = enabled }
     }
 
     suspend fun setAppFontChoice(choice: String) {
-        context.dataStore.edit { it[Keys.APP_FONT_CHOICE] = choice }
+        dataStore.edit { it[Keys.APP_FONT_CHOICE] = choice }
     }
 
     suspend fun setReduceMotionOverride(enabled: Boolean) {
-        context.dataStore.edit { it[Keys.REDUCE_MOTION_OVERRIDE] = enabled }
+        dataStore.edit { it[Keys.REDUCE_MOTION_OVERRIDE] = enabled }
     }
 
     suspend fun setHapticsEnabled(enabled: Boolean) {
-        context.dataStore.edit { it[Keys.HAPTICS_ENABLED] = enabled }
+        dataStore.edit { it[Keys.HAPTICS_ENABLED] = enabled }
     }
 }

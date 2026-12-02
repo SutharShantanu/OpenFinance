@@ -136,3 +136,41 @@ enum class SyncState(val label: String) {
     SYNCED("Synced"),
     CONFLICT("Conflict")
 }
+
+@Serializable
+enum class InvestmentKind(val label: String) {
+    FD("Fixed Deposit"),
+    EPF("EPF / PF"),
+    NPS("NPS"),
+    MUTUAL_FUND("Mutual Fund"),
+    STOCK("Stocks & Equity"),
+    PPF("PPF"),
+    OTHER("Other Investment")
+}
+
+@Serializable
+enum class CompoundingFrequency(val label: String, val periodsPerYear: Int) {
+    MONTHLY("Monthly", 12),
+    QUARTERLY("Quarterly", 4),
+    YEARLY("Yearly", 1),
+    NONE("Market / NAV", 0)
+}
+
+@Serializable
+enum class FdPayoutMode(val label: String) {
+    CUMULATIVE("Cumulative (Reinvested)"),
+    MONTHLY_PAYOUT("Monthly Interest Payout"),
+    QUARTERLY_PAYOUT("Quarterly Interest Payout")
+}
+
+@Serializable
+enum class DebtDirection(val label: String) {
+    LENT("Lent (Owed to me)"),
+    BORROWED("Borrowed (I owe)")
+}
+
+@Serializable
+enum class TaxRegime(val label: String) {
+    NEW("New Regime"),
+    OLD("Old Regime")
+}

@@ -25,7 +25,9 @@ object BackupCryptoManager {
     private const val SALT_BYTES = 16
     private const val IV_BYTES = 12
     private const val KEY_BITS = 256
-    private const val ITERATIONS = 65536
+    internal const val ITERATIONS = 600_000
+    private const val MIN_ITERATIONS = 10_000
+    private const val MAX_ITERATIONS = 1_000_000
     private val json = Json { ignoreUnknownKeys = true; prettyPrint = true }
 
     fun encryptBackup(plainJson: String, passphrase: String): String {
@@ -40,6 +42,8 @@ object BackupCryptoManager {
         val cipherBytes = cipher.doFinal(plainJson.toByteArray(Charsets.UTF_8))
 
         val envelope = EncryptedBackupEnvelope(
+            formatVersion = 2,
+            iterations = ITERATIONS,
             saltBase64 = Base64.encodeToString(salt, Base64.NO_WRAP),
             ivBase64 = Base64.encodeToString(iv, Base64.NO_WRAP),
             ciphertextBase64 = Base64.encodeToString(cipherBytes, Base64.NO_WRAP)
@@ -49,6 +53,9 @@ object BackupCryptoManager {
 
     fun decryptBackup(envelopeJson: String, passphrase: String): String {
         val envelope = json.decodeFromString<EncryptedBackupEnvelope>(envelopeJson)
+        require(envelope.iterations in MIN_ITERATIONS..MAX_ITERATIONS) {
+            "Unsupported backup encryption cost."
+        }
         val salt = Base64.decode(envelope.saltBase64, Base64.NO_WRAP)
         val iv = Base64.decode(envelope.ivBase64, Base64.NO_WRAP)
         val cipherBytes = Base64.decode(envelope.ciphertextBase64, Base64.NO_WRAP)

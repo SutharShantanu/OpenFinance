@@ -74,6 +74,7 @@ import com.example.data.local.entity.RecurrenceFrequency
 import com.example.data.local.entity.RecurringPaymentEntity
 import com.example.data.local.entity.SalaryRecordEntity
 import com.example.data.local.entity.SavingsGoalEntity
+import com.example.domain.engine.installmentDate
 import com.example.domain.engine.LoanEmiCalculator
 import com.example.domain.engine.SalaryCalculator
 import com.example.domain.engine.VariablePayFrequency
@@ -461,23 +462,24 @@ fun CreateLoanSheet(
     /** Pre-fill from an EMI the app already tracks (name, monthly amount, day). */
     prefillName: String = "",
     prefillEmiPaise: Long? = null,
-    prefillDay: Int? = null
+    prefillDay: Int? = null,
+    existing: LoanEntity? = null
 ) {
-    var name by remember { mutableStateOf(prefillName) }
-    var lender by remember { mutableStateOf("") }
-    var principalText by remember { mutableStateOf("") }
-    var emiText by remember { mutableStateOf(prefillEmiPaise?.let { MoneyFormatter.paiseToEditableString(it) }.orEmpty()) }
-    var rateText by remember { mutableStateOf(if (prefillEmiPaise != null) "" else "9.5") }
-    var tenureText by remember { mutableStateOf(if (prefillEmiPaise != null) "" else "36") }
-    var paidText by remember { mutableStateOf("0") }
-    var dueDayText by remember { mutableStateOf((prefillDay ?: 5).toString()) }
-    var verifiedText by remember { mutableStateOf("") }
-    var loanType by remember { mutableStateOf(LoanType.PERSONAL) }
-    var rateType by remember { mutableStateOf(InterestRateType.FIXED) }
-    var linkedAcctId by remember { mutableStateOf(accounts.firstOrNull()?.id) }
+    var name by remember { mutableStateOf(existing?.name ?: prefillName) }
+    var lender by remember { mutableStateOf(existing?.lender.orEmpty()) }
+    var principalText by remember { mutableStateOf(existing?.originalPrincipalPaise?.let(MoneyFormatter::paiseToEditableString).orEmpty()) }
+    var emiText by remember { mutableStateOf((existing?.emiAmountPaise ?: prefillEmiPaise)?.let(MoneyFormatter::paiseToEditableString).orEmpty()) }
+    var rateText by remember { mutableStateOf(existing?.let { (it.interestRateBps / 100.0).toString() } ?: if (prefillEmiPaise != null) "" else "9.5") }
+    var tenureText by remember { mutableStateOf(existing?.tenureMonths?.toString() ?: if (prefillEmiPaise != null) "" else "36") }
+    var dueDayText by remember { mutableStateOf((existing?.paymentDayOfMonth ?: prefillDay ?: 5).toString()) }
+    var firstMonth by remember { mutableStateOf(DateUtils.monthKeyFromMillis(existing?.startDateMillis ?: System.currentTimeMillis())) }
+    var verifiedText by remember { mutableStateOf(existing?.verifiedOutstandingPaise?.let(MoneyFormatter::paiseToEditableString).orEmpty()) }
+    var loanType by remember { mutableStateOf(LoanType.entries.firstOrNull { it.name == existing?.loanType } ?: LoanType.PERSONAL) }
+    var rateType by remember { mutableStateOf(InterestRateType.entries.firstOrNull { it.name == existing?.rateType } ?: InterestRateType.FIXED) }
+    var linkedAcctId by remember { mutableStateOf(existing?.linkedAccountId) }
     var errorMsg by remember { mutableStateOf<String?>(null) }
 
-    PlanningModalSheet(title = "Add loan / EMI", onDismiss = onDismiss) {
+    PlanningModalSheet(title = if (existing == null) "Add loan / EMI" else "Edit loan details", onDismiss = onDismiss) {
         OutlinedTextField(
             value = name,
             onValueChange = { name = it; errorMsg = null },
@@ -539,21 +541,19 @@ fun CreateLoanSheet(
                 singleLine = true
             )
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedTextField(
-                value = paidText,
-                onValueChange = { paidText = it.filter(Char::isDigit); errorMsg = null },
-                label = { Text("Paid EMIs") },
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                modifier = Modifier.weight(1f),
-                singleLine = true
-            )
-        }
+        OutlinedTextField(
+            value = firstMonth,
+            onValueChange = { firstMonth = it; errorMsg = null },
+            label = { Text("First EMI month") },
+            placeholder = { Text("YYYY-MM") },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth()
+        )
         // Day of the month the EMI is debited: a dial, since it's a value you turn to rather than type.
         com.example.ui.components.RotaryDial(
-            value = dueDayText.toIntOrNull()?.coerceIn(1, 28) ?: 5,
+            value = dueDayText.toIntOrNull()?.coerceIn(1, 31) ?: 5,
             onValueChange = { dueDayText = it.toString(); errorMsg = null },
-            range = 1..28,
+            range = 1..31,
             label = "EMI day of the month",
             format = { d -> d.toString() + when { d in 11..13 -> "th"; d % 10 == 1 -> "st"; d % 10 == 2 -> "nd"; d % 10 == 3 -> "rd"; else -> "th" } }
         )
@@ -613,20 +613,23 @@ fun CreateLoanSheet(
                     return@Button
                 }
                 val tenure = tenureText.toIntOrNull()
-                if (tenure == null || tenure < 1) {
-                    errorMsg = "Tenure must be at least 1 month."
+                if (tenure == null || tenure !in 1..1200 || tenure < (existing?.installmentPayments?.keys?.maxOrNull() ?: 0)) {
+                    errorMsg = "Enter 1–1,200 months and include every linked installment."
                     return@Button
                 }
-                val paid = paidText.toIntOrNull()
-                if (paid == null || paid !in 0..tenure) {
-                    errorMsg = "Paid EMIs must be between 0 and tenure ($tenure)."
+                if (!Regex("""[1-9][0-9]{3}-(0[1-9]|1[0-2])""").matches(firstMonth)) {
+                    errorMsg = "Enter the first EMI month as YYYY-MM."
                     return@Button
                 }
                 val dueDay = dueDayText.toIntOrNull()
-                if (dueDay == null || dueDay !in 1..28) {
-                    errorMsg = "EMI due day must be between 1 and 28."
+                if (dueDay == null || dueDay !in 1..31) {
+                    errorMsg = "Choose the EMI due day."
                     return@Button
                 }
+                val start = java.util.Calendar.getInstance().apply {
+                    timeInMillis = DateUtils.monthBounds(firstMonth).first
+                    set(java.util.Calendar.DAY_OF_MONTH, dueDay.coerceAtMost(getActualMaximum(java.util.Calendar.DAY_OF_MONTH)))
+                }.timeInMillis
                 val verified = if (verifiedText.isBlank()) {
                     null
                 } else {
@@ -639,6 +642,11 @@ fun CreateLoanSheet(
                 val emi = emiGiven ?: LoanEmiCalculator.calculateMonthlyEmiPaise(principal, rateBps, tenure)
                 onSave(
                     LoanEntity(
+                        id = existing?.id ?: java.util.UUID.randomUUID().toString(),
+                        createdAt = existing?.createdAt ?: System.currentTimeMillis(),
+                        revision = existing?.revision ?: 0,
+                        isDemoData = existing?.isDemoData ?: false,
+                        verifiedAsOfMillis = existing?.verifiedAsOfMillis?.takeIf { existing.verifiedOutstandingPaise == verified },
                         name = name.trim(),
                         lender = lender.trim().ifBlank { "Bank" },
                         loanType = loanType.name,
@@ -647,9 +655,9 @@ fun CreateLoanSheet(
                         interestRateBps = rateBps,
                         rateType = rateType.name,
                         emiAmountPaise = emi,
-                        startDateMillis = DateUtils.addMonths(System.currentTimeMillis(), -paid),
+                        startDateMillis = start,
                         tenureMonths = tenure,
-                        paidInstallments = paid,
+                        paidInstallments = existing?.paidInstallments ?: 0,
                         paymentDayOfMonth = dueDay,
                         linkedAccountId = linkedAcctId
                     )
@@ -1330,13 +1338,19 @@ fun PickPaymentTransactionSheet(
     expectedPaise: Long,
     candidates: List<com.example.data.local.entity.TransactionEntity>,
     hideBalances: Boolean,
-    onPick: (com.example.data.local.entity.TransactionEntity) -> Unit,
+    loan: LoanEntity?,
+    error: String?,
+    onPick: (com.example.data.local.entity.TransactionEntity, Int?) -> Unit,
     onDismiss: () -> Unit
 ) {
-    // Exact or near amount first (±₹1), then most recent.
-    val sorted = androidx.compose.runtime.remember(candidates, expectedPaise) {
+    val unmatched = remember(loan) { loan?.let { l -> (1..l.tenureMonths).filterNot(l::isInstallmentPaid) }.orEmpty() }
+    var number by remember(loan?.id, unmatched) { mutableStateOf(unmatched.firstOrNull()) }
+    var choosing by remember { mutableStateOf(false) }
+    val due = number?.let { loan?.installmentDate(it) }
+    val sorted = remember(candidates, expectedPaise, due) {
         candidates.sortedWith(
             compareBy<com.example.data.local.entity.TransactionEntity> { kotlin.math.abs(it.amountPaise - expectedPaise) > 100 }
+                .thenBy { if (due == null) 0L else kotlin.math.abs(it.timestampMillis - due) }
                 .thenByDescending { it.timestampMillis }
         )
     }
@@ -1352,9 +1366,25 @@ fun PickPaymentTransactionSheet(
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
+            if (loan != null) {
+                androidx.compose.foundation.layout.Box {
+                    androidx.compose.material3.OutlinedButton(onClick = { choosing = true }, enabled = unmatched.isNotEmpty()) {
+                        Text(number?.let { "EMI $it · ${DateUtils.formatShortDate(loan.installmentDate(it))}" } ?: "All installments linked")
+                    }
+                    androidx.compose.material3.DropdownMenu(choosing, { choosing = false }, modifier = Modifier.heightIn(max = 320.dp)) {
+                        unmatched.forEach { n ->
+                            androidx.compose.material3.DropdownMenuItem(
+                                text = { Text("EMI $n · ${DateUtils.formatShortDate(loan.installmentDate(n))}") },
+                                onClick = { number = n; choosing = false }
+                            )
+                        }
+                    }
+                }
+            }
+            SheetErrorText(error)
             if (sorted.isEmpty()) {
                 Text(
-                    "No unlinked debits in the last 75 days. Sync bank SMS first, then try again.",
+                    "No unlinked, confirmed debits. Sync bank SMS or import the bank transaction.",
                     style = MaterialTheme.typography.bodyMedium,
                     modifier = Modifier.padding(vertical = 24.dp)
                 )
@@ -1372,7 +1402,7 @@ fun PickPaymentTransactionSheet(
                             headline = tx.merchant.ifBlank { tx.description.ifBlank { "Transaction" } },
                             supporting = com.example.core.util.DateUtils.formatShortDate(tx.timestampMillis) +
                                 if (match) " · amount matches" else "",
-                            onClick = { onPick(tx) },
+                            onClick = { if (loan == null || number != null) onPick(tx, number) },
                             trailing = {
                                 Text(
                                     com.example.core.util.MoneyFormatter.formatPaise(tx.amountPaise, masked = hideBalances),
@@ -1388,11 +1418,11 @@ fun PickPaymentTransactionSheet(
     }
 }
 
-private enum class HistoryKind { Due, Upcoming, Paid, Started }
+private enum class HistoryKind { Due, Upcoming, Unmatched, Paid, Started }
 
 /** One line of a loan's history. */
 private data class LoanHistoryRow(
-    val title: String, val detail: String, val millis: Long, val amountPaise: Long, val kind: HistoryKind, val split: String = ""
+    val title: String, val detail: String, val millis: Long, val amountPaise: Long, val kind: HistoryKind, val split: String = "", val transactionId: String? = null
 )
 
 /**
@@ -1406,6 +1436,7 @@ fun LoanHistorySheet(
     transactions: List<com.example.data.local.entity.TransactionEntity>,
     cards: List<com.example.domain.engine.CreditCardSummary>,
     masked: Boolean,
+    onUnlink: (String) -> Unit,
     onDismiss: () -> Unit
 ) {
     val rows = androidx.compose.runtime.remember(loan, transactions, cards, masked) { loanHistory(loan, transactions, cards, masked) }
@@ -1414,6 +1445,7 @@ fun LoanHistorySheet(
     val sections = listOf(
         "NEXT" to rows.filter { it.kind == HistoryKind.Due },
         "COMING UP" to rows.filter { it.kind == HistoryKind.Upcoming },
+        "MISSING PAYMENT MATCH" to rows.filter { it.kind == HistoryKind.Unmatched },
         "PAID" to rows.filter { it.kind == HistoryKind.Paid },
         "HOW IT STARTED" to rows.filter { it.kind == HistoryKind.Started }
     ).filter { it.second.isNotEmpty() }
@@ -1431,7 +1463,7 @@ fun LoanHistorySheet(
                         Text(loan.lender, style = MaterialTheme.typography.labelLarge)
                         Text("PAID SO FAR", style = com.example.ui.theme.ExpressiveTextStyles.eyebrow)
                         Row(verticalAlignment = androidx.compose.ui.Alignment.Bottom) {
-                            Text(money(loan.emiAmountPaise * loan.paidInstallments), style = MaterialTheme.typography.headlineMedium, fontFamily = com.example.ui.theme.MoneyFontFamily)
+                            Text(money(loan.paidAmountPaise), style = MaterialTheme.typography.headlineMedium, fontFamily = com.example.ui.theme.MoneyFontFamily)
                             Text(
                                 "  of ${money(com.example.domain.engine.LoanEmiCalculator.generateSchedule(loan).sumOf { it.emiPaise }.takeIf { it > 0 } ?: (loan.emiAmountPaise * loan.tenureMonths))}",
                                 style = MaterialTheme.typography.bodyMedium,
@@ -1466,7 +1498,7 @@ fun LoanHistorySheet(
                         modifier = Modifier.padding(top = 16.dp, bottom = 8.dp)
                     )
                 }
-                items(list.size) { idx -> TimelineRow(list[idx], isLast = idx == list.lastIndex, amount = money(list[idx].amountPaise)) }
+                items(list.size) { idx -> TimelineRow(list[idx], isLast = idx == list.lastIndex, amount = money(list[idx].amountPaise), onUnlink = onUnlink) }
             }
         }
     }
@@ -1481,10 +1513,10 @@ private fun SummaryChip(text: String) {
 
 /** Timeline entry: a status dot (with a line to the next entry) and the instalment's details. */
 @Composable
-private fun TimelineRow(r: LoanHistoryRow, isLast: Boolean, amount: String) {
+private fun TimelineRow(r: LoanHistoryRow, isLast: Boolean, amount: String, onUnlink: (String) -> Unit) {
     val style: Triple<androidx.compose.ui.graphics.vector.ImageVector, androidx.compose.ui.graphics.Color, androidx.compose.ui.graphics.Color> = when (r.kind) {
         HistoryKind.Paid -> Triple(androidx.compose.material.icons.Icons.Filled.Check, MaterialTheme.colorScheme.primary, MaterialTheme.colorScheme.onPrimary)
-        HistoryKind.Due -> Triple(androidx.compose.material.icons.Icons.Filled.Schedule, MaterialTheme.colorScheme.tertiary, MaterialTheme.colorScheme.onTertiary)
+        HistoryKind.Unmatched, HistoryKind.Due -> Triple(androidx.compose.material.icons.Icons.Filled.Schedule, MaterialTheme.colorScheme.tertiary, MaterialTheme.colorScheme.onTertiary)
         HistoryKind.Upcoming -> Triple(androidx.compose.material.icons.Icons.Filled.Event, MaterialTheme.colorScheme.surfaceContainerHighest, MaterialTheme.colorScheme.onSurfaceVariant)
         HistoryKind.Started -> Triple(androidx.compose.material.icons.Icons.Filled.ShoppingBag, MaterialTheme.colorScheme.secondary, MaterialTheme.colorScheme.onSecondary)
     }
@@ -1508,6 +1540,7 @@ private fun TimelineRow(r: LoanHistoryRow, isLast: Boolean, amount: String) {
                 Text(r.title, style = MaterialTheme.typography.titleSmall)
                 Text(DateUtils.formatShortDate(r.millis), style = MaterialTheme.typography.bodySmall, fontFamily = com.example.ui.theme.MoneyFontFamily, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 if (r.detail.isNotBlank()) Text(r.detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                r.transactionId?.let { id -> androidx.compose.material3.TextButton(onClick = { onUnlink(id) }) { Text("Unlink payment") } }
                 if (r.split.isNotBlank()) Text(r.split, style = MaterialTheme.typography.bodySmall, fontFamily = com.example.ui.theme.MoneyFontFamily, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             Text(amount, style = MaterialTheme.typography.titleSmall, fontFamily = com.example.ui.theme.MoneyFontFamily)
@@ -1530,28 +1563,30 @@ private fun loanHistory(
     val day = 86_400_000L
     val card = cards.firstOrNull { loan.lender.endsWith("••${it.card.lastFourDigits}") }
     // Card EMIs fall on their booking day (or the statement day); other loans on their payment day.
-    val dueDay = loan.paymentDayOfMonth
-    fun instalmentDate(i: Int): Long {
-        val month = DateUtils.addMonths(loan.startDateMillis, i - 1)
-        return java.util.Calendar.getInstance().apply {
-            timeInMillis = month
-            set(java.util.Calendar.DAY_OF_MONTH, dueDay.coerceIn(1, getActualMaximum(java.util.Calendar.DAY_OF_MONTH)))
-        }.timeInMillis
-    }
     val billedOn = card?.let { "Billed on ${it.card.bankName} ••${it.card.lastFourDigits}" }
     val rows = mutableListOf<LoanHistoryRow>()
-    for (n in loan.paidInstallments + 1..loan.tenureMonths) {
-        val kind = if (n == loan.paidInstallments + 1) HistoryKind.Due else HistoryKind.Upcoming
-        rows += LoanHistoryRow("EMI $n of ${loan.tenureMonths}", billedOn ?: "Auto-debit", instalmentDate(n), loan.emiAmountPaise, kind, split(n))
-    }
-    for (i in loan.paidInstallments downTo 1) {
-        val paidBy = live.firstOrNull { it.notes.contains("${loan.name} EMI #$i") }
+    val today = java.util.Calendar.getInstance().apply {
+        set(java.util.Calendar.HOUR_OF_DAY, 0); set(java.util.Calendar.MINUTE, 0)
+        set(java.util.Calendar.SECOND, 0); set(java.util.Calendar.MILLISECOND, 0)
+    }.timeInMillis
+    var nextShown = false
+    for (n in 1..loan.tenureMonths) {
+        val due = loan.installmentDate(n)
+        val tx = loan.installmentPayments?.get(n)
+        val kind = when {
+            loan.isInstallmentPaid(n) -> HistoryKind.Paid
+            due < today -> HistoryKind.Unmatched
+            nextShown -> HistoryKind.Upcoming
+            else -> HistoryKind.Due.also { nextShown = true }
+        }
         val detail = when {
-            paidBy != null -> "Paid via ${paidBy.merchant.ifBlank { "bank debit" }}"
+            tx != null -> "Paid via ${tx.merchant.ifBlank { "bank debit" }} · due ${DateUtils.formatDayMonth(due)}"
             billedOn != null -> billedOn
+            kind == HistoryKind.Unmatched -> "No linked debit"
             else -> ""
         }
-        rows += LoanHistoryRow("EMI $i of ${loan.tenureMonths}", detail, paidBy?.timestampMillis ?: instalmentDate(i), paidBy?.amountPaise ?: loan.emiAmountPaise, HistoryKind.Paid, split(i))
+        rows += LoanHistoryRow("EMI $n of ${loan.tenureMonths}", detail, tx?.timestampMillis ?: due,
+            tx?.amountPaise ?: loan.emiAmountPaise, kind, split(n), tx?.id)
     }
     // Where it started: the card purchase converted to EMI (amount within Rs 100, within 60 days of booking).
     val origin = if (card != null) live.filter {

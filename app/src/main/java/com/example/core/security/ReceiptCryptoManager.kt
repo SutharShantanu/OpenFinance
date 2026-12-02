@@ -1,0 +1,126 @@
+package com.example.core.security
+
+import android.content.Context
+import android.net.Uri
+import android.provider.OpenableColumns
+import androidx.core.content.FileProvider
+import java.io.ByteArrayOutputStream
+import java.io.DataInputStream
+import java.io.DataOutputStream
+import java.io.File
+import java.util.UUID
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
+
+@Serializable
+data class EncryptedReceiptMeta(
+    val displayName: String,
+    val mimeType: String
+)
+
+data class DecryptedReceipt(
+    val meta: EncryptedReceiptMeta,
+    val previewFile: File
+)
+
+/**
+ * Encrypts receipt images and PDFs locally using the AndroidKeyStore AES-256-GCM key before storing
+ * them inside private app storage under `openfinance-receipt:///<id>`.
+ */
+object ReceiptCryptoManager {
+
+    const val SCHEME_PREFIX = "openfinance-receipt:///"
+    private const val DIR_NAME = "encrypted_receipts"
+    private const val PREVIEW_DIR_NAME = "receipt_preview"
+    private const val MAX_ATTACHMENT_BYTES = 15 * 1024 * 1024 // 15 MiB safety cap
+
+    private val json = Json { ignoreUnknownKeys = true }
+
+    fun isEncryptedReceiptUri(uri: String?): Boolean =
+        uri != null && uri.startsWith(SCHEME_PREFIX)
+
+    fun extractAttachmentId(receiptUri: String): String =
+        receiptUri.removePrefix(SCHEME_PREFIX).trim()
+
+    fun packEnvelope(meta: EncryptedReceiptMeta, payloadBytes: ByteArray): ByteArray {
+        val metaBytes = json.encodeToString(meta).toByteArray(Charsets.UTF_8)
+        val baos = ByteArrayOutputStream(4 + metaBytes.size + payloadBytes.size)
+        DataOutputStream(baos).use { out ->
+            out.writeInt(metaBytes.size)
+            out.write(metaBytes)
+            out.write(payloadBytes)
+        }
+        return baos.toByteArray()
+    }
+
+    fun unpackEnvelope(packetBytes: ByteArray): Pair<EncryptedReceiptMeta, ByteArray>? = runCatching {
+        DataInputStream(packetBytes.inputStream()).use { inp ->
+            val metaLen = inp.readInt()
+            if (metaLen <= 0 || metaLen > 32_768) return@runCatching null
+            val metaBytes = ByteArray(metaLen)
+            inp.readFully(metaBytes)
+            val payload = inp.readBytes()
+            val meta = json.decodeFromString<EncryptedReceiptMeta>(String(metaBytes, Charsets.UTF_8))
+            meta to payload
+        }
+    }.getOrNull()
+
+    fun importFromUri(context: Context, sourceUri: Uri): String {
+        val resolver = context.contentResolver
+        val displayName = resolver.query(sourceUri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+            if (c.moveToFirst()) c.getString(0) else null
+        }?.takeIf { it.isNotBlank() } ?: sourceUri.lastPathSegment ?: "receipt"
+        val mimeType = resolver.getType(sourceUri) ?: if (displayName.endsWith(".pdf", ignoreCase = true)) {
+            "application/pdf"
+        } else {
+            "image/jpeg"
+        }
+
+        val rawBytes = resolver.openInputStream(sourceUri)?.use { it.readBytes() }
+            ?: error("Could not read receipt attachment.")
+        require(rawBytes.size <= MAX_ATTACHMENT_BYTES) {
+            "Attachment is larger than 15 MB."
+        }
+
+        val packet = packEnvelope(EncryptedReceiptMeta(displayName, mimeType), rawBytes)
+        val encrypted = KeystoreCryptoManager.encryptBytes(packet)
+
+        val dir = File(context.filesDir, DIR_NAME).apply { mkdirs() }
+        val id = UUID.randomUUID().toString()
+        File(dir, "$id.enc").writeBytes(encrypted)
+        return "$SCHEME_PREFIX$id"
+    }
+
+    fun loadDecryptedPreview(context: Context, receiptUri: String): DecryptedReceipt? {
+        if (!isEncryptedReceiptUri(receiptUri)) return null
+        val id = extractAttachmentId(receiptUri)
+        if (!id.matches(Regex("[A-Za-z0-9\\-_]+"))) return null
+        val encFile = File(File(context.filesDir, DIR_NAME), "$id.enc")
+        if (!encFile.exists()) return null
+
+        val plainPacket = KeystoreCryptoManager.decryptBytes(encFile.readBytes()) ?: return null
+        val (meta, payload) = unpackEnvelope(plainPacket) ?: return null
+        val ext = when {
+            meta.mimeType.contains("pdf", ignoreCase = true) || meta.displayName.endsWith(".pdf", true) -> ".pdf"
+            meta.mimeType.contains("png", ignoreCase = true) || meta.displayName.endsWith(".png", true) -> ".png"
+            else -> ".jpg"
+        }
+        val previewDir = File(context.cacheDir, PREVIEW_DIR_NAME).apply { mkdirs() }
+        val previewFile = File(previewDir, "$id$ext")
+        previewFile.writeBytes(payload)
+        return DecryptedReceipt(meta = meta, previewFile = previewFile)
+    }
+
+    fun shareableUriForPreviewFile(context: Context, previewFile: File): Uri =
+        FileProvider.getUriForFile(context, "${context.packageName}.updates", previewFile)
+
+    fun deleteEncryptedReceipt(context: Context, receiptUri: String?) {
+        if (!isEncryptedReceiptUri(receiptUri)) return
+        val id = extractAttachmentId(receiptUri!!)
+        if (!id.matches(Regex("[A-Za-z0-9\\-_]+"))) return
+        File(File(context.filesDir, DIR_NAME), "$id.enc").delete()
+        File(File(context.cacheDir, PREVIEW_DIR_NAME), "$id.jpg").delete()
+        File(File(context.cacheDir, PREVIEW_DIR_NAME), "$id.png").delete()
+        File(File(context.cacheDir, PREVIEW_DIR_NAME), "$id.pdf").delete()
+    }
+}
