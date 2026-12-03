@@ -208,7 +208,8 @@ class UserPreferencesRepository(
             appLockEnabled = prefs[Keys.APP_LOCK_ENABLED] ?: false,
             hasAppPin = !prefs[Keys.APP_PIN_HASH].isNullOrEmpty(),
             hasDecoyPin = !prefs[Keys.APP_DECOY_PIN_HASH].isNullOrEmpty(),
-            screenshotBlockingEnabled = prefs[Keys.BLOCK_SCREENSHOTS] ?: false,
+            // Until the user makes an explicit choice, follow App lock: it defaults to on with the lock.
+            screenshotBlockingEnabled = prefs[Keys.BLOCK_SCREENSHOTS] ?: (prefs[Keys.APP_LOCK_ENABLED] ?: false),
             aiEnabled = prefs[Keys.AI_ENABLED] ?: false,
             aiProvider = provider,
             aiModelName = prefs[Keys.AI_MODEL]?.takeIf { it.isNotBlank() } ?: provider.defaultModel,

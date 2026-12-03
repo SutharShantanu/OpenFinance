@@ -155,11 +155,15 @@ data class LoanEntity @Ignore constructor(
     )
 
     fun isInstallmentPaid(number: Int): Boolean =
-        installmentPayments?.containsKey(number) ?: (number in 1..paidInstallments)
+        number in 1..paidInstallments || installmentPayments?.containsKey(number) == true
 
     val nextUnmatchedInstallment: Int?
         @Ignore get() = (1..tenureMonths).firstOrNull { !isInstallmentPaid(it) }
 
     val paidAmountPaise: Long
-        @Ignore get() = installmentPayments?.values?.sumOf { it.amountPaise } ?: (emiAmountPaise * paidInstallments)
+        @Ignore get() {
+            val counted = emiAmountPaise * paidInstallments
+            val linked = installmentPayments?.values?.sumOf { it.amountPaise } ?: 0L
+            return maxOf(counted, linked)
+        }
 }

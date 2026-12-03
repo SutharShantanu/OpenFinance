@@ -19,7 +19,9 @@ import com.example.domain.engine.LoanEmiCalculator
 import com.example.domain.engine.SalaryCalculator
 import com.example.domain.engine.TransactionParserEngine
 import com.example.domain.engine.VariablePayFrequency
+import com.example.domain.engine.withPayments
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -118,6 +120,36 @@ class OpenFinanceEngineTest {
         val nextPrincipal = LoanEmiCalculator.nextInstallmentPrincipalPaise(verifiedLoan)
         assertTrue(nextPrincipal > 0L)
         assertTrue(nextPrincipal < verifiedLoan.emiAmountPaise)
+    }
+
+    @Test
+    fun `loan withPayments preserves pre-existing paid count and extends with linked debits`() {
+        val baseLoan = LoanEntity(
+            id = "loan_propelld",
+            name = "Education Loan",
+            lender = "Propelld",
+            originalPrincipalPaise = 213_000_00L,
+            interestRateBps = 1200,
+            emiAmountPaise = 833_300L,
+            startDateMillis = 1_757_000_000_000L,
+            tenureMonths = 36,
+            paidInstallments = 15
+        )
+        val debit16 = TransactionEntity(
+            id = "tx_16",
+            amountPaise = 833_300L,
+            type = TransactionType.EXPENSE.name,
+            paymentTarget = "loan:loan_propelld",
+            paymentInstallment = 16
+        )
+        val updated = baseLoan.withPayments(listOf(debit16))
+        assertEquals(16, updated.paidInstallments)
+        assertTrue(updated.isInstallmentPaid(1))
+        assertTrue(updated.isInstallmentPaid(15))
+        assertTrue(updated.isInstallmentPaid(16))
+        assertFalse(updated.isInstallmentPaid(17))
+        assertEquals(17, updated.nextUnmatchedInstallment)
+        assertEquals(16L * 833_300L, updated.paidAmountPaise)
     }
 
     @Test

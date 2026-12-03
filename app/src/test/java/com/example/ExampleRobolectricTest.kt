@@ -157,14 +157,15 @@ class ExampleRobolectricTest {
         val txCountBefore = db.dao().getTransactionsOnce().size
         assertTrue(repo.markNextEmiPaid(loan, emiDebit))
         val updatedLoan = db.dao().observeLoans().first().first { it.id == "loan_1" }
-        // Paid count comes only from linked debits, never from a typed-in starting count.
-        assertEquals(1, updatedLoan.paidInstallments)
+        // Stored paid count marks pre-existing EMIs (1..10); the first linked debit advances it to 11.
+        assertEquals(11, updatedLoan.paidInstallments)
+        assertTrue(updatedLoan.isInstallmentPaid(11))
         // Linked, not invented: no new transaction, and the picked one is tagged.
         assertEquals(txCountBefore, db.dao().getTransactionsOnce().size)
         assertEquals("loan:loan_1", db.dao().getTransactionById("tx_emi")!!.paymentTarget)
         // One debit pays one EMI: a second claim on the same transaction is refused.
         assertTrue(!repo.markNextEmiPaid(loan, emiDebit))
-        assertEquals(1, db.dao().observeLoans().first().first { it.id == "loan_1" }.paidInstallments)
+        assertEquals(11, db.dao().observeLoans().first().first { it.id == "loan_1" }.paidInstallments)
         assertTrue(LoanEmiCalculator.effectiveOutstandingPaise(updatedLoan) < 800_000_00L)
 
         prefsRepo.setAutoPostHighConfidence(true)

@@ -169,6 +169,13 @@ class BackupAndSecurityTest {
         val wrongResult = prefsRepo.verifyPinDetailed("0000")
         assertTrue(wrongResult is PinVerification.Failure)
 
+        // Screenshot blocking follows App Lock by default until explicitly toggled off.
+        assertTrue(prefsRepo.preferences.first().screenshotBlockingEnabled)
+        prefsRepo.setScreenshotBlockingEnabled(false)
+        val afterDisable = prefsRepo.preferences.first()
+        assertTrue(afterDisable.appLockEnabled)
+        assertFalse(afterDisable.screenshotBlockingEnabled)
+
         // Cleanup so subsequent runs stay independent.
         prefsRepo.setAppLockPin(null)
     }

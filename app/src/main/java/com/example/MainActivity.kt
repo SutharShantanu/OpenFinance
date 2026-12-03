@@ -139,9 +139,9 @@ class MainActivity : ComponentActivity() {
             }
 
             // Keep balances and transactions out of screenshots, screen recordings and the recents
-            // thumbnail whenever app lock or explicit privacy screenshot blocking is enabled.
-            val secureWindow = prefs.appLockEnabled ||
-                prefs.screenshotBlockingEnabled ||
+            // thumbnail while screenshot protection is on. The user controls it in Settings; it
+            // defaults to on while App lock is enabled until they choose otherwise.
+            val secureWindow = prefs.screenshotBlockingEnabled ||
                 activePrefs.screenshotBlockingEnabled
             LaunchedEffect(secureWindow) {
                 if (secureWindow) {

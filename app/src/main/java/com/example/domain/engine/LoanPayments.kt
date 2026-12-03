@@ -49,7 +49,10 @@ fun LoanEntity.withPayments(rows: List<TransactionEntity>): LoanEntity {
         val number = tx.paymentInstallment ?: installmentNear(tx.timestampMillis) ?: continue
         if (number in 1..tenureMonths && number !in payments) payments[number] = tx
     }
-    return copy(paidInstallments = payments.size, installmentPayments = payments)
+    // Stored count is the user's starting point ("N EMIs were already paid when I added this loan");
+    // linked debits extend it. A debit can therefore never reduce the user's stated progress.
+    val paidThrough = maxOf(paidInstallments.coerceIn(0, tenureMonths), payments.keys.maxOrNull() ?: 0)
+    return copy(paidInstallments = paidThrough, installmentPayments = payments)
 }
 
 /** Require a lender receipt, one matching loan and one bank debit. Amount alone is insufficient. */

@@ -471,6 +471,7 @@ fun CreateLoanSheet(
     var emiText by remember { mutableStateOf((existing?.emiAmountPaise ?: prefillEmiPaise)?.let(MoneyFormatter::paiseToEditableString).orEmpty()) }
     var rateText by remember { mutableStateOf(existing?.let { (it.interestRateBps / 100.0).toString() } ?: if (prefillEmiPaise != null) "" else "9.5") }
     var tenureText by remember { mutableStateOf(existing?.tenureMonths?.toString() ?: if (prefillEmiPaise != null) "" else "36") }
+    var paidText by remember { mutableStateOf((existing?.paidInstallments ?: 0).toString()) }
     var dueDayText by remember { mutableStateOf((existing?.paymentDayOfMonth ?: prefillDay ?: 5).toString()) }
     var firstMonth by remember { mutableStateOf(DateUtils.monthKeyFromMillis(existing?.startDateMillis ?: System.currentTimeMillis())) }
     var verifiedText by remember { mutableStateOf(existing?.verifiedOutstandingPaise?.let(MoneyFormatter::paiseToEditableString).orEmpty()) }
@@ -549,6 +550,15 @@ fun CreateLoanSheet(
             singleLine = true,
             modifier = Modifier.fillMaxWidth()
         )
+        OutlinedTextField(
+            value = paidText,
+            onValueChange = { paidText = it.filter(Char::isDigit); errorMsg = null },
+            label = { Text("EMIs already paid") },
+            supportingText = { Text("Count the EMIs paid before this loan was added, so tracking starts at the right place.") },
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth()
+        )
         // Day of the month the EMI is debited: a dial, since it's a value you turn to rather than type.
         com.example.ui.components.RotaryDial(
             value = dueDayText.toIntOrNull()?.coerceIn(1, 31) ?: 5,
@@ -617,6 +627,16 @@ fun CreateLoanSheet(
                     errorMsg = "Enter 1–1,200 months and include every linked installment."
                     return@Button
                 }
+                val paid = paidText.toIntOrNull() ?: 0
+                if (paid !in 0..tenure) {
+                    errorMsg = "EMIs already paid must be between 0 and the tenure."
+                    return@Button
+                }
+                val linkedThrough = existing?.installmentPayments?.keys?.maxOrNull() ?: 0
+                if (paid < linkedThrough) {
+                    errorMsg = "EMIs already paid can't be below linked installment $linkedThrough."
+                    return@Button
+                }
                 if (!Regex("""[1-9][0-9]{3}-(0[1-9]|1[0-2])""").matches(firstMonth)) {
                     errorMsg = "Enter the first EMI month as YYYY-MM."
                     return@Button
@@ -657,7 +677,7 @@ fun CreateLoanSheet(
                         emiAmountPaise = emi,
                         startDateMillis = start,
                         tenureMonths = tenure,
-                        paidInstallments = existing?.paidInstallments ?: 0,
+                        paidInstallments = paid,
                         paymentDayOfMonth = dueDay,
                         linkedAccountId = linkedAcctId
                     )

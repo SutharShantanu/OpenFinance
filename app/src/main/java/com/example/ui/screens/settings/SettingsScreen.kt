@@ -78,6 +78,7 @@ import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.Sms
 import androidx.compose.material.icons.filled.Sync
 import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material.icons.filled.UploadFile
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
@@ -1483,6 +1484,7 @@ private fun SettingsDetailPane(
                 SettingsSection.SECURITY -> {
                     item {
                         var pendingDrive by remember { mutableStateOf<String?>(null) } // "backup" | "restore"
+                        var showScreenshotOffWarning by remember { mutableStateOf(false) }
                         val driveResult = rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { res ->
                             val token = if (res.resultCode == android.app.Activity.RESULT_OK) runCatching {
                                 com.google.android.gms.auth.api.identity.Identity.getAuthorizationClient(context)
@@ -1552,15 +1554,15 @@ private fun SettingsDetailPane(
                                 ExpressiveSegmentedItem(
                                     index = 3, count = 4,
                                     headline = "Block screenshots & recents",
-                                    supporting = if (p.appLockEnabled) "On automatically while App Lock is enabled" else "Hides balances in screenshots and task switcher",
+                                    supporting = if (p.screenshotBlockingEnabled) "On · screenshots, recordings and recents hide balances" else "Off · screenshots and recents can show balances",
                                     leading = { Icon(Icons.Filled.Shield, contentDescription = null) },
                                     trailing = {
                                         ExpressiveSwitch(
-                                            checked = p.appLockEnabled || p.screenshotBlockingEnabled,
+                                            checked = p.screenshotBlockingEnabled,
                                             onCheckedChange = { on ->
-                                                if (!p.appLockEnabled) viewModel.setScreenshotBlockingEnabled(on)
-                                            },
-                                            enabled = !p.appLockEnabled
+                                                if (on) viewModel.setScreenshotBlockingEnabled(true)
+                                                else showScreenshotOffWarning = true
+                                            }
                                         )
                                     }
                                 )
@@ -1615,6 +1617,30 @@ private fun SettingsDetailPane(
                                     leading = { Icon(Icons.Filled.FileUpload, contentDescription = null) }
                                 )
                             }
+                        }
+                        if (showScreenshotOffWarning) {
+                            AlertDialog(
+                                onDismissRequest = { showScreenshotOffWarning = false },
+                                icon = { Icon(Icons.Filled.Warning, contentDescription = null) },
+                                title = { Text("Turn off screenshot protection?") },
+                                text = {
+                                    Text(
+                                        "Screenshots, screen recordings and the Recent apps thumbnail will be able to show " +
+                                            "your balances, bills and transactions. Anyone using this unlocked phone, or an app " +
+                                            "with screen access, could capture them.\n\n" +
+                                            "App lock stays on. You can turn screenshot protection back on here at any time."
+                                    )
+                                },
+                                confirmButton = {
+                                    TextButton(onClick = {
+                                        showScreenshotOffWarning = false
+                                        viewModel.setScreenshotBlockingEnabled(false)
+                                    }) { Text("Turn off") }
+                                },
+                                dismissButton = {
+                                    TextButton(onClick = { showScreenshotOffWarning = false }) { Text("Keep on") }
+                                }
+                            )
                         }
                     }
                 }
