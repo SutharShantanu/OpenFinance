@@ -71,8 +71,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Outline
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -135,6 +138,11 @@ fun HomeScreen(
 
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
     val pullState = rememberPullToRefreshState()
+    val headerColor = lerp(
+        MaterialTheme.colorScheme.background,
+        MaterialTheme.colorScheme.surfaceContainer,
+        scrollBehavior.state.overlappedFraction.coerceIn(0f, 1f)
+    )
 
     val eyebrowText = when {
         syncStatus.running -> "SYNCING BANK SMS…"
@@ -151,6 +159,10 @@ fun HomeScreen(
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {
             TopAppBar(
+                modifier = Modifier.drawBehind {
+                    val outline = ExpressiveShapes.HeaderBottom.createOutline(size, layoutDirection, this)
+                    if (outline is Outline.Generic) drawPath(outline.path, headerColor)
+                },
                 title = {
                     Text(
                         text = "OpenFinance",
@@ -183,8 +195,8 @@ fun HomeScreen(
                     )
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.background,
-                    scrolledContainerColor = MaterialTheme.colorScheme.surfaceContainer
+                    containerColor = Color.Transparent,
+                    scrolledContainerColor = Color.Transparent
                 ),
                 scrollBehavior = scrollBehavior
             )
