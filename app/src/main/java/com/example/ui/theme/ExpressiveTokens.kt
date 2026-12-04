@@ -33,7 +33,6 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.interaction.InteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.GenericShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ButtonShapes
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
@@ -258,16 +257,7 @@ fun Modifier.predictiveBack(progress: Float, cornerRadius: Dp = 28.dp): Modifier
 object ExpressiveShapes {
     val Pill: RoundedCornerShape = CircleShape
     val HeroAsymmetric = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp, bottomStart = 28.dp, bottomEnd = 12.dp)
-    val HeaderBottom = GenericShape { size, _ ->
-        val curveDepth = size.height * 0.18f
-        val edgeY = size.height - curveDepth
-        moveTo(0f, 0f)
-        lineTo(size.width, 0f)
-        lineTo(size.width, edgeY)
-        cubicTo(size.width * 0.75f, edgeY, size.width * 0.75f, size.height, size.width * 0.5f, size.height)
-        cubicTo(size.width * 0.25f, size.height, size.width * 0.25f, edgeY, 0f, edgeY)
-        close()
-    }
+    val HeaderBottom = RoundedCornerShape(bottomStart = 28.dp, bottomEnd = 28.dp)
     val CardLarge = RoundedCornerShape(28.dp)
     val CardMedium = RoundedCornerShape(20.dp)
     val CardCompact = RoundedCornerShape(16.dp)

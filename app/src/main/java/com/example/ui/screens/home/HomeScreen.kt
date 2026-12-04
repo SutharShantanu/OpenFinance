@@ -6,6 +6,7 @@
 package com.example.ui.screens.home
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.minimumInteractiveComponentSize
@@ -71,10 +72,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.testTag
@@ -159,10 +158,7 @@ fun HomeScreen(
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {
             TopAppBar(
-                modifier = Modifier.drawBehind {
-                    val outline = ExpressiveShapes.HeaderBottom.createOutline(size, layoutDirection, this)
-                    if (outline is Outline.Generic) drawPath(outline.path, headerColor)
-                },
+                modifier = Modifier.background(headerColor, ExpressiveShapes.HeaderBottom),
                 title = {
                     Text(
                         text = "OpenFinance",
