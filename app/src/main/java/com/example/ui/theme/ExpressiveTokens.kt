@@ -257,7 +257,6 @@ fun Modifier.predictiveBack(progress: Float, cornerRadius: Dp = 28.dp): Modifier
 object ExpressiveShapes {
     val Pill: RoundedCornerShape = CircleShape
     val HeroAsymmetric = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp, bottomStart = 28.dp, bottomEnd = 12.dp)
-    val HeaderBottom = RoundedCornerShape(bottomStart = 28.dp, bottomEnd = 28.dp)
     val CardLarge = RoundedCornerShape(28.dp)
     val CardMedium = RoundedCornerShape(20.dp)
     val CardCompact = RoundedCornerShape(16.dp)
