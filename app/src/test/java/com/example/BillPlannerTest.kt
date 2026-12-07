@@ -37,4 +37,22 @@ class BillPlannerTest {
         assertTrue(m.nextMonth.any { it.title == "Rent" })
         assertTrue(m.nextMonth.none { it.estimated })
     }
+
+    @Test
+    fun paidStatementCardOnlySchedulesNextCycleUnbilledPlusEmis() {
+        val now = at(2026, 12, 7)
+        val card = CreditCardSummary(
+            card = CreditCardEntity(id = "c2462", bankName = "HDFC Bank", nickname = "••2462", lastFourDigits = "2462", creditLimitPaise = 4_800_000, billingDayOfMonth = 20, dueDayOfMonth = 10, statementBalancePaise = 0),
+            unbilledPaise = 2_338_664,
+            currentOutstandingPaise = 2_338_664,
+            utilizationPercent = 49,
+            nextDueDateMillis = at(2026, 12, 10),
+            statementDuePaise = 0L
+        )
+        val m = BillPlanner.group(emptyList(), listOf(card), emptyList(), now)
+        assertTrue(m.thisMonth.none { it.card?.card?.id == "c2462" })
+        val next = m.nextMonth.single { it.card?.card?.id == "c2462" }
+        assertEquals(2_338_664L, next.amountPaise)
+        assertTrue(next.estimated)
+    }
 }

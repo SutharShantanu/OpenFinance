@@ -32,8 +32,8 @@ object TransactionParserEngine {
     private val debitKeywords = listOf(
         "debited", "spent", "paid", "sent", "withdrawn", "purchase",
         "charged", "deducted", "txn of", "payment of", "autopay",
-        // HDFC card alerts: "Txn Rs.656.00 On HDFC Bank Card 1234 At ... by UPI ..."
-        "txn rs", "txn inr"
+        // HDFC card alerts: "Txn Rs.656.00 On HDFC Bank Card 1234 At ... by UPI ..." / "Thank you for using..."
+        "txn rs", "txn inr", "thank you for using"
     )
 
     private val creditKeywords = listOf(
@@ -50,7 +50,7 @@ object TransactionParserEngine {
     )
 
     private val accountHintRegex = Regex(
-        """(?i)(?:card|cc)\s*(?:no\.?\s*)?(?:ending\s*(?:with|in)?\s*)?:?\s*[xX*#]*\s*([0-9]{2,4})\b|(?:a/c|acct|account|acc)\s*(?:no\.?\s*)?(?:ending\s*(?:with|in)?\s*)?:?\s*[0-9]{0,2}[xX*#]*\s*([0-9]{3,4})\b|[xX*]{2,}([0-9]{3,4})\b"""
+        """(?i)(?:card|cc)\s*(?:no\.?\s*)?(?:ending\s*(?:with|in)?\s*)?:?\s*(?:[0-9]{4,6}(?:[ -]?[0-9]{2})?[ -]*)?(?:[xX*#-]+\s*)*([0-9]{2,4})(?![xX*0-9])\b|(?:a/c|acct|account|acc)\s*(?:no\.?\s*)?(?:ending\s*(?:with|in)?\s*)?:?\s*[0-9]{0,2}[xX*#]*\s*([0-9]{3,4})\b|[xX*]{2,}([0-9]{3,4})\b"""
     )
 
     // Ordered from most to least specific; first hit wins.

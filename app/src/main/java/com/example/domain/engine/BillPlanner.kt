@@ -52,14 +52,22 @@ object BillPlanner {
             }
         }
 
+        val activeCardEmis = loans.filter {
+            !it.isDeleted && it.paidInstallments < it.tenureMonths &&
+                it.loanType == com.example.data.local.entity.LoanType.CREDIT_CARD_EMI.name
+        }
         for (cs in cards.filter { !it.card.isDeleted }) {
             val name = "${cs.card.bankName} ••${cs.card.lastFourDigits}".trim()
-            if (cs.currentOutstandingPaise > 0) {
-                items += BillItem("c-${cs.card.id}", name, BillKind.CARD, cs.currentOutstandingPaise, cs.nextDueDateMillis, card = cs)
+            if (cs.statementDuePaise > 0) {
+                items += BillItem("c-${cs.card.id}", name, BillKind.CARD, cs.statementDuePaise, cs.nextDueDateMillis, card = cs)
             }
-            // Next cycle's statement isn't generated yet: spends since the statement are the best estimate.
-            if (cs.unbilledPaise > 0) {
-                items += BillItem("c-${cs.card.id}-n", name, BillKind.CARD, cs.unbilledPaise, addMonths(cs.nextDueDateMillis, 1), estimated = true, card = cs)
+            val emiEstimate = activeCardEmis
+                .filter { it.lender.endsWith("••${cs.card.lastFourDigits}") }
+                .sumOf { it.emiAmountPaise }
+            val nextBillEstimate = cs.unbilledPaise + emiEstimate
+            // Next cycle's statement isn't generated yet: spends since the statement + card EMIs are the estimate.
+            if (nextBillEstimate > 0) {
+                items += BillItem("c-${cs.card.id}-n", name, BillKind.CARD, nextBillEstimate, addMonths(cs.nextDueDateMillis, 1), estimated = true, card = cs)
             }
         }
 

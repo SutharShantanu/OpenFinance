@@ -289,13 +289,17 @@ class PlanningViewModel(
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     /**
-     * Candidates for "mark paid": recent money-out transactions not already linked to a payment,
-     * closest to the expected amount first.
+     * Candidates for manual bill/EMI linking: all non-deleted transactions up to now (no restriction
+     * on amount, type, or prior flags), with likely unlinked debits sorted first.
      */
     val paymentCandidates: StateFlow<List<TransactionEntity>> = repo.transactions
         .map { list ->
             val now = System.currentTimeMillis()
-            list.filter { it.canLinkPayment() && it.timestampMillis <= now }
+            list.filter { !it.isDeleted && it.amountPaise > 0L && it.timestampMillis <= now }
+                .sortedWith(
+                    compareBy<TransactionEntity> { !it.canLinkPayment() }
+                        .thenByDescending { it.timestampMillis }
+                )
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 

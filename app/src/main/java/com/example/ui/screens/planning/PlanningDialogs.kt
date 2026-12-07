@@ -1351,7 +1351,10 @@ fun CreateRecurringSheet(
  * "Mark paid" always goes through here: the user picks the real money-out transaction that paid
  * the EMI / bill / card, so nothing is marked paid on faith and nothing is double counted.
  */
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(
+    ExperimentalMaterial3Api::class,
+    androidx.compose.material3.ExperimentalMaterial3ExpressiveApi::class
+)
 @Composable
 fun PickPaymentTransactionSheet(
     title: String,
@@ -1366,23 +1369,35 @@ fun PickPaymentTransactionSheet(
     val unmatched = remember(loan) { loan?.let { l -> (1..l.tenureMonths).filterNot(l::isInstallmentPaid) }.orEmpty() }
     var number by remember(loan?.id, unmatched) { mutableStateOf(unmatched.firstOrNull()) }
     var choosing by remember { mutableStateOf(false) }
+    var selectedTxId by remember(title, candidates) { mutableStateOf<String?>(null) }
     val due = number?.let { loan?.installmentDate(it) }
     val sorted = remember(candidates, expectedPaise, due) {
         candidates.sortedWith(
-            compareBy<com.example.data.local.entity.TransactionEntity> { kotlin.math.abs(it.amountPaise - expectedPaise) > 100 }
+            compareBy<com.example.data.local.entity.TransactionEntity> {
+                it.type != com.example.data.local.entity.TransactionType.EXPENSE.name &&
+                    it.type != com.example.data.local.entity.TransactionType.TRANSFER.name
+            }
+                .thenBy { kotlin.math.abs(it.amountPaise - expectedPaise) > 100L }
                 .thenBy { if (due == null) 0L else kotlin.math.abs(it.timestampMillis - due) }
                 .thenByDescending { it.timestampMillis }
         )
     }
-    ModalBottomSheet(onDismissRequest = onDismiss) {
+    val selectedTx = remember(sorted, selectedTxId) { sorted.firstOrNull { it.id == selectedTxId } }
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+
+    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
         Column(
-            modifier = Modifier.padding(horizontal = 20.dp).padding(bottom = 24.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 24.dp)
+                .navigationBarsPadding(),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Text("Which payment was this?", style = MaterialTheme.typography.titleLarge)
             Text(
                 "$title · expected ${com.example.core.util.MoneyFormatter.formatPaise(expectedPaise, masked = hideBalances)}. " +
-                    "Pick the debit that paid it; only then is it marked paid.",
+                    "Select any transaction (the amount paid can be more or less than expected).",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -1404,34 +1419,117 @@ fun PickPaymentTransactionSheet(
             SheetErrorText(error)
             if (sorted.isEmpty()) {
                 Text(
-                    "No unlinked, confirmed debits. Sync bank SMS or import the bank transaction.",
+                    "No transactions available yet. Sync bank SMS or import your statement first.",
                     style = MaterialTheme.typography.bodyMedium,
                     modifier = Modifier.padding(vertical = 24.dp)
                 )
             } else {
                 androidx.compose.foundation.lazy.LazyColumn(
-                    modifier = Modifier.heightIn(max = 460.dp),
+                    modifier = Modifier.fillMaxWidth().heightIn(max = 420.dp),
                     verticalArrangement = Arrangement.spacedBy(com.example.ui.theme.ListStyle.Segmented.gap)
                 ) {
                     items(sorted.size, key = { sorted[it].id }) { i ->
                         val tx = sorted[i]
-                        val match = kotlin.math.abs(tx.amountPaise - expectedPaise) <= 100
-                        com.example.ui.components.ExpressiveSegmentedItem(
+                        val match = kotlin.math.abs(tx.amountPaise - expectedPaise) <= 100L
+                        val isSelected = tx.id == selectedTxId
+                        val container = if (isSelected) {
+                            MaterialTheme.colorScheme.secondaryContainer
+                        } else {
+                            MaterialTheme.colorScheme.surfaceContainerLow
+                        }
+                        val contentColor = if (isSelected) {
+                            MaterialTheme.colorScheme.onSecondaryContainer
+                        } else {
+                            MaterialTheme.colorScheme.onSurface
+                        }
+                        val itemShape = androidx.compose.material3.ListItemDefaults.segmentedShapes(
                             index = i,
-                            count = sorted.size,
-                            headline = tx.merchant.ifBlank { tx.description.ifBlank { "Transaction" } },
-                            supporting = com.example.core.util.DateUtils.formatShortDate(tx.timestampMillis) +
-                                if (match) " · amount matches" else "",
-                            onClick = { if (loan == null || number != null) onPick(tx, number) },
-                            trailing = {
-                                Text(
-                                    com.example.core.util.MoneyFormatter.formatPaise(tx.amountPaise, masked = hideBalances),
-                                    style = MaterialTheme.typography.titleSmall,
-                                    color = if (match) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
-                                )
+                            count = sorted.size
+                        ).shape
+                        val merchantLabel = tx.merchant.ifBlank { tx.description.ifBlank { "Transaction" } }
+                        val meta = buildString {
+                            append(com.example.core.util.DateUtils.formatShortDate(tx.timestampMillis))
+                            if (match) append(" · amount matches")
+                            if (!tx.paymentTarget.isNullOrBlank()) append(" · linked")
+                        }
+                        Surface(
+                            onClick = { selectedTxId = tx.id },
+                            shape = itemShape,
+                            color = container,
+                            contentColor = contentColor,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                                verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                Column(
+                                    modifier = Modifier.weight(1f),
+                                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                                ) {
+                                    Text(
+                                        merchantLabel,
+                                        style = MaterialTheme.typography.titleMedium,
+                                        maxLines = 1,
+                                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        meta,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = if (isSelected) contentColor else MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+                                    )
+                                }
+                                Row(
+                                    verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Text(
+                                        com.example.core.util.MoneyFormatter.formatPaise(tx.amountPaise, masked = hideBalances),
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
+                                        fontFamily = com.example.ui.theme.MoneyFontFamily,
+                                        softWrap = false,
+                                        maxLines = 1,
+                                        color = when {
+                                            isSelected -> contentColor
+                                            match -> MaterialTheme.colorScheme.primary
+                                            else -> MaterialTheme.colorScheme.onSurface
+                                        }
+                                    )
+                                    if (isSelected) {
+                                        Icon(
+                                            Icons.Filled.Check,
+                                            contentDescription = "Selected",
+                                            tint = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    }
+                                }
                             }
-                        )
+                        }
                     }
+                }
+                Button(
+                    onClick = {
+                        val picked = selectedTx ?: return@Button
+                        if (loan == null || number != null) onPick(picked, number)
+                    },
+                    enabled = selectedTx != null && (loan == null || number != null),
+                    shape = CircleShape,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 50.dp)
+                ) {
+                    Text(
+                        selectedTx?.let {
+                            "Link ${com.example.core.util.MoneyFormatter.formatPaise(it.amountPaise, masked = hideBalances)}"
+                        } ?: "Select a transaction"
+                    )
                 }
             }
         }

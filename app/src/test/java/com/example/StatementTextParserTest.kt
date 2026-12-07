@@ -128,4 +128,25 @@ class StatementTextParserTest {
         assertEquals(com.example.data.repository.merchantKey("Paans King DLF "), com.example.data.repository.merchantKey("PAANS  KING-Dlf"))
         assertEquals(null, com.example.data.repository.merchantKey("ICICI Bank"))
     }
+
+    @Test
+    fun parsesHdfcSixDigitBinAndDecimalLimits() {
+        val hdfcRupay = """
+            SAMPLE NAME
+            HDFC Bank UPI RuPay Credit Card
+            Card No : 6521 80XX XXXX 2462
+            Statement Date 20 Nov, 2026
+            Payment Due Date   Total Dues (Rs.)   Minimum Amount Due
+            10 Dec, 2026       15,182.00          760.00
+            C48,000.00 C9,206.86 C19,200.00
+        """.trimIndent()
+        val parsed = StatementTextParser.parse(hdfcRupay)
+        assertNotNull(parsed)
+        assertEquals("2462", parsed!!.last4)
+        assertEquals(1_518_200L, parsed.totalDuePaise)
+        assertEquals(76_000L, parsed.minDuePaise)
+        assertEquals(4_800_000L, parsed.creditLimitPaise)
+        assertEquals(Triple(20, 11, 2026), parsed.statementDate)
+        assertEquals(Triple(10, 12, 2026), parsed.dueDate)
+    }
 }

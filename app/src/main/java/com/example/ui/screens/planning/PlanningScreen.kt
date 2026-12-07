@@ -667,6 +667,7 @@ private fun CardsTab(
                                     Text("Card ••${cs.card.lastFourDigits}", style = MaterialTheme.typography.labelSmall)
                                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(top = 4.dp)) {
                                         if (cs.currentOutstandingPaise <= 0L) DayBadge("Paid", BadgeTone.Done)
+                                        else if (cs.statementDuePaise <= 0L) DayBadge("Bill paid", BadgeTone.Done)
                                         else DayBadge(dueLabel(daysLeft), dueTone(daysLeft))
                                         val billIn = DateUtils.daysUntil(DateUtils.nextOccurrenceForDayOfMonth(cs.card.billingDayOfMonth, System.currentTimeMillis()))
                                         DayBadge(if (billIn <= 0) "Bills today" else "Bills in ${days(billIn)}", BadgeTone.Neutral)
@@ -771,7 +772,11 @@ private fun CardDetails(cs: CreditCardSummary, emis: List<LoanEntity>, masked: B
         SummaryList(containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.6f)) {
             cs.card.lastStatementMillis?.let { SummaryRow("Statement generated", DateUtils.formatShortDate(it)) }
             SummaryRow("Pay by (last date)", DateUtils.formatShortDate(cs.nextDueDateMillis)) {
-                if (cs.currentOutstandingPaise <= 0L) DayBadge("Paid", BadgeTone.Done) else DayBadge(dueLabel(dueIn), dueTone(dueIn))
+                when {
+                    cs.currentOutstandingPaise <= 0L -> DayBadge("Paid", BadgeTone.Done)
+                    cs.statementDuePaise <= 0L -> DayBadge("Bill paid", BadgeTone.Done)
+                    else -> DayBadge(dueLabel(dueIn), dueTone(dueIn))
+                }
             }
             SummaryRow("Next statement", DateUtils.formatShortDate(nextBill)) {
                 DayBadge("in ${days(DateUtils.daysUntil(nextBill).coerceAtLeast(0))}", BadgeTone.Neutral)
@@ -1019,18 +1024,15 @@ private fun LoansTab(
                             "Billed on the ${loan.lender} statement; updates from each new statement.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
-                        ) else if (left > 0) ExpressiveSplitButton(
-                            primaryLabel = "Link payment",
-                            primaryIcon = Icons.Filled.Check,
-                            onPrimaryClick = { onPayEmi(loan) },
-                            tonal = true,
-                            dropdownItems = listOf(
-                                SplitButtonDropdownItem("Schedule & Prepay Simulator", Icons.Filled.Schedule) {
-                                    onInspectLoan(loan)
-                                }
-                            ),
+                        ) else androidx.compose.material3.OutlinedButton(
+                            onClick = { onInspectLoan(loan) },
+                            shapes = appButtonShapes(),
                             modifier = Modifier.fillMaxWidth()
-                        )
+                        ) {
+                            Icon(Icons.Filled.Schedule, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(8.dp))
+                            Text("Schedule & prepay simulator")
+                        }
                     }
                 }
             }

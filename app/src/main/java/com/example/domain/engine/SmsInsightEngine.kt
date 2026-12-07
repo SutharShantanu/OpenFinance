@@ -123,23 +123,23 @@ object SmsInsightEngine {
     )
     private val availLimitRegex = Regex("""(?i)(?:avl\.?|available)\s*(?:credit\s*)?limit\s*(?:is|:|of)?\s*(?:$CUR)?$AMT""")
     private val creditLimitRegex = Regex("""(?i)credit limit.{0,120}?\bto\s*$CUR$AMT""")
-    private val totalDueRegex = Regex("""(?i)total\s*(?:amt\.?|amount)?\s*due\s*(?:of|is|:)?\s*$CUR$AMT|total of\s*$CUR$AMT""")
-    private val minDueRegex = Regex("""(?i)min(?:imum)?\.?\s*(?:amt\.?|amount)?\s*(?:due)?\s*(?:of|is|:)?\s*$CUR$AMT""")
+    private val totalDueRegex = Regex("""(?i)total\s*(?:amt\.?|amount|bal\.?|balance)?\s*dues?\s*(?:of|is|[:=\-])?\s*$CUR$AMT|total of\s*$CUR$AMT""")
+    private val minDueRegex = Regex("""(?i)min(?:imum)?\.?\s*(?:amt\.?|amount)?\s*(?:due)?\s*(?:of|is|[:=\-])?\s*$CUR$AMT""")
     private val dueDateRegex = Regex(
-        """(?i)(?:payable by|due by|due on|due date(?: is)?|pay by)\s*:?\s*([0-9]{1,2})[-/ ]([A-Za-z]{3}|[0-9]{1,2})[-/ ]([0-9]{2,4})"""
+        """(?i)(?:payable by|due by|due on|due date(?: is)?|pay by)\s*[:=\-]?\s*([0-9]{1,2})[-/ ]([A-Za-z]{3,9}|[0-9]{1,2})[-/ ,]*([0-9]{2,4})"""
     )
-    private val statementDateRegex = Regex("""(?i)dated\s*([0-9]{1,2})[-/]([0-9]{1,2})[-/]([0-9]{2,4})""")
+    private val statementDateRegex = Regex("""(?i)(?:dated|statement\s*date\s*[:=\-]?)\s*([0-9]{1,2})[-/ ]([A-Za-z]{3,9}|[0-9]{1,2})[-/ ,]*([0-9]{2,4})""")
     private val cardDigitsRegex = Regex(
-        """(?i)(?:card|cc)\s*(?:no\.?\s*)?(?:ending\s*(?:with|in)?\s*)?[xX*]*\s*([0-9]{2,4})\b"""
+        """(?i)(?:card|cc)\s*(?:no\.?\s*)?(?:ending\s*(?:with|in)?\s*)?(?:no\.?\s*)?:?\s*(?:[0-9]{4,6}(?:[ -]?[0-9]{2})?[ -]*)?(?:[xX*#-]+\s*)*([0-9]{2,4})(?![xX*0-9])\b"""
     )
     private val accountDigitsRegex = Regex(
         """(?i)\b(?:a/c|acct|account|acc|ac)\.?\s*(?:no\.?\s*)?:?\s*[0-9]{0,2}[xX*]*\s*([0-9]{3,6})\b|\b[0-9]{0,2}[xX*]{2,}([0-9]{3,4})\b"""
     )
     private val anyAmount = Regex("""(?i)$CUR$AMT|(?:debited|credited)\s+by\s+$AMT""")
-    private val statementRegex = Regex("""(?i)statement|total\s*(?:amt|amount)?\s*due|total of\s*(?:rs|inr)|min\.?\s*amt\s*due""")
+    private val statementRegex = Regex("""(?i)statement|total\s*(?:amt|amount|bal|balance)?\s*dues?|total of\s*(?:rs|inr)|min\.?\s*amt\s*due""")
     private val emiNoticeRegex = Regex("""(?i)\bemi\b|\bloan\b|flexipay""")
     private val cardPaymentRegex = Regex(
-        """(?i)payment.{0,60}?received.{0,40}?card|received payment.{0,80}?card|credited to your .{0,30}?card"""
+        """(?i)(?:payment.{0,80}?(?:received|credited|processed|updated|realis(?:ed|ation)|posted|settled).{0,80}?card|(?:received|credited|thank you for).{0,60}?payment.{0,80}?card|credited.{0,30}?(?:to|in)\s+your.{0,60}?card)"""
     )
 
     private val monthNames = listOf("jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec")
@@ -167,13 +167,17 @@ object SmsInsightEngine {
         if (statementRegex.containsMatchIn(body) || emiNoticeRegex.containsMatchIn(body) || cardPaymentRegex.containsMatchIn(body)) return false
         if (!anyAmount.containsMatchIn(body)) return false
         val lower = body.lowercase(Locale.ROOT)
-        return listOf("debited", "credited", "spent", "withdrawn", "paid", "sent", "received", "refunded", "txn ", "transfer")
+        return listOf("debited", "credited", "spent", "withdrawn", "paid", "sent", "received", "refunded", "txn ", "transfer", "thank you for using")
             .any { lower.contains(it) }
     }
+
+    private enum class CardEventKind { SPEND, REFUND, PAYMENT }
+    private data class CardEvent(val ts: Long, val kind: CardEventKind, val amountPaise: Long)
 
     fun analyze(messages: List<SmsMessage>): SmsInsights {
         val accounts = linkedMapOf<String, SmsBankAccount>()
         val cards = linkedMapOf<String, SmsCreditCard>()
+        val cardEvents = mutableMapOf<String, MutableList<CardEvent>>()
         val emis = mutableListOf<SmsEmi>()
         val txMessages = mutableListOf<SmsMessage>()
 
@@ -201,7 +205,8 @@ object SmsInsightEngine {
                 val key = digits?.let { resolveCardKey(cards, bank, it) }
                 if (key != null) {
                     val current = cards[key] ?: SmsCreditCard(bankName = bank, last4 = key.substringAfter('|'))
-                    cards[key] = applyCardMessage(current, body, lower, msg.timestampMillis)
+                    val events = cardEvents.getOrPut(key) { mutableListOf() }
+                    cards[key] = applyCardMessage(current, body, lower, msg.timestampMillis, events)
                 }
                 if (transactional) txMessages += msg
                 continue
@@ -260,22 +265,49 @@ object SmsInsightEngine {
     private fun isCreditCardMessage(bank: String, body: String): Boolean {
         val lower = body.lowercase(Locale.ROOT)
         if (lower.contains("debit card")) return false
-        if (bank == "SBI Card" || lower.contains("credit card") || lower.contains("block cc")) return true
+        if (bank == "SBI Card" || lower.contains("credit card") || lower.contains("block cc") || lower.contains("cardmember")) return true
         if (availLimitRegex.containsMatchIn(body)) return true
-        val mentionsCard = Regex("""(?i)\bcard\s*(?:no\.?\s*)?[xX*]*\d{4}""").containsMatchIn(body)
-        return mentionsCard && !Regex("""(?i)\b(a/c|acct|account)\b""").containsMatchIn(body)
+        val mentionsCard = cardDigitsRegex.containsMatchIn(body)
+        return mentionsCard && !Regex("""(?i)\b(a/c|acct|savings\s+account|bank\s+account)\b""").containsMatchIn(body)
     }
 
     private fun money(s: String?): Long? = s?.takeIf { it.isNotBlank() }?.let(MoneyFormatter::parseRupeesToPaise)
 
-    private fun applyCardMessage(card: SmsCreditCard, body: String, lower: String, ts: Long): SmsCreditCard {
+    private fun isSameCalendarDay(aMillis: Long, bMillis: Long): Boolean {
+        val ca = Calendar.getInstance().apply { timeInMillis = aMillis }
+        val cb = Calendar.getInstance().apply { timeInMillis = bMillis }
+        return ca.get(Calendar.YEAR) == cb.get(Calendar.YEAR) &&
+            ca.get(Calendar.DAY_OF_YEAR) == cb.get(Calendar.DAY_OF_YEAR)
+    }
+
+    private fun endOfCalendarDay(millis: Long): Long = Calendar.getInstance().apply {
+        timeInMillis = millis
+        set(Calendar.HOUR_OF_DAY, 23)
+        set(Calendar.MINUTE, 59)
+        set(Calendar.SECOND, 59)
+        set(Calendar.MILLISECOND, 999)
+    }.timeInMillis
+
+    private fun applyCardMessage(
+        card: SmsCreditCard,
+        body: String,
+        lower: String,
+        ts: Long,
+        events: MutableList<CardEvent> = mutableListOf()
+    ): SmsCreditCard {
         var c = card.copy(lastSeenMillis = ts)
         money(availLimitRegex.find(body)?.groupValues?.get(1))?.let { c = c.copy(availableLimitPaise = it, availableLimitAtMillis = ts) }
         money(creditLimitRegex.find(body)?.groupValues?.get(1))?.let { c = c.copy(creditLimitPaise = it) }
 
         // HDFC: "Statement Generated: For HDFC Bank Credit Card XX1111" with no amount.
-        // ponytail: bill ≈ running balance at statement time; misses fees, interest and card EMIs not sent by SMS.
+        // Do not overwrite an exact email/SMS statement from the same cycle.
         if (Regex("""(?i)statement generated""").containsMatchIn(body) && !totalDueRegex.containsMatchIn(body)) {
+            val anchor = c.statementDateMillis ?: c.lastStatementCycleStartMillis
+            if (!c.statementEstimated && c.statementTotalDuePaise != null &&
+                anchor != null && ts - anchor in 0L..(23L * 24 * 3_600_000L)
+            ) {
+                return c
+            }
             return c.copy(
                 statementTotalDuePaise = c.runningBalancePaise,
                 statementMinDuePaise = null,
@@ -291,25 +323,53 @@ object SmsInsightEngine {
         val totalMatch = totalDueRegex.find(body)
         val total = totalMatch?.let { m -> money(m.groupValues[1].ifBlank { m.groupValues[2] }) }
         if (total != null) {
-            val stmtDate = statementDateRegex.find(body)?.let { parseDate(it.groupValues[1], it.groupValues[2], it.groupValues[3]) } ?: ts
-            val sameCycleReminder = c.statementTotalDuePaise == total &&
-                c.lastStatementCycleStartMillis != null &&
-                ts - c.lastStatementCycleStartMillis <= 10L * 24 * 3_600_000L
+            val explicitStmtDate = statementDateRegex.find(body)?.let { parseDate(it.groupValues[1], it.groupValues[2], it.groupValues[3]) }
+            val stmtDate = explicitStmtDate ?: ts
+            val parsedDueDate = dueDateRegex.find(body)?.let { parseDate(it.groupValues[1], it.groupValues[2], it.groupValues[3]) }
+            val priorAnchor = c.statementDateMillis ?: c.lastStatementCycleStartMillis
+            val sameStmtDate = explicitStmtDate != null && c.statementDateMillis != null &&
+                kotlin.math.abs(explicitStmtDate - c.statementDateMillis) <= 2L * 24 * 3_600_000L
+            val sameDueDate = parsedDueDate != null && c.dueDateMillis != null &&
+                kotlin.math.abs(parsedDueDate - c.dueDateMillis) <= 2L * 24 * 3_600_000L && !c.statementEstimated
+            val sameAmountWithinCycle = c.statementTotalDuePaise == total &&
+                priorAnchor != null &&
+                ts - priorAnchor in 0L..(24L * 24 * 3_600_000L)
+            val sameCycleReminder = c.statementTotalDuePaise != null &&
+                ((sameStmtDate && !c.statementEstimated) || (sameDueDate && c.statementTotalDuePaise == total) || sameAmountWithinCycle)
             if (sameCycleReminder) {
                 return c.copy(
                     statementMinDuePaise = c.statementMinDuePaise ?: money(minDueRegex.find(body)?.groupValues?.get(1)),
-                    dueDateMillis = c.dueDateMillis ?: dueDateRegex.find(body)?.let { parseDate(it.groupValues[1], it.groupValues[2], it.groupValues[3]) }
+                    dueDateMillis = c.dueDateMillis ?: parsedDueDate
                 )
+            }
+            // If an email statement arrived 1-3 days after statement close, keep spends/payments that occurred after close.
+            val cycleCutoff = when {
+                explicitStmtDate != null -> {
+                    val prevStart = c.lastStatementCycleStartMillis
+                    if (prevStart != null && isSameCalendarDay(prevStart, explicitStmtDate)) prevStart
+                    else minOf(ts, endOfCalendarDay(explicitStmtDate))
+                }
+                else -> ts
+            }
+            var postPayments = 0L
+            var postUnbilled = 0L
+            for (ev in events) {
+                if (ev.ts <= cycleCutoff) continue
+                when (ev.kind) {
+                    CardEventKind.PAYMENT -> postPayments += ev.amountPaise
+                    CardEventKind.SPEND -> postUnbilled += ev.amountPaise
+                    CardEventKind.REFUND -> postUnbilled = (postUnbilled - ev.amountPaise).coerceAtLeast(0L)
+                }
             }
             return c.copy(
                 statementTotalDuePaise = total,
                 statementMinDuePaise = money(minDueRegex.find(body)?.groupValues?.get(1)),
                 statementDateMillis = stmtDate,
-                dueDateMillis = dueDateRegex.find(body)?.let { parseDate(it.groupValues[1], it.groupValues[2], it.groupValues[3]) },
-                lastStatementCycleStartMillis = ts,
-                paymentsSinceStatementPaise = 0L,
-                unbilledPaise = 0L,
-                runningBalancePaise = total,
+                dueDateMillis = parsedDueDate,
+                lastStatementCycleStartMillis = cycleCutoff,
+                paymentsSinceStatementPaise = postPayments,
+                unbilledPaise = postUnbilled,
+                runningBalancePaise = (total - postPayments).coerceAtLeast(0L) + postUnbilled,
                 statementEstimated = false
             )
         }
@@ -318,21 +378,30 @@ object SmsInsightEngine {
             // Banks often send two SMS for one payment; ignore a same-amount repeat within 2 days.
             cardPaymentRegex.containsMatchIn(body) && c.lastPaymentPaise == amount &&
                 ts - (c.lastPaymentMillis ?: 0L) <= 2 * 24 * 3_600_000L -> c
-            cardPaymentRegex.containsMatchIn(body) -> c.copy(
-                lastPaymentPaise = amount,
-                paymentsSinceStatementPaise = c.paymentsSinceStatementPaise + amount,
-                runningBalancePaise = (c.runningBalancePaise - amount).coerceAtLeast(0L),
-                lastPaymentMillis = ts
-            )
-            lower.contains("refund") || lower.contains("reversed") || lower.contains("reversal") -> c.copy(
-                unbilledPaise = (c.unbilledPaise - amount).coerceAtLeast(0L),
-                runningBalancePaise = (c.runningBalancePaise - amount).coerceAtLeast(0L)
-            )
+            cardPaymentRegex.containsMatchIn(body) -> {
+                events += CardEvent(ts, CardEventKind.PAYMENT, amount)
+                c.copy(
+                    lastPaymentPaise = amount,
+                    paymentsSinceStatementPaise = c.paymentsSinceStatementPaise + amount,
+                    runningBalancePaise = (c.runningBalancePaise - amount).coerceAtLeast(0L),
+                    lastPaymentMillis = ts
+                )
+            }
+            lower.contains("refund") || lower.contains("reversed") || lower.contains("reversal") -> {
+                events += CardEvent(ts, CardEventKind.REFUND, amount)
+                c.copy(
+                    unbilledPaise = (c.unbilledPaise - amount).coerceAtLeast(0L),
+                    runningBalancePaise = (c.runningBalancePaise - amount).coerceAtLeast(0L)
+                )
+            }
             emiNoticeRegex.containsMatchIn(body) -> c
-            Regex("""(?i)\b(spent|txn|debited|purchase|charged)\b""").containsMatchIn(body) -> c.copy(
-                unbilledPaise = c.unbilledPaise + amount,
-                runningBalancePaise = c.runningBalancePaise + amount
-            )
+            Regex("""(?i)\b(spent|txn|debited|purchase|charged)\b|thank you for using""").containsMatchIn(body) -> {
+                events += CardEvent(ts, CardEventKind.SPEND, amount)
+                c.copy(
+                    unbilledPaise = c.unbilledPaise + amount,
+                    runningBalancePaise = c.runningBalancePaise + amount
+                )
+            }
             else -> c
         }
     }

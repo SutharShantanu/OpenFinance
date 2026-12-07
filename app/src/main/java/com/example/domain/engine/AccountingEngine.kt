@@ -21,7 +21,8 @@ data class CreditCardSummary(
     val unbilledPaise: Long,
     val currentOutstandingPaise: Long,
     val utilizationPercent: Int,
-    val nextDueDateMillis: Long
+    val nextDueDateMillis: Long,
+    val statementDuePaise: Long = currentOutstandingPaise
 )
 
 data class DebtPosition(
@@ -172,7 +173,9 @@ object AccountingEngine {
         for (tx in transactions) {
             if (tx.isDeleted || tx.status != TransactionStatus.CONFIRMED.name) continue
             if (tx.creditCardId != card.id) continue
-            if (cycleBoundary != null && tx.timestampMillis <= cycleBoundary) continue
+            val isExplicitLinkedBillPayment = tx.type == TransactionType.TRANSFER.name &&
+                tx.isCreditCardBillPayment && tx.paymentTarget == "card:${card.id}"
+            if (cycleBoundary != null && tx.timestampMillis <= cycleBoundary && !isExplicitLinkedBillPayment) continue
             val type = runCatching { TransactionType.valueOf(tx.type) }.getOrNull() ?: continue
             when (type) {
                 TransactionType.EXPENSE -> unbilled += tx.amountPaise
@@ -186,9 +189,10 @@ object AccountingEngine {
             }
         }
         val statementRemaining = max(0L, card.statementBalancePaise - paymentsAfterStatement)
+        val overpayment = max(0L, paymentsAfterStatement - card.statementBalancePaise)
         val totalOutstanding = max(
             0L,
-            statementRemaining + unbilled + card.manualOutstandingAdjustmentPaise
+            statementRemaining + max(0L, unbilled - overpayment) + card.manualOutstandingAdjustmentPaise
         )
         val utilization = if (card.creditLimitPaise > 0L) {
             ((totalOutstanding * 100L) / card.creditLimitPaise).toInt().coerceIn(0, 999)
@@ -200,7 +204,8 @@ object AccountingEngine {
             unbilledPaise = unbilled,
             currentOutstandingPaise = totalOutstanding,
             utilizationPercent = utilization,
-            nextDueDateMillis = DateUtils.nextOccurrenceForDayOfMonth(card.dueDayOfMonth, nowMillis)
+            nextDueDateMillis = DateUtils.nextOccurrenceForDayOfMonth(card.dueDayOfMonth, nowMillis),
+            statementDuePaise = statementRemaining
         )
     }
 
@@ -220,9 +225,11 @@ object AccountingEngine {
         var grossExpense = 0L
         var refunds = 0L
 
+        val transferOnlyCategories = setOf("cat_lent", "cat_borrowed", "cat_settlement", "cat_pf")
         for (tx in transactions) {
             if (tx.isDeleted || tx.status != TransactionStatus.CONFIRMED.name) continue
             if (tx.timestampMillis !in start..end) continue
+            if (tx.categoryId in transferOnlyCategories) continue
             val type = runCatching { TransactionType.valueOf(tx.type) }.getOrNull() ?: continue
             when (type) {
                 TransactionType.INCOME -> income += tx.amountPaise

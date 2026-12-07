@@ -45,7 +45,9 @@ fun LoanEntity.withPayments(rows: List<TransactionEntity>): LoanEntity {
     // Explicit links win over inferred dates. A duplicate receipt cannot fill a different period.
     for (tx in rows.sortedWith(compareBy<TransactionEntity> { it.paymentInstallment == null }
         .thenBy { it.timestampMillis }.thenBy { it.id })) {
-        if (!tx.isConfirmedDebit() || tx.paymentTarget != "loan:$id") continue
+        if (tx.paymentTarget != "loan:$id") continue
+        val manuallyLinked = tx.paymentInstallment != null && !tx.isDeleted && tx.amountPaise > 0
+        if (!manuallyLinked && !tx.isConfirmedDebit()) continue
         val number = tx.paymentInstallment ?: installmentNear(tx.timestampMillis) ?: continue
         if (number in 1..tenureMonths && number !in payments) payments[number] = tx
     }

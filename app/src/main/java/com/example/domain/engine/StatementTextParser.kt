@@ -56,14 +56,14 @@ object StatementTextParser {
         """([0-9]{1,2}[-/. ][0-9]{1,2}[-/. ][0-9]{2,4}|[0-9]{1,2}[-/ ]?[A-Za-z]{3,9}[-/ ,]*[0-9]{2,4}|[A-Za-z]{3,9} [0-9]{1,2},? [0-9]{4})"""
     private val dateToken = Regex(DATE)
 
-    private val totalLabel = Regex("""(?i)total\s*(?:amount|amt\.?)\s*(?:due|payable)|total\s*dues\b""")
+    private val totalLabel = Regex("""(?i)total\s*(?:amount|amt\.?|bal\.?|balance)?\s*(?:dues?|payable)|total\s*dues\b""")
     private val minLabel = Regex("""(?i)min(?:imum)?\.?\s*(?:amount|amt\.?)?\s*(?:due|payable)""")
     private val dueDateLabel = Regex("""(?i)payment\s*due\s*date|due\s*date|pay(?:able)?\s*by""")
     private val creditLimitLabel = Regex("""(?i)credit\s*limit""")
-    private val hdfcLimitRow = Regex("""C([0-9][0-9,]*) C[0-9][0-9,]* C[0-9][0-9,]*""")
+    private val hdfcLimitRow = Regex("""(?:C|₹|Rs\.?)\s*([0-9][0-9,]*(?:\.[0-9]{2})?)\s+(?:C|₹|Rs\.?)\s*[0-9][0-9,]*(?:\.[0-9]{2})?\s+(?:C|₹|Rs\.?)\s*[0-9][0-9,]*(?:\.[0-9]{2})?""")
     private val stmtDateLabel = Regex("""(?i)statement\s*(?:date|generation date|generated on)""")
     private val maskedCardRegex = Regex(
-        """(?i)\b[1-9][0-9]{3,5}[ -]?(?:[xX*]{2,}[ -]?){1,4}[xX*0-9]{0,4}[ -]?([0-9]{4})\b|(?:[xX*]{4}\s){3}[xX*]{0,2}([0-9]{2,4})\b|card\s*(?:no|number)\.?\s*:?\s*[xX* -]{4,}([0-9]{4})"""
+        """(?i)\b[1-9][0-9]{3,5}(?:[ -]?[0-9]{2})?[ -]?(?:[xX*]{2,}[ -]?){1,4}[xX*0-9]{0,4}[ -]?([0-9]{4})\b|(?:[xX*]{4}\s){3}[xX*]{0,2}([0-9]{2,4})\b|card\s*(?:no|number)\.?\s*:?\s*[0-9xX* -]{4,}([0-9]{4})"""
     )
 
     /**
@@ -75,12 +75,20 @@ object StatementTextParser {
         for ((i, line) in lines.withIndex()) {
             val m = label.find(line) ?: continue
             val rest = line.substring(m.range.last + 1)
+            val strippedRest = rest.replace(Regex("""(?i)\b(?:inr|rs\.?|cr|dr)\b|[₹`()]"""), "")
             amountToken.find(rest)?.takeIf { rest.substring(0, it.range.first).none(Char::isLetter) }
-                ?.let { return paise(it.value) }
-            val labelEndsRow = rest.none(Char::isLetter)
+                ?.let { tok ->
+                    val afterTok = rest.substring(tok.range.last + 1).trimStart()
+                    if (afterTok.startsWith("cr", ignoreCase = true)) return 0L
+                    return paise(tok.value.removePrefix("-"))?.let { if (tok.value.startsWith("-")) 0L else it }
+                }
+            val labelEndsRow = strippedRest.none(Char::isLetter)
             val row = lines.drop(i + 1).take(6).firstOrNull { amountToken.containsMatchIn(it) } ?: return null
             val values = amountToken.findAll(row).toList()
-            val v = (if (labelEndsRow) values.last() else values.first()).value
+            val chosen = if (labelEndsRow) values.last() else values.first()
+            val afterVal = row.substring(chosen.range.last + 1).trimStart()
+            if (afterVal.startsWith("cr", ignoreCase = true)) return 0L
+            val v = chosen.value
             return paise(v.removePrefix("-"))?.let { if (v.startsWith("-")) -it else it }
         }
         return null
@@ -111,9 +119,9 @@ object StatementTextParser {
     }
 
     fun parse(text: String): ParsedStatement? {
-        val lines = text.replace('\u00a0', ' ').lines().map { it.replace(Regex("""[ \t]+"""), " ") }.take(70)
+        val lines = text.replace('\u00a0', ' ').lines().map { it.replace(Regex("""[ \t]+"""), " ") }.take(120)
         val head = lines.joinToString("\n")
-        val total = amountAfter(lines, totalLabel) ?: return null
+        val total = amountAfter(lines, totalLabel)?.coerceAtLeast(0L) ?: return null
         val card = maskedCardRegex.find(head)?.groupValues?.drop(1)?.firstOrNull { it.isNotBlank() } ?: return null
         return ParsedStatement(
             last4 = card,

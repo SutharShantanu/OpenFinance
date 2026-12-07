@@ -2,6 +2,7 @@ package com.example.domain.engine
 
 import com.example.core.util.DateUtils
 import com.example.data.local.entity.AccountEntity
+import com.example.data.local.entity.CategoryAccountingRole
 import com.example.data.local.entity.CategoryEntity
 import com.example.data.local.entity.CreditCardEntity
 import com.example.data.local.entity.InvestmentEntity
@@ -68,12 +69,9 @@ object ReportEngine {
                 it.status == TransactionStatus.CONFIRMED.name &&
                 it.timestampMillis in start..end
         }
-        val topMerchants = monthTxs
-            .filter { it.type == TransactionType.EXPENSE.name && it.merchant.isNotBlank() }
-            .groupBy { it.merchant.trim() }
-            .map { (m, list) -> MerchantSpendItem(m, list.sumOf { it.amountPaise }, list.size) }
-            .sortedByDescending { it.totalPaise }
-            .take(8)
+        val catMap = categories.associateBy { it.id }
+        val excludedMerchantCategoryIds = excludedMerchantCategoryIds(categories)
+        val topMerchants = topMerchantsFromTransactions(monthTxs, excludedMerchantCategoryIds, limit = 8)
 
         return MonthlyReportData(
             monthKey = monthKey,
@@ -126,6 +124,7 @@ object ReportEngine {
         }
 
         val catMap = categories.associateBy { it.id }
+        val excludedMerchantCategoryIds = excludedMerchantCategoryIds(categories)
         val splitsByTx = splits.filter { !it.isDeleted }.groupBy { it.transactionId }
         val catTotals = mutableMapOf<String?, Long>()
         for (tx in yearTxs) {
@@ -150,12 +149,7 @@ object ReportEngine {
                 )
             }
 
-        val topMerchants = yearTxs
-            .filter { it.type == TransactionType.EXPENSE.name && it.merchant.isNotBlank() }
-            .groupBy { it.merchant.trim() }
-            .map { (m, list) -> MerchantSpendItem(m, list.sumOf { it.amountPaise }, list.size) }
-            .sortedByDescending { it.totalPaise }
-            .take(5)
+        val topMerchants = topMerchantsFromTransactions(yearTxs, excludedMerchantCategoryIds, limit = 5)
 
         val goalsCompleted = goals.count {
             !it.isDeleted && it.isCompleted &&
@@ -182,5 +176,47 @@ object ReportEngine {
             activeGoalsCount = goals.count { !it.isDeleted && !it.isCompleted },
             netWorthPaise = nw.netWorthPaise
         )
+    }
+
+    private val fallbackNonMerchantCategories = setOf(
+        "cat_emi", "cat_lent", "cat_borrowed", "cat_settlement", "cat_pf", "cat_investment"
+    )
+    private val nonMerchantRoles = setOf(
+        CategoryAccountingRole.DEBT_SERVICE.name,
+        CategoryAccountingRole.TRANSFER.name,
+        CategoryAccountingRole.INVESTMENT.name
+    )
+
+    private fun excludedMerchantCategoryIds(categories: List<CategoryEntity>): Set<String> =
+        fallbackNonMerchantCategories + categories
+            .filter { !it.isDeleted && it.accountingRole in nonMerchantRoles }
+            .map { it.id }
+
+    private fun topMerchantsFromTransactions(
+        txs: List<TransactionEntity>,
+        excludedCategoryIds: Set<String>,
+        limit: Int
+    ): List<MerchantSpendItem> {
+        val refundByOriginal = txs
+            .filter { it.type == TransactionType.REFUND.name && !it.linkedTransactionId.isNullOrBlank() }
+            .groupBy { it.linkedTransactionId!! }
+            .mapValues { (_, list) -> list.sumOf { it.amountPaise } }
+
+        return txs
+            .filter {
+                it.type == TransactionType.EXPENSE.name &&
+                    it.merchant.isNotBlank() &&
+                    !it.isCreditCardBillPayment &&
+                    !it.paymentTarget.orEmpty().startsWith("loan:") &&
+                    it.categoryId !in excludedCategoryIds
+            }
+            .mapNotNull { tx ->
+                val netPaise = (tx.amountPaise - (refundByOriginal[tx.id] ?: 0L)).coerceAtLeast(0L)
+                if (netPaise <= 0L) null else tx.merchant.trim() to netPaise
+            }
+            .groupBy({ it.first }, { it.second })
+            .map { (m, amounts) -> MerchantSpendItem(m, amounts.sum(), amounts.size) }
+            .sortedByDescending { it.totalPaise }
+            .take(limit)
     }
 }

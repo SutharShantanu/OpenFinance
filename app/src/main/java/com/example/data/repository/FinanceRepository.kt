@@ -325,7 +325,10 @@ class FinanceRepository(
         recordOutbox("Loan", updated.id, "UPSERT", json.encodeToString(updated), updated.revision)
     }
 
-    /** Claim one stored, confirmed debit inside the same transaction that checks its owner and installment. */
+    private suspend fun manualPaymentCandidate(id: String) =
+        dao.getTransactionById(id)?.takeIf { !it.isDeleted && it.amountPaise > 0L }
+
+    /** Claim one stored transaction manually as an EMI payment (any amount/type, one debit per EMI). */
     suspend fun markNextEmiPaid(
         loan: LoanEntity, paidWith: TransactionEntity, number: Int? = null
     ): Boolean = runInTransaction {
@@ -334,7 +337,9 @@ class FinanceRepository(
         if (live.id.startsWith("ccemi-") || installment !in 1..live.tenureMonths || live.isInstallmentPaid(installment)) {
             return@runInTransaction false
         }
-        val tx = availablePayment(paidWith.id) ?: return@runInTransaction false
+        val tx = manualPaymentCandidate(paidWith.id)
+            ?.takeIf { !it.paymentTarget.orEmpty().startsWith("loan:") }
+            ?: return@runInTransaction false
         linkLoanDebit(live, tx, installment, automatic = false)
         true
     }
@@ -345,6 +350,7 @@ class FinanceRepository(
     private suspend fun linkLoanDebit(loan: LoanEntity, tx: TransactionEntity, number: Int, automatic: Boolean) {
         writeTransaction(tx.copy(
             type = TransactionType.EXPENSE.name,
+            status = if (automatic) tx.status else TransactionStatus.CONFIRMED.name,
             categoryId = "cat_emi",
             paymentTarget = "loan:${loan.id}",
             paymentInstallment = if (automatic) null else number,
@@ -363,25 +369,40 @@ class FinanceRepository(
             updatedAt = System.currentTimeMillis(), revision = tx.revision + 1))
     }
 
-    /** Marks a picked bank debit as this card's bill payment (a transfer into the card). */
+    /** Marks any picked transaction as this card's bill payment (regardless of amount vs statement). */
     suspend fun linkCardBillPayment(cardId: String, cardLabel: String, paidWith: TransactionEntity): Boolean = runInTransaction {
-        val tx = availablePayment(paidWith.id) ?: return@runInTransaction false
+        val tx = manualPaymentCandidate(paidWith.id) ?: return@runInTransaction false
         if (dao.getCreditCardsOnce().none { it.id == cardId }) return@runInTransaction false
-        writeTransaction(tx.copy(type = TransactionType.TRANSFER.name, creditCardId = cardId,
-            categoryId = null, isCreditCardBillPayment = true, paymentTarget = "card:$cardId",
-            notes = linkNote(tx.notes, "$cardLabel bill"), isReviewed = true,
-            updatedAt = System.currentTimeMillis(), revision = tx.revision + 1))
+        writeTransaction(tx.copy(
+            type = TransactionType.TRANSFER.name,
+            status = TransactionStatus.CONFIRMED.name,
+            destinationAccountId = null,
+            creditCardId = cardId,
+            categoryId = null,
+            isCreditCardBillPayment = true,
+            paymentTarget = "card:$cardId",
+            notes = linkNote(tx.notes, "$cardLabel bill"),
+            isReviewed = true,
+            updatedAt = System.currentTimeMillis(),
+            revision = tx.revision + 1
+        ))
         true
     }
 
     suspend fun linkRecurringPayment(payment: RecurringPaymentEntity, nextDueMillis: Long, paidWith: TransactionEntity): Boolean =
         runInTransaction {
-            val tx = availablePayment(paidWith.id) ?: return@runInTransaction false
+            val tx = manualPaymentCandidate(paidWith.id) ?: return@runInTransaction false
             val live = dao.getRecurringPaymentsOnce().firstOrNull { it.id == payment.id } ?: return@runInTransaction false
             if (live.nextDueDateMillis != payment.nextDueDateMillis || !live.isActive) return@runInTransaction false
-            writeTransaction(tx.copy(categoryId = live.categoryId ?: tx.categoryId, paymentTarget = "bill:${live.id}",
-                notes = linkNote(tx.notes, live.title), isReviewed = true,
-                updatedAt = System.currentTimeMillis(), revision = tx.revision + 1))
+            writeTransaction(tx.copy(
+                status = TransactionStatus.CONFIRMED.name,
+                categoryId = live.categoryId ?: tx.categoryId,
+                paymentTarget = "bill:${live.id}",
+                notes = linkNote(tx.notes, live.title),
+                isReviewed = true,
+                updatedAt = System.currentTimeMillis(),
+                revision = tx.revision + 1
+            ))
             saveRecurringPayment(live.copy(lastPaidMillis = tx.timestampMillis, nextDueDateMillis = nextDueMillis, isConfirmed = true))
             true
         }
@@ -785,14 +806,27 @@ class FinanceRepository(
             }
 
             // Credit cards
+            val freshCards = insights.cards.filter { nowMillis - it.lastSeenMillis <= 400 * dayMs }
             val existingCards = dao.getCreditCardsOnce().filter { !it.isDeleted }
-            for (card in insights.cards.filter { nowMillis - it.lastSeenMillis <= 400 * dayMs }) {
+            val bankOutstandingSums = freshCards.groupBy { it.bankName }.mapValues { (_, list) -> list.sumOf { it.outstandingPaise } }
+            val explicitBankLimits = buildMap {
+                existingCards.filter { it.creditLimitPaise > 0L }.forEach { put(it.bankName, it.creditLimitPaise) }
+                freshCards.forEach { c -> c.creditLimitPaise?.let { put(c.bankName, it) } }
+            }
+            for (card in freshCards) {
                 val existing = existingCards.firstOrNull { it.lastFourDigits == card.last4 }
                 val outstanding = card.outstandingPaise
-                // An exact limit (statement or "credit limit set to" SMS) wins; otherwise keep what's stored
-                // (the user may have set it). Only a card with no limit yet gets the rough
-                // available + owed estimate, which runs high once EMIs block part of the limit.
+                // When multiple cards from one bank share a credit limit (e.g. HDFC UPI RuPay + primary card),
+                // combined outstanding + reported available limit matches the sibling's exact limit.
+                val siblingLimit = explicitBankLimits[card.bankName]
+                val sharesSiblingLimit = siblingLimit != null && card.availableLimitPaise != null &&
+                    (bankOutstandingSums[card.bankName] ?: 0L).let { combined ->
+                        kotlin.math.abs((combined + card.availableLimitPaise) - siblingLimit) <= 50_000L
+                    }
+                // An exact limit (statement or "credit limit set to" SMS) wins; then a verified shared limit;
+                // otherwise keep what's stored. Only a card with no limit yet gets available + owed.
                 val limit = card.creditLimitPaise
+                    ?: siblingLimit?.takeIf { sharesSiblingLimit }
                     ?: existing?.creditLimitPaise?.takeIf { it > 0L }
                     ?: card.availableLimitPaise?.let { it + outstanding }
                     ?: 0L
@@ -896,7 +930,14 @@ class FinanceRepository(
                     )
         }
         if (misbooked.isNotEmpty()) applyScannedTransactions(misbooked.map {
-            it.copy(type = TransactionType.TRANSFER.name, categoryId = null, updatedAt = nowMillis, revision = it.revision + 1)
+            val isBillPay = it.type == TransactionType.EXPENSE.name && billPaymentRegex.containsMatchIn("${it.merchant} ${it.notes}")
+            it.copy(
+                type = TransactionType.TRANSFER.name,
+                categoryId = null,
+                isCreditCardBillPayment = isBillPay || it.isCreditCardBillPayment,
+                updatedAt = nowMillis,
+                revision = it.revision + 1
+            )
         })
 
         // Older builds fell back to cat_food / cat_salary whenever no keyword matched; leave those uncategorized so user can pick.
@@ -1018,7 +1059,8 @@ class FinanceRepository(
                         source = det.rawSource,
                         status = TransactionStatus.CONFIRMED.name,
                         isReviewed = false,
-                        notes = det.notes
+                        notes = det.notes,
+                        isCreditCardBillPayment = billPayment
                     )
                 )
                 dao.upsertDetection(det.copy(status = DetectionStatus.APPROVED.name))
@@ -1057,7 +1099,7 @@ class FinanceRepository(
 
     // ponytail: name match only; a real CRED cashback also lands here, but those are tiny.
     private val loanCreditRegex = Regex("""(?i)^cred\b|disburs|loan""")
-    private val billPaymentRegex = Regex("""(?i)cred club|cred\b|bbps|bharat connect|billdesk|credit card|cc payment""")
+    private val billPaymentRegex = Regex("""(?i)cred club|cred\b|bbps|bharat\s*connect|bharat\s*bill|billdesk|bill\s*pay|credit\s*card|sbi\s*card|hdfc\s*card|icici\s*card|axis\s*card|cc\s*(?:payment|bill)|cheq\b""")
 
     /**
      * Mirrors the EMI plans card statements list into loans (one per plan, id "ccemi-…"), so the

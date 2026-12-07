@@ -152,4 +152,96 @@ class SmsBalanceReconciliationTest {
         assertNull(fixed.accountId)
         assertEquals("card-8510", fixed.creditCardId)
     }
+
+    @Test
+    fun hdfcSharedLimitUnrestrictedLinkingAndYearInReviewMerchantExclusion() = runBlocking {
+        repo.ensureDefaultCategories()
+        val acct = AccountEntity(
+            id = "acct-hdfc",
+            name = "HDFC Bank ••1423",
+            institution = "HDFC Bank",
+            lastFourDigits = "1423",
+            openingBalancePaise = 5_000_000L
+        )
+        db.dao().upsertAccount(acct)
+        // Stale lower estimate on 2462 should be replaced by shared 48k limit when both cards exist.
+        db.dao().upsertCreditCard(
+            CreditCardEntity(id = "c-2462", bankName = "HDFC Bank", nickname = "••2462", lastFourDigits = "2462", creditLimitPaise = 3_259_350L)
+        )
+        db.dao().upsertCreditCard(
+            CreditCardEntity(id = "c-8510", bankName = "HDFC Bank", nickname = "••8510", lastFourDigits = "8510", creditLimitPaise = 4_800_000L)
+        )
+        val stmt = SmsMessage(
+            "AD-HDFCBK-S",
+            "Credit Card XX8510 Statement dated 20/11/2026. Total Amt Due Rs 595.00; Min Amt Due Rs 200.00; Payable by 10/12/2026. Credit limit set to Rs 48000.00. (from e-mail statement)",
+            now - 15 * 86_400_000L
+        )
+        val pay8510 = SmsMessage(
+            "AD-HDFCBK-S",
+            "DEAR HDFCBANK CARDMEMBER, PAYMENT OF Rs. 595.00 RECEIVED TOWARDS YOUR CREDIT CARD ENDING WITH 8510 ON 03-12-2026.YOUR AVAILABLE LIMIT IS RS. 9206.86",
+            now - 4 * 86_400_000L
+        )
+        val spend2462 = SmsMessage(
+            "JM-HDFCBK-S",
+            "Thank you for using your HDFC Bank Credit Card ending 2462 for Rs. 23386.64 at RETAIL on 28-11-26. Avl Limit: Rs. 9206.86",
+            now - 8 * 86_400_000L
+        )
+        val spend8510 = SmsMessage(
+            "JM-HDFCBK-S",
+            "Spent Rs.15406.50 On HDFC Bank Card 8510 At SHOP On 29-11-26",
+            now - 7 * 86_400_000L
+        )
+        repo.syncFromSms(listOf(stmt, pay8510, spend2462, spend8510), now)
+
+        val cards = db.dao().getCreditCardsOnce().associateBy { it.lastFourDigits }
+        assertEquals(4_800_000L, cards.getValue("2462").creditLimitPaise)
+        assertEquals(4_800_000L, cards.getValue("8510").creditLimitPaise)
+
+        // Unrestricted manual payment linking: even a pre-flagged TRANSFER with a larger amount can link.
+        val transferBigger = TransactionEntity(
+            id = "tx-pay-more",
+            amountPaise = 2_000_000L,
+            type = TransactionType.TRANSFER.name,
+            accountId = "acct-hdfc",
+            destinationAccountId = "acct-other",
+            merchant = "CRED BBPS",
+            timestampMillis = now - 2 * 86_400_000L
+        )
+        db.dao().upsertTransaction(transferBigger)
+        val ok = repo.linkCardBillPayment("c-2462", "HDFC Bank ••2462", transferBigger)
+        assertEquals(true, ok)
+
+        // Year in Review topMerchants must exclude loan EMIs ("NACH trxn ...") and CC bill payments.
+        val cal = java.util.Calendar.getInstance()
+        val year = cal.get(java.util.Calendar.YEAR)
+        val emiTx = TransactionEntity(
+            id = "tx-nach",
+            amountPaise = 6_670_000L,
+            type = TransactionType.EXPENSE.name,
+            categoryId = "cat_emi",
+            merchant = "NACH trxn ACH/PRP739878/ICIC703030925201",
+            timestampMillis = now
+        )
+        val realMerchantTx = TransactionEntity(
+            id = "tx-amazon",
+            amountPaise = 1_500_000L,
+            type = TransactionType.EXPENSE.name,
+            categoryId = "cat_shopping",
+            merchant = "Amazon",
+            timestampMillis = now
+        )
+        val review = com.example.domain.engine.ReportEngine.buildYearInReview(
+            year = year,
+            accounts = listOf(acct),
+            cards = cards.values.toList(),
+            loans = emptyList(),
+            transactions = listOf(emiTx, realMerchantTx, transferBigger),
+            categories = com.example.data.repository.DemoDataSeeder.defaultCategories(),
+            splits = emptyList(),
+            goals = emptyList(),
+            investments = emptyList(),
+            personDebts = emptyList()
+        )
+        assertEquals("Amazon", review.topMerchants.single().merchant)
+    }
 }

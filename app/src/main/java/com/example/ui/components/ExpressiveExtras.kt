@@ -35,6 +35,7 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.contentDescription
@@ -43,6 +44,9 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import com.example.ui.theme.ExpressiveHaptic
 import com.example.ui.theme.ExpressiveTextStyles
@@ -104,24 +108,68 @@ fun SummaryRow(
 ) {
     val fin = LocalFinancialColors.current
     if (total) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Text(
-            label,
-            style = if (total) MaterialTheme.typography.titleSmall else MaterialTheme.typography.bodyMedium,
-            modifier = Modifier.weight(1f)
-        )
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            badge?.invoke()
+    Layout(
+        modifier = Modifier.fillMaxWidth(),
+        content = {
             Text(
-                value,
-                style = if (total) MaterialTheme.typography.titleMedium else MaterialTheme.typography.bodyMedium,
-                fontWeight = FontWeight.SemiBold,
-                fontFamily = MoneyFontFamily,
-                color = when (tone) {
-                    SummaryTone.Positive -> fin.income
-                    SummaryTone.Error -> fin.expense
-                    SummaryTone.Default -> MaterialTheme.colorScheme.onSurface
-                }
+                label,
+                style = if (total) MaterialTheme.typography.titleSmall else MaterialTheme.typography.bodyMedium,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                badge?.invoke()
+                Text(
+                    value,
+                    style = if (total) MaterialTheme.typography.titleMedium else MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    fontFamily = MoneyFontFamily,
+                    textAlign = TextAlign.End,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false),
+                    color = when (tone) {
+                        SummaryTone.Positive -> fin.income
+                        SummaryTone.Error -> fin.expense
+                        SummaryTone.Default -> MaterialTheme.colorScheme.onSurface
+                    }
+                )
+            }
+        }
+    ) { measurables, constraints ->
+        val labelMeasurable = measurables[0]
+        val valueMeasurable = measurables[1]
+        val gapPx = 12.dp.roundToPx()
+        val maxW = if (constraints.hasBoundedWidth) constraints.maxWidth else {
+            labelMeasurable.maxIntrinsicWidth(constraints.maxHeight) +
+                gapPx +
+                valueMeasurable.maxIntrinsicWidth(constraints.maxHeight)
+        }
+        val labelNatural = labelMeasurable.maxIntrinsicWidth(constraints.maxHeight)
+        val valueNatural = valueMeasurable.maxIntrinsicWidth(constraints.maxHeight)
+        val availableForContent = (maxW - gapPx).coerceAtLeast(0)
+        // Guarantee the left label retains enough width so long values wrap/ellipsize instead of
+        // crushing the label into single-character vertical lines.
+        val minLabelShare = minOf(labelNatural, (availableForContent * 42) / 100)
+        val labelBudget = if (labelNatural + valueNatural <= availableForContent) {
+            labelNatural
+        } else {
+            minOf(labelNatural, maxOf(minLabelShare, availableForContent - valueNatural))
+        }.coerceIn(0, availableForContent)
+        val valueBudget = (availableForContent - labelBudget).coerceAtLeast(0)
+        val childConstraints = constraints.copy(minWidth = 0, minHeight = 0)
+        val labelPlaceable = labelMeasurable.measure(childConstraints.copy(maxWidth = labelBudget))
+        val valuePlaceable = valueMeasurable.measure(childConstraints.copy(maxWidth = valueBudget))
+        val rowHeight = maxOf(labelPlaceable.height, valuePlaceable.height)
+        val width = maxOf(constraints.minWidth, maxW)
+        layout(width, rowHeight) {
+            labelPlaceable.placeRelative(0, (rowHeight - labelPlaceable.height) / 2)
+            valuePlaceable.placeRelative(
+                (width - valuePlaceable.width).coerceAtLeast(labelPlaceable.width + gapPx),
+                (rowHeight - valuePlaceable.height) / 2
             )
         }
     }
