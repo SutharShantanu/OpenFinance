@@ -67,7 +67,7 @@ private fun chartMoney(paise: Long, masked: Boolean, compact: Boolean = false) =
 }
 
 private fun monthLabel(monthKey: String, withYear: Boolean = false): String = runCatching {
-    val d = java.text.SimpleDateFormat("yyyy-MM", java.util.Locale.ROOT).parse(monthKey)!!
+    val d = java.text.SimpleDateFormat("yyyy-MM", java.util.Locale.ROOT).parse(monthKey) ?: return@runCatching monthKey
     java.text.SimpleDateFormat(if (withYear) "MMM yyyy" else "MMM", java.util.Locale.getDefault()).format(d)
 }.getOrDefault(monthKey)
 

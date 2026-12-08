@@ -1,12 +1,13 @@
 package com.example.data.local.entity
 
 import androidx.room.Entity
+import androidx.room.Index
 import androidx.room.PrimaryKey
 import java.util.UUID
 import kotlinx.serialization.Serializable
 
 @Serializable
-@Entity(tableName = "transaction_splits")
+@Entity(tableName = "transaction_splits", indices = [Index("transactionId")])
 data class TransactionSplitEntity(
     @PrimaryKey val id: String = UUID.randomUUID().toString(),
     val transactionId: String,

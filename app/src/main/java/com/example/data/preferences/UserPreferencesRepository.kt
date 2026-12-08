@@ -5,6 +5,8 @@ import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
@@ -104,6 +106,7 @@ data class UserPreferences(
     val googlePhotoUrl: String = "",
     val biometricEnabled: Boolean = false,
     val driveBackupEnabled: Boolean = false,
+    val hasDriveBackupPassphrase: Boolean = false,
     val lastDriveBackup: String = "",
     val amoledBlackEnabled: Boolean = false,
     val appFontChoice: String = "default",
@@ -140,8 +143,11 @@ class UserPreferencesRepository(
         val APP_PIN_HASH = stringPreferencesKey("app_pin_hash")
         val APP_DECOY_PIN_HASH = stringPreferencesKey("app_decoy_pin_hash")
         val BLOCK_SCREENSHOTS = booleanPreferencesKey("block_screenshots")
-        val APP_PIN_FAILED_ATTEMPTS = androidx.datastore.preferences.core.intPreferencesKey("app_pin_failed_attempts")
-        val APP_PIN_LOCKED_UNTIL = androidx.datastore.preferences.core.longPreferencesKey("app_pin_locked_until")
+        val APP_PIN_FAILED_ATTEMPTS = intPreferencesKey("app_pin_failed_attempts")
+        val APP_PIN_LOCKED_UNTIL = longPreferencesKey("app_pin_locked_until")
+        val APP_PIN_LOCKED_AT_ELAPSED = longPreferencesKey("app_pin_locked_at_elapsed")
+        val APP_PIN_LOCKED_ELAPSED_UNTIL = longPreferencesKey("app_pin_locked_elapsed_until")
+        val APP_PIN_LOCK_BOOT_COUNT = intPreferencesKey("app_pin_lock_boot_count")
         val AI_ENABLED = booleanPreferencesKey("ai_enabled")
         val AI_PROVIDER = stringPreferencesKey("ai_provider")
         val AI_MODEL = stringPreferencesKey("ai_model")
@@ -169,6 +175,7 @@ class UserPreferencesRepository(
         val GOOGLE_PHOTO = stringPreferencesKey("google_photo")
         val BIOMETRIC = booleanPreferencesKey("biometric_unlock")
         val DRIVE_BACKUP = booleanPreferencesKey("drive_backup_enabled")
+        val DRIVE_BACKUP_PASSPHRASE_ENC = stringPreferencesKey("drive_backup_passphrase_enc")
         val LAST_DRIVE_BACKUP = stringPreferencesKey("last_drive_backup")
         val AMOLED_BLACK = booleanPreferencesKey("amoled_black")
         val APP_FONT_CHOICE = stringPreferencesKey("app_font_choice")
@@ -235,6 +242,7 @@ class UserPreferencesRepository(
             googlePhotoUrl = prefs[Keys.GOOGLE_PHOTO].orEmpty(),
             biometricEnabled = prefs[Keys.BIOMETRIC] ?: false,
             driveBackupEnabled = prefs[Keys.DRIVE_BACKUP] ?: false,
+            hasDriveBackupPassphrase = !prefs[Keys.DRIVE_BACKUP_PASSPHRASE_ENC].isNullOrEmpty(),
             lastDriveBackup = prefs[Keys.LAST_DRIVE_BACKUP].orEmpty(),
             amoledBlackEnabled = false, // removed from UI; always standard dark
             appFontChoice = prefs[Keys.APP_FONT_CHOICE]?.takeIf { it.isNotBlank() } ?: "default",
@@ -335,6 +343,9 @@ class UserPreferencesRepository(
             }
             prefs.remove(Keys.APP_PIN_FAILED_ATTEMPTS)
             prefs.remove(Keys.APP_PIN_LOCKED_UNTIL)
+            prefs.remove(Keys.APP_PIN_LOCKED_AT_ELAPSED)
+            prefs.remove(Keys.APP_PIN_LOCKED_ELAPSED_UNTIL)
+            prefs.remove(Keys.APP_PIN_LOCK_BOOT_COUNT)
         }
     }
 
@@ -371,13 +382,33 @@ class UserPreferencesRepository(
      * Verifies a primary or decoy PIN and applies failed-attempt lockout. Legacy hashes are upgraded
      * to PBKDF2 in place so existing users keep their PIN without a reset.
      */
-    suspend fun verifyPinDetailed(pin: String): PinVerification {
+    suspend fun verifyPinDetailed(
+        pin: String,
+        wallClockMillis: () -> Long = System::currentTimeMillis,
+        elapsedClockMillis: () -> Long = android.os.SystemClock::elapsedRealtime
+    ): PinVerification {
         var result: PinVerification = PinVerification.Failure(0, 0L)
+        val bootCount = runCatching {
+            android.provider.Settings.Global.getInt(
+                context.contentResolver,
+                android.provider.Settings.Global.BOOT_COUNT,
+                -1
+            )
+        }.getOrDefault(-1)
         dataStore.edit { prefs ->
-            val now = System.currentTimeMillis()
-            val lockedUntil = prefs[Keys.APP_PIN_LOCKED_UNTIL] ?: 0L
-            if (lockedUntil > now) {
-                result = PinVerification.Failure(0, lockedUntil - now)
+            val now = wallClockMillis()
+            val elapsedNow = elapsedClockMillis()
+            val wallRemaining = ((prefs[Keys.APP_PIN_LOCKED_UNTIL] ?: 0L) - now).coerceAtLeast(0L)
+            val lockedAtElapsed = prefs[Keys.APP_PIN_LOCKED_AT_ELAPSED] ?: 0L
+            val lockedUntilElapsed = prefs[Keys.APP_PIN_LOCKED_ELAPSED_UNTIL] ?: 0L
+            val savedBoot = prefs[Keys.APP_PIN_LOCK_BOOT_COUNT] ?: -1
+            val sameBoot = savedBoot == bootCount && lockedUntilElapsed > 0L && elapsedNow >= lockedAtElapsed
+            val monotonicRemaining = if (sameBoot) (lockedUntilElapsed - elapsedNow).coerceAtLeast(0L) else 0L
+            // Within the same boot, elapsedRealtime() is authoritative (immune to wall-clock changes);
+            // fall back to wall-clock only across reboots when elapsedRealtime() resets.
+            val lockRemaining = if (sameBoot) monotonicRemaining else wallRemaining
+            if (lockRemaining > 0L) {
+                result = PinVerification.Failure(0, lockRemaining)
                 return@edit
             }
             val primarySaved = prefs[Keys.APP_PIN_HASH]
@@ -391,6 +422,9 @@ class UserPreferencesRepository(
                 if (primaryCheck.needsUpgrade) prefs[Keys.APP_PIN_HASH] = PinHasher.hash(pin)
                 prefs.remove(Keys.APP_PIN_FAILED_ATTEMPTS)
                 prefs.remove(Keys.APP_PIN_LOCKED_UNTIL)
+                prefs.remove(Keys.APP_PIN_LOCKED_AT_ELAPSED)
+                prefs.remove(Keys.APP_PIN_LOCKED_ELAPSED_UNTIL)
+                prefs.remove(Keys.APP_PIN_LOCK_BOOT_COUNT)
                 result = PinVerification.Success(primaryCheck.needsUpgrade, isDecoy = false)
                 return@edit
             }
@@ -399,13 +433,21 @@ class UserPreferencesRepository(
                 if (decoyCheck.needsUpgrade) prefs[Keys.APP_DECOY_PIN_HASH] = PinHasher.hash(pin)
                 prefs.remove(Keys.APP_PIN_FAILED_ATTEMPTS)
                 prefs.remove(Keys.APP_PIN_LOCKED_UNTIL)
+                prefs.remove(Keys.APP_PIN_LOCKED_AT_ELAPSED)
+                prefs.remove(Keys.APP_PIN_LOCKED_ELAPSED_UNTIL)
+                prefs.remove(Keys.APP_PIN_LOCK_BOOT_COUNT)
                 result = PinVerification.Success(decoyCheck.needsUpgrade, isDecoy = true)
                 return@edit
             }
             val attempts = (prefs[Keys.APP_PIN_FAILED_ATTEMPTS] ?: 0) + 1
             prefs[Keys.APP_PIN_FAILED_ATTEMPTS] = attempts
             val delay = PinHasher.lockDelayMillis(attempts)
-            if (delay > 0) prefs[Keys.APP_PIN_LOCKED_UNTIL] = now + delay
+            if (delay > 0) {
+                prefs[Keys.APP_PIN_LOCKED_UNTIL] = now + delay
+                prefs[Keys.APP_PIN_LOCKED_AT_ELAPSED] = elapsedNow
+                prefs[Keys.APP_PIN_LOCKED_ELAPSED_UNTIL] = elapsedNow + delay
+                prefs[Keys.APP_PIN_LOCK_BOOT_COUNT] = bootCount
+            }
             result = PinVerification.Failure(
                 remainingAttempts = (PinHasher.MAX_ATTEMPTS - attempts).coerceAtLeast(0),
                 lockRemainingMillis = delay
@@ -431,13 +473,19 @@ class UserPreferencesRepository(
         shareDebt: Boolean
     ) {
         val keys = (getAiKeys() - removedKeys + newKeys.mapValues { it.value.trim() }).filterValues { it.isNotBlank() }
+        val encryptedKeys = if (keys.isEmpty()) {
+            ""
+        } else {
+            val payload = org.json.JSONObject().apply { keys.forEach { (p, k) -> put(p.name, k) } }.toString()
+            KeystoreCryptoManager.encrypt(payload).also {
+                check(it.isNotEmpty()) { "Android Keystore unavailable; cannot store API keys." }
+            }
+        }
         dataStore.edit { prefs ->
             prefs[Keys.AI_ENABLED] = enabled
             prefs[Keys.AI_PROVIDER] = primary.name
             prefs[Keys.AI_BASE_URL] = baseUrl.ifBlank { primary.defaultBaseUrl }
-            prefs[Keys.AI_KEYS_ENC] = KeystoreCryptoManager.encrypt(
-                org.json.JSONObject().apply { keys.forEach { (p, k) -> put(p.name, k) } }.toString()
-            )
+            if (encryptedKeys.isEmpty()) prefs.remove(Keys.AI_KEYS_ENC) else prefs[Keys.AI_KEYS_ENC] = encryptedKeys
             prefs[Keys.AI_KEY_PROVIDERS] = keys.keys.map { it.name }.toSet()
             prefs.remove(Keys.AI_ENCRYPTED_KEY) // migrated into AI_KEYS_ENC
             prefs[Keys.AI_CONSENT] = consentGranted
@@ -478,13 +526,16 @@ class UserPreferencesRepository(
         val map = mutableMapOf<AiProviderType, String>()
         prefs[Keys.AI_KEYS_ENC]?.takeIf { it.isNotBlank() }?.let { enc ->
             runCatching {
-                val o = org.json.JSONObject(KeystoreCryptoManager.decrypt(enc))
+                val decrypted = KeystoreCryptoManager.decrypt(enc).takeIf { it.isNotEmpty() } ?: return@let
+                val o = org.json.JSONObject(decrypted)
                 o.keys().forEach { n -> AiProviderType.entries.firstOrNull { it.name == n }?.let { map[it] = o.getString(n) } }
             }
         }
         prefs[Keys.AI_ENCRYPTED_KEY]?.takeIf { it.isNotBlank() }?.let { legacy ->
-            val primary = AiProviderType.entries.firstOrNull { it.name == prefs[Keys.AI_PROVIDER] } ?: AiProviderType.GEMINI
-            map.putIfAbsent(primary, KeystoreCryptoManager.decrypt(legacy))
+            KeystoreCryptoManager.decrypt(legacy).takeIf { it.isNotBlank() }?.let {
+                val primary = AiProviderType.entries.firstOrNull { p -> p.name == prefs[Keys.AI_PROVIDER] } ?: AiProviderType.GEMINI
+                map.putIfAbsent(primary, it)
+            }
         }
         return map.filterValues { it.isNotBlank() }
     }
@@ -503,15 +554,18 @@ class UserPreferencesRepository(
 
     /** Name and DOB (DDMMYYYY) used only on-device to unlock statement PDFs; stored Keystore-encrypted. */
     suspend fun saveStatementIdentity(name: String, dobDdMmYyyy: String) {
+        val plain = "${name.trim()}|${dobDdMmYyyy.filter(Char::isDigit)}"
+        val encrypted = KeystoreCryptoManager.encrypt(plain)
+        check(encrypted.isNotEmpty()) { "Android Keystore unavailable; cannot store statement identity." }
         dataStore.edit {
-            it[Keys.STATEMENT_IDENTITY_ENC] = KeystoreCryptoManager.encrypt("${name.trim()}|${dobDdMmYyyy.filter(Char::isDigit)}")
+            it[Keys.STATEMENT_IDENTITY_ENC] = encrypted
         }
     }
 
     suspend fun getStatementIdentity(): Pair<String, String>? {
         val enc = dataStore.data.first()[Keys.STATEMENT_IDENTITY_ENC].orEmpty()
         if (enc.isEmpty()) return null
-        val plain = runCatching { KeystoreCryptoManager.decrypt(enc) }.getOrNull() ?: return null
+        val plain = runCatching { KeystoreCryptoManager.decrypt(enc) }.getOrNull()?.takeIf { it.isNotEmpty() } ?: return null
         return plain.substringBefore('|') to plain.substringAfter('|', "")
     }
 
@@ -535,7 +589,8 @@ class UserPreferencesRepository(
     suspend fun getStatementTemplates(): Map<String, String> =
         dataStore.data.first().asMap().mapNotNull { (k, v) ->
             if (!k.name.startsWith(Keys.STATEMENT_TPL_PREFIX)) return@mapNotNull null
-            val tpl = runCatching { KeystoreCryptoManager.decrypt(v as String) }.getOrNull() ?: return@mapNotNull null
+            val enc = v as? String ?: return@mapNotNull null
+            val tpl = runCatching { KeystoreCryptoManager.decrypt(enc) }.getOrNull()?.takeIf { it.isNotEmpty() } ?: return@mapNotNull null
             k.name.removePrefix(Keys.STATEMENT_TPL_PREFIX) to tpl
         }.toMap()
 
@@ -571,6 +626,19 @@ class UserPreferencesRepository(
     suspend fun setBiometricEnabled(on: Boolean) { dataStore.edit { it[Keys.BIOMETRIC] = on } }
     suspend fun setDriveBackupEnabled(on: Boolean) { dataStore.edit { it[Keys.DRIVE_BACKUP] = on } }
     suspend fun setLastDriveBackup(stamp: String) { dataStore.edit { it[Keys.LAST_DRIVE_BACKUP] = stamp } }
+
+    suspend fun saveDriveBackupPassphrase(passphrase: String) {
+        require(passphrase.length >= 6) { "Passphrase must be at least 6 characters." }
+        val encrypted = KeystoreCryptoManager.encrypt(passphrase)
+        check(encrypted.isNotEmpty()) { "Android Keystore unavailable; cannot store Drive backup passphrase." }
+        dataStore.edit { it[Keys.DRIVE_BACKUP_PASSPHRASE_ENC] = encrypted }
+    }
+
+    suspend fun getDriveBackupPassphrase(): String? {
+        val enc = dataStore.data.first()[Keys.DRIVE_BACKUP_PASSPHRASE_ENC].orEmpty()
+        if (enc.isEmpty()) return null
+        return runCatching { KeystoreCryptoManager.decrypt(enc) }.getOrNull()?.takeIf { it.length >= 6 }
+    }
 
     suspend fun setSyncOutboxEnabled(enabled: Boolean) {
         dataStore.edit { it[Keys.SYNC_OUTBOX_ENABLED] = enabled }

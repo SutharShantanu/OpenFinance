@@ -1,12 +1,5 @@
 package com.example.domain.engine
 
-import android.Manifest
-import android.content.Context
-import android.content.pm.PackageManager
-import android.os.Build
-import android.telephony.SubscriptionManager
-import android.telephony.TelephonyManager
-import androidx.core.content.ContextCompat
 import com.example.data.local.entity.AccountEntity
 import com.example.data.local.entity.AccountType
 import java.util.UUID
@@ -39,6 +32,12 @@ data class DiscoveredAccount(
     val simCarrier: String,
     val isAlreadyLinked: Boolean = false
 )
+
+/** Platform boundary for SIM slot metadata and SMS inbox messages consumed by [BankDiscoveryEngine]. */
+interface DeviceBankDataSource {
+    fun detectSimCards(): List<DetectedSim>
+    fun readBankMessages(): List<SmsMessage>
+}
 
 object BankDiscoveryEngine {
 
@@ -171,75 +170,17 @@ object BankDiscoveryEngine {
         )
     )
 
-    /**
-     * Detects inserted SIM cards (Google Pay / PhonePe style)
-     * using SubscriptionManager or TelephonyManager with fallback to system properties.
-     */
-    fun detectSimCards(context: Context): List<DetectedSim> {
-        val detected = mutableListOf<DetectedSim>()
+    /** Detects available SIM cards through the injected platform [dataSource]. */
+    fun detectSimCards(dataSource: DeviceBankDataSource): List<DetectedSim> =
+        dataSource.detectSimCards()
 
-        if (ContextCompat.checkSelfPermission(context, Manifest.permission.READ_PHONE_STATE) == PackageManager.PERMISSION_GRANTED) {
-            try {
-                val subscriptionManager = context.getSystemService(SubscriptionManager::class.java)
-                val subList = subscriptionManager?.activeSubscriptionInfoList
-                if (!subList.isNullOrEmpty()) {
-                    subList.forEach { info ->
-                        val carrier = info.carrierName?.toString()?.trim()
-                            ?: info.displayName?.toString()?.trim()
-                            ?: "SIM ${info.simSlotIndex + 1}"
-                        detected.add(
-                            DetectedSim(
-                                slotIndex = info.simSlotIndex + 1,
-                                carrierName = carrier,
-                                displayName = "SIM ${info.simSlotIndex + 1} • $carrier",
-                                subscriptionId = info.subscriptionId
-                            )
-                        )
-                    }
-                }
-            } catch (e: Exception) {
-                // Ignore and fallback
-            }
-        }
-
-        // Fallback: Check TelephonyManager or system properties
-        if (detected.isEmpty()) {
-            val tm = context.getSystemService(Context.TELEPHONY_SERVICE) as? TelephonyManager
-            val operator = tm?.simOperatorName?.ifBlank { null }
-                ?: tm?.networkOperatorName?.ifBlank { null }
-                ?: readSystemSimOperator()
-                ?: "SIM"
-
-            detected.add(
-                DetectedSim(
-                    slotIndex = 1,
-                    carrierName = operator,
-                    displayName = "SIM 1 • $operator",
-                    subscriptionId = 1
-                )
-            )
-        }
-
-        return detected
-    }
-
-    private fun readSystemSimOperator(): String? {
-        return try {
-            val process = Runtime.getRuntime().exec("getprop gsm.sim.operator.alpha")
-            val output = process.inputStream.bufferedReader().readText().trim()
-            output.split(",").map { it.trim() }.firstOrNull { it.isNotBlank() }
-        } catch (e: Exception) {
-            null
-        }
-    }
-
-    /** Reads the SMS inbox (READ_SMS) and returns every bank account with its latest SMS balance. */
-    fun scanDeviceSmsForBankAccounts(
-        context: Context,
+    /** Maps raw bank [messages] onto known Indian banks and marks accounts already linked by last-3 digits. */
+    fun discoverBankAccounts(
+        messages: List<SmsMessage>,
         sim: DetectedSim,
         existingAccounts: List<AccountEntity>
     ): List<DiscoveredAccount> {
-        val insights = SmsInsightEngine.analyze(com.example.platform.detection.SmsInbox.readBankMessages(context))
+        val insights = SmsInsightEngine.analyze(messages)
         return insights.accounts.map { acc ->
             val bank = SUPPORTED_BANKS.firstOrNull { acc.bankName.contains(it.shortName, ignoreCase = true) }
             DiscoveredAccount(
@@ -254,4 +195,12 @@ object BankDiscoveryEngine {
             )
         }
     }
+
+    /** Reads bank SMS through [dataSource] and returns discovered accounts with their latest SMS balances. */
+    fun scanDeviceSmsForBankAccounts(
+        dataSource: DeviceBankDataSource,
+        sim: DetectedSim,
+        existingAccounts: List<AccountEntity>
+    ): List<DiscoveredAccount> =
+        discoverBankAccounts(dataSource.readBankMessages(), sim, existingAccounts)
 }

@@ -46,7 +46,17 @@ data class CategoryEntity(
 )
 
 @Serializable
-@Entity(tableName = "transactions", indices = [Index("paymentTarget")])
+@Entity(
+    tableName = "transactions",
+    indices = [
+        Index("paymentTarget"),
+        Index("accountId"),
+        Index("categoryId"),
+        Index("creditCardId"),
+        Index("timestampMillis"),
+        Index("isDeleted")
+    ]
+)
 data class TransactionEntity(
     @PrimaryKey val id: String = UUID.randomUUID().toString(),
     val amountPaise: Long,

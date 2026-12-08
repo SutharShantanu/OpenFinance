@@ -42,7 +42,7 @@ import com.example.data.local.entity.TransactionSplitEntity
         InvestmentEntity::class,
         PersonDebtEntity::class
     ],
-    version = 5,
+    version = 6,
     exportSchema = true
 )
 abstract class OpenFinanceDatabase : RoomDatabase() {
@@ -99,6 +99,27 @@ abstract class OpenFinanceDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_5_6 = object : Migration(5, 6) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_transactions_paymentTarget ON transactions(paymentTarget)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_transactions_accountId ON transactions(accountId)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_transactions_categoryId ON transactions(categoryId)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_transactions_creditCardId ON transactions(creditCardId)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_transactions_timestampMillis ON transactions(timestampMillis)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_transactions_isDeleted ON transactions(isDeleted)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_transaction_splits_transactionId ON transaction_splits(transactionId)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_goal_contributions_goalId ON goal_contributions(goalId)")
+            }
+        }
+
+        internal val ALL_MIGRATIONS: Array<Migration> = arrayOf(
+            MIGRATION_1_2,
+            MIGRATION_2_3,
+            MIGRATION_3_4,
+            MIGRATION_4_5,
+            MIGRATION_5_6
+        )
+
         fun getInstance(context: Context): OpenFinanceDatabase {
             return INSTANCE ?: synchronized(this) {
                 INSTANCE ?: buildEncrypted(context.applicationContext).also { INSTANCE = it }
@@ -121,7 +142,7 @@ abstract class OpenFinanceDatabase : RoomDatabase() {
             }
             return Room.databaseBuilder(context, OpenFinanceDatabase::class.java, DB_NAME)
                 .openHelperFactory(SupportOpenHelperFactory(passphrase))
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
+                .addMigrations(*ALL_MIGRATIONS)
                 .build()
         }
     }

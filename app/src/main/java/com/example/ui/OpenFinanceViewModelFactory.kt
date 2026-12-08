@@ -58,6 +58,11 @@ class OpenFinanceViewModelFactory(
                         }
                     }
                 },
+                onAppLockChanged = {
+                    if (!container.isDecoy) {
+                        com.example.platform.widgets.OpenFinanceWidgets.updateAll(container.appContext)
+                    }
+                },
                 isDecoy = container.isDecoy
             ) as T
             else -> throw IllegalArgumentException("Unknown ViewModel class: ${modelClass.name}")

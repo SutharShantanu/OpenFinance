@@ -1,6 +1,7 @@
 package com.example.data.local.entity
 
 import androidx.room.Entity
+import androidx.room.Index
 import androidx.room.PrimaryKey
 import java.util.UUID
 import kotlinx.serialization.Serializable
@@ -70,7 +71,7 @@ data class SavingsGoalEntity(
 )
 
 @Serializable
-@Entity(tableName = "goal_contributions")
+@Entity(tableName = "goal_contributions", indices = [Index("goalId")])
 data class GoalContributionEntity(
     @PrimaryKey val id: String = UUID.randomUUID().toString(),
     val goalId: String,

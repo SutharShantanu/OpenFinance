@@ -1,10 +1,16 @@
 package com.example.platform.files
 
+import android.net.Uri
 import android.app.Application
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import com.example.core.security.EncryptedReceiptMeta
 import com.example.core.security.ReceiptCryptoManager
+import java.io.File
+import javax.crypto.Cipher
+import javax.crypto.spec.GCMParameterSpec
+import javax.crypto.spec.SecretKeySpec
+import java.security.SecureRandom
 import com.example.data.local.entity.AccountEntity
 import com.example.data.local.entity.CategoryEntity
 import com.example.data.local.entity.InvestmentEntity
@@ -19,6 +25,7 @@ import com.tom_roush.pdfbox.text.PDFTextStripper
 import java.util.Calendar
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -107,5 +114,57 @@ class P1ReportsAndReceiptsTest {
         assertEquals("laptop_invoice.pdf", unpacked!!.first.displayName)
         assertEquals("application/pdf", unpacked.first.mimeType)
         assertArrayEquals(raw, unpacked.second)
+    }
+
+    @Test
+    fun deleteEncryptedReceiptRemovesPdfAndPngPreviewsAndClearCachePurgesAll() {
+        val ctx = context()
+        ReceiptCryptoManager.clearPreviewCache(ctx)
+        val key = SecretKeySpec(ByteArray(32) { (it + 7).toByte() }, "AES")
+        val rng = SecureRandom()
+        fun encrypt(bytes: ByteArray): ByteArray {
+            val iv = ByteArray(12).also(rng::nextBytes)
+            val c = Cipher.getInstance("AES/GCM/NoPadding").apply {
+                init(Cipher.ENCRYPT_MODE, key, GCMParameterSpec(128, iv))
+            }
+            return iv + c.doFinal(bytes)
+        }
+        fun decrypt(combined: ByteArray): ByteArray? = runCatching {
+            val iv = combined.copyOfRange(0, 12)
+            val body = combined.copyOfRange(12, combined.size)
+            val c = Cipher.getInstance("AES/GCM/NoPadding").apply {
+                init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(128, iv))
+            }
+            c.doFinal(body)
+        }.getOrNull()
+
+        val pdfSrc = File(ctx.cacheDir, "sample_invoice.pdf").apply { writeBytes("%PDF-1.4\nhello".toByteArray()) }
+        val pngSrc = File(ctx.cacheDir, "sample_shot.png").apply { writeBytes("PNGDATA".toByteArray()) }
+        try {
+            val pdfUri = ReceiptCryptoManager.importFromUri(ctx, Uri.fromFile(pdfSrc), ::encrypt)
+            val pngUri = ReceiptCryptoManager.importFromUri(ctx, Uri.fromFile(pngSrc), ::encrypt)
+
+            val pdfPreview = ReceiptCryptoManager.loadDecryptedPreview(ctx, pdfUri, ::decrypt)
+            val pngPreview = ReceiptCryptoManager.loadDecryptedPreview(ctx, pngUri, ::decrypt)
+            assertNotNull(pdfPreview)
+            assertNotNull(pngPreview)
+            assertTrue(pdfPreview!!.previewFile.name.endsWith(".pdf"))
+            assertTrue(pngPreview!!.previewFile.name.endsWith(".png"))
+            assertTrue(pdfPreview.previewFile.exists())
+            assertTrue(pngPreview.previewFile.exists())
+
+            ReceiptCryptoManager.deleteEncryptedReceipt(ctx, pdfUri)
+            assertFalse(pdfPreview.previewFile.exists())
+            assertTrue(pngPreview.previewFile.exists())
+
+            ReceiptCryptoManager.clearPreviewCache(ctx)
+            assertFalse(pngPreview.previewFile.exists())
+            assertTrue(ReceiptCryptoManager.previewDir(ctx).listFiles().orEmpty().isEmpty())
+            ReceiptCryptoManager.deleteEncryptedReceipt(ctx, pngUri)
+        } finally {
+            pdfSrc.delete()
+            pngSrc.delete()
+            ReceiptCryptoManager.clearPreviewCache(ctx)
+        }
     }
 }

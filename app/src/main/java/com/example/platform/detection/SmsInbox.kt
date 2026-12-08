@@ -8,12 +8,12 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.provider.Telephony
 import androidx.core.content.ContextCompat
+import com.example.AppContainer
 import com.example.OpenFinanceApp
+import com.example.data.repository.SmsSyncResult
 import com.example.domain.engine.SmsInsightEngine
 import com.example.domain.engine.SmsMessage
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
 object SmsInbox {
@@ -56,28 +56,54 @@ class BankSmsReceiver : BroadcastReceiver() {
         val sender = parts.firstOrNull()?.originatingAddress.orEmpty()
         if (SmsInsightEngine.bankForSender(sender) == null) return
         val app = context.applicationContext as? OpenFinanceApp ?: return
+        if (app.container.isDecoy) return
+
+        val body = parts.joinToString("") { it.messageBody.orEmpty() }
         val pending = goAsync()
-        CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
-            try {
-                // The new SMS may not be in the provider yet; include it explicitly.
-                val live = SmsMessage(sender, parts.joinToString("") { it.messageBody.orEmpty() }, System.currentTimeMillis())
-                val started = System.currentTimeMillis()
-                val repo = app.container.financeRepository
-                repo.syncFromSms(SmsInbox.readBankMessages(context) + live)
-                // Rules and AI ran inside the sync; whatever is still uncategorised needs the user.
-                repo.uncategorizedSince(started).take(3).forEach { tx ->
-                    val amount = com.example.core.util.MoneyFormatter.formatPaise(tx.amountPaise)
-                    val verb = if (tx.type == com.example.data.local.entity.TransactionType.INCOME.name) "from" else "at"
-                    com.example.platform.notifications.AlertNotificationHelper.showReminderNotification(
-                        context,
-                        notificationId = ("uncat-" + tx.id).hashCode(),
-                        title = "Which category is $amount $verb ${tx.merchant}?",
-                        body = "OpenFinance couldn't tell what this was. Tap to pick a category; similar payments will follow it."
-                    )
+        var launched = false
+        try {
+            app.appScope.launch {
+                try {
+                    processIncomingSms(app.container, context, sender, body)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    android.util.Log.e("OpenFinance", "Incoming SMS sync failed", e)
+                } finally {
+                    pending.finish()
                 }
-            } finally {
-                pending.finish()
             }
+            launched = true
+        } finally {
+            if (!launched) pending.finish()
+        }
+    }
+
+    internal companion object {
+        suspend fun processIncomingSms(
+            container: AppContainer,
+            context: Context,
+            sender: String,
+            body: String,
+            nowMillis: Long = System.currentTimeMillis()
+        ): SmsSyncResult? {
+            if (container.isDecoy || SmsInsightEngine.bankForSender(sender) == null) return null
+            // The new SMS may not be in the provider yet; include it explicitly.
+            val live = SmsMessage(sender, body, nowMillis)
+            val started = System.currentTimeMillis()
+            val result = container.syncSmsMessages(listOf(live)) ?: return null
+            // Rules and AI ran inside the sync; whatever is still uncategorised needs the user.
+            container.financeRepository.uncategorizedSince(started).take(3).forEach { tx ->
+                val amount = com.example.core.util.MoneyFormatter.formatPaise(tx.amountPaise)
+                val verb = if (tx.type == com.example.data.local.entity.TransactionType.INCOME.name) "from" else "at"
+                com.example.platform.notifications.AlertNotificationHelper.showReminderNotification(
+                    context,
+                    notificationId = ("uncat-" + tx.id).hashCode(),
+                    title = "Which category is $amount $verb ${tx.merchant}?",
+                    body = "OpenFinance couldn't tell what this was. Tap to pick a category; similar payments will follow it."
+                )
+            }
+            return result
         }
     }
 }

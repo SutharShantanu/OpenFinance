@@ -133,24 +133,44 @@ fun UpdateButton(release: Release, modifier: Modifier = Modifier) {
             modifier = Modifier.fillMaxWidth(),
             onClick = {
                 error = null
+                val stagedFile = file
                 when {
                     apkUrl == null -> context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(release.pageUrl)))
                     !com.example.platform.update.AppUpdater.canInstall(context) -> com.example.platform.update.AppUpdater.openInstallPermission(context)
-                    file != null -> runCatching { com.example.platform.update.AppUpdater.install(context, file!!) }.onFailure { error = it.message }
+                    stagedFile != null -> runCatching { com.example.platform.update.AppUpdater.install(context, stagedFile) }
+                        .onFailure {
+                            file = null
+                            error = it.message ?: "Install failed"
+                        }
                     else -> scope.launch {
                         progress = 0f
-                        runCatching { com.example.platform.update.AppUpdater.download(context, apkUrl) { p -> progress = p } }
-                            .onSuccess { f -> file = f; com.example.platform.update.AppUpdater.install(context, f) }
-                            .onFailure { error = it.message ?: "Download failed" }
-                        progress = null
+                        try {
+                            val f = com.example.platform.update.AppUpdater.download(context, apkUrl, release.checksumUrl) { p -> progress = p }
+                            file = f
+                            try {
+                                com.example.platform.update.AppUpdater.install(context, f)
+                            } catch (e: kotlinx.coroutines.CancellationException) {
+                                throw e
+                            } catch (e: Exception) {
+                                file = null
+                                error = e.message ?: "Install failed"
+                            }
+                        } catch (e: kotlinx.coroutines.CancellationException) {
+                            throw e
+                        } catch (e: Exception) {
+                            error = e.message ?: "Download failed"
+                        } finally {
+                            progress = null
+                        }
                     }
                 }
             }
         ) {
+            val activeProgress = progress
             Text(
                 when {
                     apkUrl == null -> "Open release"
-                    progress != null -> progress!!.let { if (it < 0) "Downloading…" else "Downloading ${(it * 100).toInt()}%" }
+                    activeProgress != null -> if (activeProgress < 0) "Downloading…" else "Downloading ${(activeProgress * 100).toInt()}%"
                     !com.example.platform.update.AppUpdater.canInstall(context) -> "Allow installing updates"
                     file != null -> "Install update"
                     else -> "Download and install"

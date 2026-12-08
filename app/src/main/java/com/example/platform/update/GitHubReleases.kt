@@ -5,7 +5,15 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONArray
 
-data class Release(val tag: String, val name: String, val notes: String, val publishedAt: String, val pageUrl: String, val apkUrl: String?) {
+data class Release(
+    val tag: String,
+    val name: String,
+    val notes: String,
+    val publishedAt: String,
+    val pageUrl: String,
+    val apkUrl: String?,
+    val checksumUrl: String? = null
+) {
     /** The "What's new" list from the notes (CI writes it from commit subjects), without download/install sections. */
     val changes: String get() {
         val lines = notes.lines()
@@ -30,21 +38,32 @@ object GitHubReleases {
         ).execute().use { r ->
             check(r.code != 404) { "Releases aren't public (the repository is private)" }
             check(r.isSuccessful) { "GitHub returned ${r.code}" }
-            val arr = JSONArray(r.body?.string().orEmpty())
-            return (0 until arr.length()).map { i ->
-                val o = arr.getJSONObject(i)
-                val assets = o.optJSONArray("assets") ?: JSONArray()
-                val apk = (0 until assets.length()).map { assets.getJSONObject(it) }
-                    .firstOrNull { it.optString("name").endsWith(".apk") }?.optString("browser_download_url")
-                Release(
-                    tag = o.optString("tag_name"),
-                    name = o.optString("name").ifBlank { o.optString("tag_name") },
-                    notes = o.optString("body"),
-                    publishedAt = o.optString("published_at").take(10),
-                    pageUrl = o.optString("html_url"),
-                    apkUrl = apk
-                )
+            return parseReleasesJson(r.body?.string().orEmpty())
+        }
+    }
+
+    internal fun parseReleasesJson(rawJson: String): List<Release> {
+        if (rawJson.isBlank()) return emptyList()
+        val arr = JSONArray(rawJson)
+        return (0 until arr.length()).map { i ->
+            val o = arr.getJSONObject(i)
+            val tag = o.optString("tag_name")
+            val assets = o.optJSONArray("assets") ?: JSONArray()
+            val assetList = (0 until assets.length()).map { assets.getJSONObject(it) }
+            val apkAsset = assetList.firstOrNull { it.optString("name") == "OpenFinance-$tag.apk" }
+                ?: assetList.firstOrNull { it.optString("name").endsWith(".apk", ignoreCase = true) }
+            val checksumAsset = assetList.firstOrNull {
+                it.optString("name").equals("checksums.txt", ignoreCase = true)
             }
+            Release(
+                tag = tag,
+                name = o.optString("name").ifBlank { tag },
+                notes = o.optString("body"),
+                publishedAt = o.optString("published_at").take(10),
+                pageUrl = o.optString("html_url"),
+                apkUrl = apkAsset?.optString("browser_download_url")?.takeIf { it.isNotBlank() },
+                checksumUrl = checksumAsset?.optString("browser_download_url")?.takeIf { it.isNotBlank() }
+            )
         }
     }
 

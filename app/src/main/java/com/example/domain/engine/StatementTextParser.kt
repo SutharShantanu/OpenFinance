@@ -100,8 +100,11 @@ object StatementTextParser {
             val m = label.find(line) ?: continue
             if (line.substring(0, m.range.first).any(Char::isLetter)) continue
             if (line.substring(m.range.last + 1).none(Char::isLetter)) continue
-            val row = lines.drop(i + 1).take(3).firstOrNull { amountToken.containsMatchIn(it) } ?: return null
-            return paise(amountToken.find(row)!!.value)
+            for (row in lines.drop(i + 1).take(3)) {
+                val match = amountToken.find(row) ?: continue
+                return paise(match.value)
+            }
+            return null
         }
         return null
     }

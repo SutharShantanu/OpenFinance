@@ -116,7 +116,7 @@ fun TransactionEditorSheet(
     var selectedType by remember {
         mutableStateOf(
             if (isManualCreation) TransactionType.EXPENSE
-            else runCatching { TransactionType.valueOf(initialTransaction!!.type) }.getOrDefault(TransactionType.EXPENSE)
+            else initialTransaction?.let { runCatching { TransactionType.valueOf(it.type) }.getOrNull() } ?: TransactionType.EXPENSE
         )
     }
     var amountText by remember {
@@ -185,8 +185,8 @@ fun TransactionEditorSheet(
 
     LaunchedEffect(receiptUri) {
         val current = receiptUri
-        decryptedPreview = if (ReceiptCryptoManager.isEncryptedReceiptUri(current)) {
-            withContext(Dispatchers.IO) { ReceiptCryptoManager.loadDecryptedPreview(context, current!!) }
+        decryptedPreview = if (current != null && ReceiptCryptoManager.isEncryptedReceiptUri(current)) {
+            withContext(Dispatchers.IO) { ReceiptCryptoManager.loadDecryptedPreview(context, current) }
         } else {
             null
         }

@@ -658,7 +658,9 @@ fun CreateLoanSheet(
                         return@Button
                     }
                 }
-                val rateBps = rateVal?.let { (it * 100.0).toInt() } ?: impliedRateBps(principal, emiGiven!!, tenure)
+                val rateBps = rateVal?.let { (it * 100.0).toInt() }
+                    ?: emiGiven?.let { impliedRateBps(principal, it, tenure) }
+                    ?: 0
                 val emi = emiGiven ?: LoanEmiCalculator.calculateMonthlyEmiPaise(principal, rateBps, tenure)
                 onSave(
                     LoanEntity(
@@ -750,7 +752,7 @@ fun LoanScheduleAndPrepaySheet(
         HorizontalDivider()
         Text("Amortization schedule (${schedule.size} EMIs)", style = MaterialTheme.typography.titleSmall)
         LazyColumn(modifier = Modifier.heightIn(max = 280.dp)) {
-            items(schedule) { row ->
+            items(schedule, key = { it.installmentNumber }) { row ->
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -1616,7 +1618,10 @@ fun LoanHistorySheet(
                         modifier = Modifier.padding(top = 16.dp, bottom = 8.dp)
                     )
                 }
-                items(list.size) { idx -> TimelineRow(list[idx], isLast = idx == list.lastIndex, amount = money(list[idx].amountPaise), onUnlink = onUnlink) }
+                items(
+                    count = list.size,
+                    key = { idx -> "${header}_${idx}_${list[idx].title}_${list[idx].millis}_${list[idx].transactionId.orEmpty()}" }
+                ) { idx -> TimelineRow(list[idx], isLast = idx == list.lastIndex, amount = money(list[idx].amountPaise), onUnlink = onUnlink) }
             }
         }
     }

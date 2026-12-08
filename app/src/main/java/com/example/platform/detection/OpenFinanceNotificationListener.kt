@@ -6,14 +6,15 @@ import android.content.Context
 import android.provider.Settings
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
+import com.example.AppContainer
 import com.example.OpenFinanceApp
 import com.example.data.local.entity.TransactionSource
 import com.example.data.preferences.DEFAULT_SUPPORTED_APPS
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 class OpenFinanceNotificationListener : NotificationListenerService() {
@@ -33,18 +34,18 @@ class OpenFinanceNotificationListener : NotificationListenerService() {
         if (combined.length < 8) return
 
         val app = applicationContext as? OpenFinanceApp ?: return
-        scope.launch {
-            val prefs = app.container.preferencesRepository.preferences.first()
-            // Strict package-level filtering: ignore all non-enabled apps immediately
-            if (com.example.data.preferences.DEFAULT_SUPPORTED_APPS.none { it.packageName == pkg }) return@launch // every supported payment app is read
+        if (app.container.isDecoy) return
+        // Strict package-level filtering: ignore all non-supported payment apps before launching IO work.
+        if (DEFAULT_SUPPORTED_APPS.none { it.packageName == pkg }) return
 
-            val label = DEFAULT_SUPPORTED_APPS.firstOrNull { it.packageName == pkg }?.appName ?: pkg
-            app.container.financeRepository.ingestRawTextDetection(
-                rawSource = TransactionSource.NOTIFICATION,
-                sourceLabel = label,
-                rawText = combined,
-                timestampMillis = sbn.postTime
-            )
+        scope.launch {
+            try {
+                ingestNotification(app.container, pkg, combined, sbn.postTime)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                android.util.Log.e("OpenFinance", "Notification ingestion failed", e)
+            }
         }
     }
 
@@ -54,6 +55,24 @@ class OpenFinanceNotificationListener : NotificationListenerService() {
     }
 
     companion object {
+        internal suspend fun ingestNotification(
+            container: AppContainer,
+            pkg: String,
+            combined: String,
+            postTimeMillis: Long
+        ): Boolean {
+            if (container.isDecoy) return false
+            if (DEFAULT_SUPPORTED_APPS.none { it.packageName == pkg }) return false
+            val label = DEFAULT_SUPPORTED_APPS.firstOrNull { it.packageName == pkg }?.appName ?: pkg
+            container.financeRepository.ingestRawTextDetection(
+                rawSource = TransactionSource.NOTIFICATION,
+                sourceLabel = label,
+                rawText = combined,
+                timestampMillis = postTimeMillis
+            )
+            return true
+        }
+
         fun isNotificationAccessEnabled(context: Context): Boolean {
             val flat = Settings.Secure.getString(
                 context.contentResolver,

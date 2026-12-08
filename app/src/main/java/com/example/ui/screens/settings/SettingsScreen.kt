@@ -1484,13 +1484,17 @@ private fun SettingsDetailPane(
                 SettingsSection.SECURITY -> {
                     item {
                         var pendingDrive by remember { mutableStateOf<String?>(null) } // "backup" | "restore"
+                        var showDrivePassphrasePrompt by remember { mutableStateOf<Boolean?>(null) } // true=backup, false=update only
+                        val pendingDriveRestoreEnvelope by viewModel.pendingDriveRestoreEnvelope.collectAsStateWithLifecycle()
                         var showScreenshotOffWarning by remember { mutableStateOf(false) }
                         val driveResult = rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { res ->
                             val token = if (res.resultCode == android.app.Activity.RESULT_OK) runCatching {
                                 com.google.android.gms.auth.api.identity.Identity.getAuthorizationClient(context)
                                     .getAuthorizationResultFromIntent(res.data).accessToken
                             }.getOrNull() else null
-                            if (pendingDrive == "restore") viewModel.restoreFromDrive(token) else viewModel.backupToDrive(token)
+                            val action = pendingDrive
+                            pendingDrive = null
+                            if (action == "restore") viewModel.restoreFromDrive(token) else viewModel.backupToDrive(token)
                         }
                         fun withDrive(action: String) {
                             pendingDrive = action
@@ -1500,9 +1504,21 @@ private fun SettingsDetailPane(
                                     val pi = r.pendingIntent
                                     if (r.hasResolution() && pi != null) {
                                         driveResult.launch(androidx.activity.result.IntentSenderRequest.Builder(pi.intentSender).build())
-                                    } else if (action == "restore") viewModel.restoreFromDrive(r.accessToken) else viewModel.backupToDrive(r.accessToken)
+                                    } else {
+                                        pendingDrive = null
+                                        if (action == "restore") viewModel.restoreFromDrive(r.accessToken)
+                                        else viewModel.backupToDrive(r.accessToken)
+                                    }
                                 }
-                                .addOnFailureListener { viewModel.showStatusMessage("Google Drive sign-in failed: ${it.message}") }
+                                .addOnFailureListener {
+                                    pendingDrive = null
+                                    viewModel.stageDriveBackupPassphrase(null)
+                                    viewModel.showStatusMessage("Google Drive sign-in failed: ${it.message}")
+                                }
+                        }
+                        fun startDriveBackup() {
+                            if (!p.hasDriveBackupPassphrase) showDrivePassphrasePrompt = true
+                            else withDrive("backup")
                         }
                         // BiometricManager exists from Android 10 and canAuthenticate(int) from 11; on Android 9 the
                         // fingerprint prompt still works, so fall back to "has a fingerprint sensor".
@@ -1570,29 +1586,36 @@ private fun SettingsDetailPane(
 
                             SectionHeader(
                                 title = "Google Drive backup",
-                                subtitle = "Restores everything on a new phone after you sign in with the same Google account"
+                                subtitle = "Encrypted on this phone first; restores on a new phone with your Google account and passphrase"
                             )
                             Column(verticalArrangement = Arrangement.spacedBy(ListStyle.Segmented.gap)) {
                                 ExpressiveSegmentedItem(
-                                    index = 0, count = 3,
+                                    index = 0, count = 4,
                                     headline = "Back up now",
-                                    supporting = if (p.lastDriveBackup.isNotBlank()) "Last backup ${p.lastDriveBackup.take(16).replace('T', ' ')} UTC" else "Saved in a hidden folder only OpenFinance can read",
-                                    onClick = { withDrive("backup") },
+                                    supporting = if (p.lastDriveBackup.isNotBlank()) "Last backup ${p.lastDriveBackup.take(16).replace('T', ' ')} UTC" else "Encrypted backup in a hidden Drive folder only OpenFinance can read",
+                                    onClick = { startDriveBackup() },
                                     leading = { Icon(Icons.Filled.CloudUpload, contentDescription = null) }
                                 )
                                 ExpressiveSegmentedItem(
-                                    index = 1, count = 3,
+                                    index = 1, count = 4,
                                     headline = "Daily automatic backup",
                                     supporting = "On Wi-Fi, once a day",
                                     leading = { Icon(Icons.Filled.Sync, contentDescription = null) },
                                     trailing = {
                                         ExpressiveSwitch(checked = p.driveBackupEnabled, onCheckedChange = { on ->
-                                            if (on) withDrive("backup") else viewModel.setDriveBackupEnabled(false)
+                                            if (on) startDriveBackup() else viewModel.setDriveBackupEnabled(false)
                                         })
                                     }
                                 )
                                 ExpressiveSegmentedItem(
-                                    index = 2, count = 3,
+                                    index = 2, count = 4,
+                                    headline = "Drive backup passphrase",
+                                    supporting = if (p.hasDriveBackupPassphrase) "Saved on this phone · tap to change" else "Choose a passphrase before your first encrypted Drive backup",
+                                    onClick = { showDrivePassphrasePrompt = false },
+                                    leading = { Icon(Icons.Filled.Lock, contentDescription = null) }
+                                )
+                                ExpressiveSegmentedItem(
+                                    index = 3, count = 4,
                                     headline = "Restore from Google Drive",
                                     supporting = "Merges your Drive backup with data on this phone",
                                     onClick = { withDrive("restore") },
@@ -1617,6 +1640,34 @@ private fun SettingsDetailPane(
                                     leading = { Icon(Icons.Filled.FileUpload, contentDescription = null) }
                                 )
                             }
+                        }
+                        showDrivePassphrasePrompt?.let { backupImmediately ->
+                            PassphraseDialog(
+                                title = if (backupImmediately) "Encrypt Google Drive backup" else "Drive backup passphrase",
+                                warningText = "Choose a strong passphrase to encrypt your Drive backups before upload. You will need it to restore on a new phone.",
+                                confirmLabel = if (backupImmediately) "Back up now" else "Save passphrase",
+                                requireConfirmation = true,
+                                onConfirm = { passphrase ->
+                                    showDrivePassphrasePrompt = null
+                                    if (backupImmediately) {
+                                        viewModel.stageDriveBackupPassphrase(passphrase)
+                                        withDrive("backup")
+                                    } else {
+                                        viewModel.changeDriveBackupPassphrase(passphrase)
+                                    }
+                                },
+                                onDismiss = { showDrivePassphrasePrompt = null }
+                            )
+                        }
+                        if (pendingDriveRestoreEnvelope != null) {
+                            PassphraseDialog(
+                                title = "Decrypt Google Drive backup",
+                                warningText = "Enter the passphrase used when encrypting this Google Drive backup.",
+                                confirmLabel = "Restore Data",
+                                requireConfirmation = false,
+                                onConfirm = { passphrase -> viewModel.unlockAndRestoreDriveBackup(passphrase) },
+                                onDismiss = { viewModel.dismissPendingDriveRestore() }
+                            )
                         }
                         if (showScreenshotOffWarning) {
                             AlertDialog(
@@ -1724,7 +1775,8 @@ private fun SettingsDetailPane(
                                 .onSuccess { releases = it }
                                 .onFailure { releaseError = it.message ?: "Couldn't reach GitHub" }
                         }
-                        val newest = releases?.firstOrNull()
+                        val fetchedReleases = releases
+                        val newest = fetchedReleases?.firstOrNull()
                         val hasUpdate = newest != null && com.example.platform.update.GitHubReleases.isNewer(newest.tag, version)
                         Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
                             // Update status
@@ -1736,15 +1788,15 @@ private fun SettingsDetailPane(
                                 Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                     Text(
                                         when {
-                                            hasUpdate -> "Update available: ${newest!!.name}"
+                                            newest != null && hasUpdate -> "Update available: ${newest.name}"
                                             releaseError != null -> "Can't check for updates"
-                                            releases == null -> "Checking for updates…"
+                                            fetchedReleases == null -> "Checking for updates…"
                                             else -> "You're on the latest version ($version)"
                                         },
                                         style = MaterialTheme.typography.titleMediumEmphasized
                                     )
                                     releaseError?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
-                                    if (hasUpdate) com.example.ui.UpdateButton(newest!!, Modifier.fillMaxWidth())
+                                    if (newest != null && hasUpdate) com.example.ui.UpdateButton(newest, Modifier.fillMaxWidth())
                                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
 
                                         OutlinedButton(onClick = { checkTick++ }, shapes = appButtonShapes()) { Text("Check again") }
@@ -1759,12 +1811,12 @@ private fun SettingsDetailPane(
                                     ExpressiveSegmentedItem(index = i, count = rows.size, headline = k, supporting = v)
                                 }
                             }
-                            if (!releases.isNullOrEmpty()) {
+                            if (!fetchedReleases.isNullOrEmpty()) {
                                 SectionHeader(title = "What's new")
                                 Column(verticalArrangement = Arrangement.spacedBy(ListStyle.Segmented.gap)) {
-                                    releases!!.forEachIndexed { i, r ->
+                                    fetchedReleases.forEachIndexed { i, r ->
                                         ExpressiveSegmentedItem(
-                                            index = i, count = releases!!.size,
+                                            index = i, count = fetchedReleases.size,
                                             overline = r.publishedAt,
                                             headline = r.name,
                                             supporting = r.changes.lines().filter { it.isNotBlank() }.take(8).joinToString("\n") { it.trim().removePrefix("- ").let { l -> "• $l" } }.ifBlank { "No notes" },
@@ -2109,7 +2161,7 @@ private fun PfPanel(monthlyPfPaise: Long, withdrawals: List<com.example.data.loc
         } else {
             Column(verticalArrangement = Arrangement.spacedBy(ListStyle.Segmented.gap)) {
                 pf.contributions.forEachIndexed { i, c ->
-                    val month = runCatching { monthFmt.format(keyFmt.parse(c.monthKey)!!) }.getOrDefault(c.monthKey)
+                    val month = runCatching { keyFmt.parse(c.monthKey)?.let { monthFmt.format(it) } }.getOrNull() ?: c.monthKey
                     val gap = c.amountPaise - monthlyPfPaise
                     ExpressiveSegmentedItem(
                         index = i, count = pf.contributions.size,
@@ -2210,13 +2262,14 @@ private fun MonthlyPaySection(viewModel: SettingsViewModel, expectedInHandPaise:
                     val net = slip?.netPaise
                     val lines = buildList {
                         val bank = m.salaryPaise
+                        val salaryDateText = m.salaryAtMillis?.let { dayFmt.format(java.util.Date(it)) }
                         add(
                             when {
                                 bank == null && slip != null -> "Salary not credited yet"
                                 bank == null -> "No salary credit"
-                                net == null -> "Credited ${money(bank)} on ${dayFmt.format(java.util.Date(m.salaryAtMillis!!))}"
-                                bank == net -> "Credited on ${dayFmt.format(java.util.Date(m.salaryAtMillis!!))} · matches slip"
-                                else -> "Credited ${money(bank)} on ${dayFmt.format(java.util.Date(m.salaryAtMillis!!))} · ${money(kotlin.math.abs(bank - net))} ${if (bank < net) "less" else "more"} than slip"
+                                net == null -> "Credited ${money(bank)}${salaryDateText?.let { " on $it" }.orEmpty()}"
+                                bank == net -> "${salaryDateText?.let { "Credited on $it · " } ?: ""}matches slip"
+                                else -> "Credited ${money(bank)}${salaryDateText?.let { " on $it" }.orEmpty()} · ${money(kotlin.math.abs(bank - net))} ${if (bank < net) "less" else "more"} than slip"
                             }
                         )
                         m.variable.forEach { (p, at) -> add("Variable ${money(p)} on ${dayFmt.format(java.util.Date(at))}") }
@@ -2229,7 +2282,7 @@ private fun MonthlyPaySection(viewModel: SettingsViewModel, expectedInHandPaise:
                     }
                     ExpressiveSegmentedItem(
                         index = i, count = yearMonths.size,
-                        headline = runCatching { monthFmt.format(keyFmt.parse(m.monthKey)!!) }.getOrDefault(m.monthKey),
+                        headline = runCatching { keyFmt.parse(m.monthKey)?.let { monthFmt.format(it) } }.getOrNull() ?: m.monthKey,
                         supporting = lines.joinToString("\n"),
                         onClick = slip?.let { { viewing = it } },
                         leading = { Icon(if (slip != null) Icons.Filled.Description else Icons.Filled.Work, contentDescription = null) },
@@ -2279,19 +2332,22 @@ private fun SlipViewer(slip: com.example.platform.drive.SalarySlip, onDismiss: (
                     title = { Text(slip.fileName.removeSuffix(".pdf"), maxLines = 1, overflow = TextOverflow.Ellipsis) },
                     navigationIcon = { RoundBackButton(onClick = onDismiss) }
                 )
-                when {
-                    pages == null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { ExpressiveLoadingIndicator() }
-                    pages!!.isEmpty() -> Box(Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
-                        Text("This slip isn't saved on the phone yet. Tap Refresh payslips, then open it again.", textAlign = TextAlign.Center)
-                    }
-                    else -> LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        items(pages!!.size) { i ->
-                            androidx.compose.foundation.Image(
-                                bitmap = pages!![i].asImageBitmap(),
-                                contentDescription = "Page ${i + 1} of ${slip.fileName}",
-                                modifier = Modifier.fillMaxWidth(),
-                                contentScale = androidx.compose.ui.layout.ContentScale.FillWidth
-                            )
+                when (val loadedPages = pages) {
+                    null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { ExpressiveLoadingIndicator() }
+                    else -> if (loadedPages.isEmpty()) {
+                        Box(Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
+                            Text("This slip isn't saved on the phone yet. Tap Refresh payslips, then open it again.", textAlign = TextAlign.Center)
+                        }
+                    } else {
+                        LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            items(loadedPages.size, key = { i -> "${slip.fileName}_$i" }) { i ->
+                                androidx.compose.foundation.Image(
+                                    bitmap = loadedPages[i].asImageBitmap(),
+                                    contentDescription = "Page ${i + 1} of ${slip.fileName}",
+                                    modifier = Modifier.fillMaxWidth(),
+                                    contentScale = androidx.compose.ui.layout.ContentScale.FillWidth
+                                )
+                            }
                         }
                     }
                 }

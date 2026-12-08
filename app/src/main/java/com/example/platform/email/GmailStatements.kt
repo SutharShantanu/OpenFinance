@@ -3,6 +3,7 @@ package com.example.platform.email
 import android.content.Context
 import android.util.Base64
 import android.util.Log
+import com.example.core.security.KeystoreCryptoManager
 import com.example.domain.engine.SmsMessage
 import com.example.domain.engine.StatementTextParser
 import com.google.android.gms.auth.api.identity.AuthorizationRequest
@@ -17,10 +18,16 @@ import com.tom_roush.pdfbox.text.PDFTextStripper
 import java.io.File
 import java.net.URLEncoder
 import java.util.concurrent.TimeUnit
+import okhttp3.FormBody
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONArray
 import org.json.JSONObject
+
+internal interface StatementCacheCipher {
+    fun encrypt(plainBytes: ByteArray): ByteArray
+    fun decrypt(cipherBytes: ByteArray): ByteArray?
+}
 
 data class StatementFetchResult(
     val found: Int,
@@ -34,14 +41,21 @@ data class StatementFetchResult(
 
 /**
  * Pulls credit-card statement PDFs from Gmail (read-only scope), unlocks them on-device with
- * name/DOB/card based passwords and caches each as a statement "SMS" for SmsInsightEngine.
+ * name/DOB/card based passwords and stores each extracted summary Keystore-encrypted on disk.
  * Nothing leaves the phone except the Gmail API calls themselves.
  */
 object GmailStatements {
     private const val TAG = "OpenFinance"
     private const val API = "https://gmail.googleapis.com/gmail/v1/users/me"
-    private const val CACHE = "email_statements_v7.json" // bump when the parser changes so PDFs are re-read
-    private const val EMI_CACHE = "card_emis_v3.json" // statement id -> EMI plans, written with CACHE
+    private const val LEGACY_CACHE = "email_statements_v7.json"
+    private const val LEGACY_EMI_CACHE = "card_emis_v3.json"
+    internal const val CACHE_ENC = "email_statements_v8.enc" // Keystore AES-GCM encrypted
+    internal const val EMI_CACHE_ENC = "card_emis_v4.enc" // Keystore AES-GCM encrypted
+
+    private val keystoreCipher = object : StatementCacheCipher {
+        override fun encrypt(plainBytes: ByteArray): ByteArray = KeystoreCryptoManager.encryptBytes(plainBytes)
+        override fun decrypt(cipherBytes: ByteArray): ByteArray? = KeystoreCryptoManager.decryptBytes(cipherBytes)
+    }
 
     // ponytail: subject keyword + PDF filter; widen if a bank's subject lacks "statement".
     private const val QUERY = "(subject:statement OR subject:e-statement OR subject:estatement OR subject:smartstatement) filename:pdf newer_than:100d"
@@ -64,13 +78,15 @@ object GmailStatements {
         runCatching { silentToken(context) }.getOrNull()?.let { token ->
             runCatching {
                 http.newCall(
-                    Request.Builder().url("https://oauth2.googleapis.com/revoke?token=$token")
-                        .post(okhttp3.FormBody.Builder().build()).build()
+                    Request.Builder().url("https://oauth2.googleapis.com/revoke")
+                        .post(FormBody.Builder().add("token", token).build()).build()
                 ).execute().close()
             }
         }
-        File(context.filesDir, CACHE).delete()
-        File(context.filesDir, EMI_CACHE).delete()
+        File(context.filesDir, CACHE_ENC).delete()
+        File(context.filesDir, EMI_CACHE_ENC).delete()
+        File(context.filesDir, LEGACY_CACHE).delete()
+        File(context.filesDir, LEGACY_EMI_CACHE).delete()
         File(context.filesDir, "debug_statements").deleteRecursively()
     }
 
@@ -206,11 +222,10 @@ object GmailStatements {
         }
     }
 
-    private fun loadCache(context: Context): Map<String, SmsMessage> {
-        val f = File(context.filesDir, CACHE)
-        if (!f.exists()) return emptyMap()
+    internal fun loadCache(context: Context, cipher: StatementCacheCipher = keystoreCipher): Map<String, SmsMessage> {
+        val raw = readEncryptedCacheText(context, CACHE_ENC, LEGACY_CACHE, cipher) ?: return emptyMap()
         return runCatching {
-            val arr = JSONArray(f.readText())
+            val arr = JSONArray(raw)
             (0 until arr.length()).associate { i ->
                 val o = arr.getJSONObject(i)
                 o.getString("id") to SmsMessage(o.getString("a"), o.getString("b"), o.getLong("d"))
@@ -218,8 +233,9 @@ object GmailStatements {
         }.getOrDefault(emptyMap())
     }
 
-    private fun loadEmis(context: Context): Map<String, com.example.domain.engine.StatementEmis> = runCatching {
-        val o = JSONObject(File(context.filesDir, EMI_CACHE).readText())
+    internal fun loadEmis(context: Context, cipher: StatementCacheCipher = keystoreCipher): Map<String, com.example.domain.engine.StatementEmis> = runCatching {
+        val raw = readEncryptedCacheText(context, EMI_CACHE_ENC, LEGACY_EMI_CACHE, cipher) ?: return emptyMap()
+        val o = JSONObject(raw)
         o.keys().asSequence().associateWith { id ->
             val e = o.getJSONObject(id)
             val plans = e.getJSONArray("plans").let { a ->
@@ -241,7 +257,11 @@ object GmailStatements {
         }
     }.getOrDefault(emptyMap())
 
-    private fun saveEmis(context: Context, emis: Map<String, com.example.domain.engine.StatementEmis>) {
+    internal fun saveEmis(
+        context: Context,
+        emis: Map<String, com.example.domain.engine.StatementEmis>,
+        cipher: StatementCacheCipher = keystoreCipher
+    ) {
         val o = JSONObject()
         emis.forEach { (id, e) ->
             o.put(id, JSONObject()
@@ -255,13 +275,58 @@ object GmailStatements {
                 })
                 .put("purchases", JSONArray().apply { e.purchases.forEach { put(JSONObject().put("name", it.name).put("amount", it.amountPaise)) } }))
         }
-        File(context.filesDir, EMI_CACHE).writeText(o.toString())
+        writeEncryptedCacheText(context, EMI_CACHE_ENC, LEGACY_EMI_CACHE, o.toString(), cipher)
     }
 
-    private fun saveCache(context: Context, cache: Map<String, SmsMessage>) {
+    internal fun saveCache(
+        context: Context,
+        cache: Map<String, SmsMessage>,
+        cipher: StatementCacheCipher = keystoreCipher
+    ) {
         val arr = JSONArray()
         cache.forEach { (id, m) -> arr.put(JSONObject().put("id", id).put("a", m.sender).put("b", m.body).put("d", m.timestampMillis)) }
-        File(context.filesDir, CACHE).writeText(arr.toString())
+        writeEncryptedCacheText(context, CACHE_ENC, LEGACY_CACHE, arr.toString(), cipher)
+    }
+
+    private fun readEncryptedCacheText(
+        context: Context,
+        encName: String,
+        legacyName: String,
+        cipher: StatementCacheCipher
+    ): String? {
+        val encFile = File(context.filesDir, encName)
+        val legacyFile = File(context.filesDir, legacyName)
+        if (encFile.exists()) {
+            val decrypted = runCatching { cipher.decrypt(encFile.readBytes()) }.getOrNull() ?: return null
+            if (legacyFile.exists()) legacyFile.delete()
+            return String(decrypted, Charsets.UTF_8)
+        }
+        if (legacyFile.exists()) {
+            val plain = runCatching { legacyFile.readText() }.getOrNull() ?: return null
+            runCatching { writeEncryptedCacheText(context, encName, legacyName, plain, cipher) }
+            return plain
+        }
+        return null
+    }
+
+    private fun writeEncryptedCacheText(
+        context: Context,
+        encName: String,
+        legacyName: String,
+        plainText: String,
+        cipher: StatementCacheCipher
+    ) {
+        val encrypted = cipher.encrypt(plainText.toByteArray(Charsets.UTF_8))
+        val target = File(context.filesDir, encName)
+        val tmp = File(context.filesDir, "$encName.tmp")
+        tmp.writeBytes(encrypted)
+        if (target.exists()) target.delete()
+        if (!tmp.renameTo(target)) {
+            tmp.copyTo(target, overwrite = true)
+            tmp.delete()
+        }
+        val legacyFile = File(context.filesDir, legacyName)
+        if (legacyFile.exists()) legacyFile.delete()
     }
 }
 

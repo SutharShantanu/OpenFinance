@@ -6,6 +6,7 @@ import android.database.Cursor
 import android.util.Log
 import androidx.room.Room
 import androidx.sqlite.db.SupportSQLiteDatabase
+import androidx.sqlite.db.SupportSQLiteOpenHelper
 import java.io.File
 import java.io.IOException
 import net.zetetic.database.sqlcipher.SupportOpenHelperFactory
@@ -25,7 +26,12 @@ internal object DatabaseEncryptionMigrator {
     private const val PLAINTEXT_HEADER = "SQLite format 3\u0000"
     private val DATABASE_SUFFIXES = listOf("", "-wal", "-shm", "-journal")
 
-    fun migrateIfNeeded(context: Context, passphrase: ByteArray) {
+    fun migrateIfNeeded(
+        context: Context,
+        passphrase: ByteArray,
+        targetFactory: SupportSQLiteOpenHelper.Factory? = null,
+        allowMainThreadForTests: Boolean = false
+    ) {
         val main = context.getDatabasePath(DB_NAME)
         val backup = File(main.path + ".plaintext")
         val temp = File(main.path + ".encrypted_tmp")
@@ -45,14 +51,16 @@ internal object DatabaseEncryptionMigrator {
         }
 
         val plaintext = Room.databaseBuilder(context, OpenFinanceDatabase::class.java, main.absolutePath)
-            .addMigrations(OpenFinanceDatabase.MIGRATION_1_2, OpenFinanceDatabase.MIGRATION_2_3)
+            .addMigrations(*OpenFinanceDatabase.ALL_MIGRATIONS)
+            .apply { if (allowMainThreadForTests) allowMainThreadQueries() }
             .build()
         var encrypted: OpenFinanceDatabase? = null
         try {
             val source = plaintext.openHelper.writableDatabase
             encrypted = Room.databaseBuilder(context, OpenFinanceDatabase::class.java, temp.absolutePath)
-                .openHelperFactory(SupportOpenHelperFactory(passphrase))
-                .addMigrations(OpenFinanceDatabase.MIGRATION_1_2, OpenFinanceDatabase.MIGRATION_2_3)
+                .openHelperFactory(targetFactory ?: SupportOpenHelperFactory(passphrase))
+                .addMigrations(*OpenFinanceDatabase.ALL_MIGRATIONS)
+                .apply { if (allowMainThreadForTests) allowMainThreadQueries() }
                 .build()
             val target = encrypted.openHelper.writableDatabase
 

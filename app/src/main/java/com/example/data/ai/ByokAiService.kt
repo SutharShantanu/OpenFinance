@@ -386,7 +386,10 @@ class ByokAiService {
     suspend fun listModels(provider: AiProviderType, baseUrl: String, apiKey: String): List<String> = withContext(Dispatchers.IO) {
         val base = baseUrl.trimEnd('/')
         val ids: List<String> = if (provider == AiProviderType.GEMINI) {
-            val req = Request.Builder().url("$base/v1beta/models?pageSize=200&key=$apiKey").build()
+            val req = Request.Builder()
+                .url("$base/v1beta/models?pageSize=200")
+                .addHeader("x-goog-api-key", apiKey)
+                .build()
             val r = execute(req)
             check(r.successful) { "Provider returned ${r.code}: check the key" }
             val arr = JSONObject(r.body).optJSONArray("models") ?: JSONArray()

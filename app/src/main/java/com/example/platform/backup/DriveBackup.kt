@@ -1,10 +1,12 @@
 package com.example.platform.backup
 
 import android.content.Context
+import com.example.core.security.BackupCryptoManager
 import com.google.android.gms.auth.api.identity.AuthorizationRequest
 import com.google.android.gms.auth.api.identity.Identity
 import com.google.android.gms.common.api.Scope
 import com.google.android.gms.tasks.Tasks
+import java.util.UUID
 import java.util.concurrent.TimeUnit
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -14,7 +16,8 @@ import org.json.JSONObject
 
 /**
  * Backup to the user's Google Drive "appDataFolder": a hidden folder only this app can read,
- * so a reinstall / new phone can restore after signing in with the same Google account.
+ * encrypted client-side with [BackupCryptoManager] so a reinstall / new phone can restore after
+ * signing in with the same Google account and entering the backup passphrase.
  */
 object DriveBackup {
     private const val FILE_NAME = "openfinance_backup.json"
@@ -30,11 +33,26 @@ object DriveBackup {
         if (r.hasResolution()) null else r.accessToken
     }.getOrNull()
 
+    /** Encrypts [plainJson] with [passphrase] and uploads the resulting envelope to Google Drive. */
+    fun uploadEncrypted(token: String, plainJson: String, passphrase: String): String =
+        upload(token, encryptPayload(plainJson, passphrase))
+
+    internal fun encryptPayload(plainJson: String, passphrase: String): String =
+        BackupCryptoManager.encryptBackup(plainJson, passphrase)
+
+    internal fun decryptPayload(payload: String, passphrase: String): String =
+        BackupCryptoManager.decryptBackup(payload, passphrase)
+
+    internal fun isEncryptedEnvelopePayload(payload: String): Boolean = runCatching {
+        val obj = JSONObject(payload)
+        obj.has("ciphertextBase64") && obj.has("saltBase64") && obj.has("ivBase64")
+    }.getOrDefault(false)
+
     /** Blocking. Creates or replaces the single backup file; returns its modified time (RFC 3339). */
-    fun upload(token: String, json: String): String {
+    internal fun upload(token: String, json: String): String {
         val existing = findFileId(token)
         val request = if (existing == null) {
-            val boundary = "openfinance_boundary"
+            val boundary = "openfinance_${UUID.randomUUID()}"
             val meta = JSONObject().put("name", FILE_NAME).put("parents", org.json.JSONArray().put("appDataFolder")).toString()
             val body = "--$boundary\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n$meta\r\n" +
                 "--$boundary\r\nContent-Type: application/json\r\n\r\n$json\r\n--$boundary--"

@@ -166,6 +166,6 @@ object SalarySlips {
                 .header("Authorization", "Bearer $token").build()
         ).execute().use { r ->
             check(r.isSuccessful) { "Drive download failed (${r.code})" }
-            r.body!!.bytes()
+            r.body?.bytes() ?: error("Empty Drive download body")
         }
 }

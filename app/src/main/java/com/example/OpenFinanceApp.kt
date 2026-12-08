@@ -2,11 +2,13 @@ package com.example
 
 import android.app.Application
 import android.content.Context
+import com.example.core.security.ReceiptCryptoManager
 import com.example.data.ai.ByokAiService
 import com.example.data.local.OpenFinanceDatabase
 import com.example.data.preferences.UserPreferencesRepository
 import com.example.data.repository.FinanceRepository
 import com.example.data.repository.SmsSyncResult
+import com.example.domain.engine.SmsMessage
 import com.example.platform.detection.SmsInbox
 import com.example.platform.email.GmailAuthException
 import com.example.platform.email.GmailStatementWorker
@@ -18,6 +20,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import com.example.platform.notifications.AlertNotificationHelper
 import com.example.platform.notifications.AlertWorker
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -32,14 +35,15 @@ data class SmsSyncStatus(
 
 class AppContainer(
     context: Context,
-    val isDecoy: Boolean = false
+    val isDecoy: Boolean = false,
+    databaseOverride: OpenFinanceDatabase? = null
 ) {
     val appContext: Context = context.applicationContext
     private val smsMutex = Mutex()
     private val _smsSyncStatus = MutableStateFlow(SmsSyncStatus())
     val smsSyncStatus: StateFlow<SmsSyncStatus> = _smsSyncStatus
 
-    val database: OpenFinanceDatabase = if (isDecoy) {
+    val database: OpenFinanceDatabase = databaseOverride ?: if (isDecoy) {
         OpenFinanceDatabase.buildInMemory(context)
     } else {
         OpenFinanceDatabase.getInstance(context)
@@ -57,19 +61,33 @@ class AppContainer(
     }
 
     /** Reads bank SMS and mirrors accounts, cards, bills, EMIs and recent transactions. No-op without READ_SMS or in decoy mode. */
-    suspend fun syncSmsNow(): SmsSyncResult? = withContext(Dispatchers.IO) {
-        if (isDecoy || !SmsInbox.hasPermission(appContext)) return@withContext null
+    suspend fun syncSmsNow(): SmsSyncResult? = syncSmsMessages(emptyList())
+
+    /**
+     * Serializes SMS + Gmail statement sync under [smsMutex] so background broadcasts, workers, and UI
+     * triggers cannot interleave Room updates.
+     */
+    suspend fun syncSmsMessages(extraMessages: List<SmsMessage>): SmsSyncResult? = withContext(Dispatchers.IO) {
+        if (isDecoy || (!SmsInbox.hasPermission(appContext) && extraMessages.isEmpty())) return@withContext null
         smsMutex.withLock {
             _smsSyncStatus.value = _smsSyncStatus.value.copy(running = true, error = null)
             try {
+                val inboxMessages = if (SmsInbox.hasPermission(appContext)) {
+                    SmsInbox.readBankMessages(appContext)
+                } else {
+                    emptyList()
+                }
                 val result = financeRepository.syncFromSms(
-                    SmsInbox.readBankMessages(appContext) + GmailStatements.cachedMessages(appContext)
+                    inboxMessages + GmailStatements.cachedMessages(appContext) + extraMessages
                 )
                 runCatching { financeRepository.syncCardEmis(GmailStatements.cardEmis(appContext)) }
                     .onFailure { android.util.Log.w("OpenFinance", "Card EMI sync failed", it) }
                 _smsSyncStatus.value = SmsSyncStatus(lastResult = result, lastSyncMillis = System.currentTimeMillis())
                 com.example.platform.widgets.OpenFinanceWidgets.updateAll(appContext)
                 result
+            } catch (e: CancellationException) {
+                _smsSyncStatus.value = _smsSyncStatus.value.copy(running = false)
+                throw e
             } catch (e: Exception) {
                 android.util.Log.e("OpenFinance", "SMS sync failed", e)
                 _smsSyncStatus.value = _smsSyncStatus.value.copy(running = false, error = e.message ?: "SMS sync failed")
@@ -106,6 +124,8 @@ suspend fun AppContainer.syncEmailStatementsNow(context: Context): String = with
                 }
             }
         }
+    } catch (e: CancellationException) {
+        throw e
     } catch (e: GmailAuthException) {
         "Gmail access expired. Tap Connect Gmail."
     } catch (e: Exception) {
@@ -119,9 +139,9 @@ suspend fun AppContainer.syncEmailStatementsNow(context: Context): String = with
 
 class OpenFinanceApp : Application() {
     lateinit var container: AppContainer
-        private set
+        internal set
 
-    private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    internal val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     override fun onCreate() {
         super.onCreate()
@@ -131,6 +151,7 @@ class OpenFinanceApp : Application() {
         GmailStatementWorker.schedule(this)
         com.example.platform.backup.DriveBackupWorker.schedule(this)
         appScope.launch {
+            ReceiptCryptoManager.clearPreviewCache(this@OpenFinanceApp)
             container.financeRepository.ensureDefaultCategories()
             container.syncSmsNow()
         }

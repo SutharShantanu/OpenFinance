@@ -83,7 +83,9 @@ import com.example.ui.theme.ExpressiveTextStyles
 import com.example.ui.theme.OpenFinanceTheme
 import com.example.ui.theme.appIconButtonShapes
 import com.example.ui.theme.rememberHaptics
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 class MainActivity : ComponentActivity() {
 
@@ -152,6 +154,13 @@ class MainActivity : ComponentActivity() {
             }
 
             val isLocked = prefs.appLockEnabled && prefs.hasAppPin && !unlockedSession
+            LaunchedEffect(isLocked, decoySession) {
+                if (isLocked || decoySession) {
+                    withContext(Dispatchers.IO) {
+                        com.example.core.security.ReceiptCryptoManager.clearPreviewCache(this@MainActivity)
+                    }
+                }
+            }
             val uiPrefs = if (isLocked) prefs else activePrefs
             val darkTheme = when (uiPrefs.themeMode) {
                 ThemeMode.SYSTEM -> androidx.compose.foundation.isSystemInDarkTheme()
@@ -228,6 +237,15 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    override fun onDestroy() {
+        if (isFinishing) {
+            (application as? OpenFinanceApp)?.appScope?.launch {
+                com.example.core.security.ReceiptCryptoManager.clearPreviewCache(applicationContext)
+            }
+        }
+        super.onDestroy()
     }
 }
 

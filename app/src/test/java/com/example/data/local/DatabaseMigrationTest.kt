@@ -12,6 +12,7 @@ import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -28,6 +29,9 @@ class DatabaseMigrationTest {
     @After
     fun cleanup() {
         context().deleteDatabase(dbName)
+        context().deleteDatabase("openfinance_finance.db")
+        File(context().getDatabasePath("openfinance_finance.db").path + ".plaintext").delete()
+        File(context().getDatabasePath("openfinance_finance.db").path + ".encrypted_tmp").delete()
     }
 
     @Test
@@ -57,12 +61,7 @@ class DatabaseMigrationTest {
         helper.close()
 
         val roomDb = Room.databaseBuilder(ctx, OpenFinanceDatabase::class.java, dbName)
-            .addMigrations(
-                OpenFinanceDatabase.MIGRATION_1_2,
-                OpenFinanceDatabase.MIGRATION_2_3,
-                OpenFinanceDatabase.MIGRATION_3_4,
-                OpenFinanceDatabase.MIGRATION_4_5
-            )
+            .addMigrations(*OpenFinanceDatabase.ALL_MIGRATIONS)
             .allowMainThreadQueries()
             .build()
         try {
@@ -98,8 +97,78 @@ class DatabaseMigrationTest {
             assertEquals(0, dao.getInvestmentsOnce().size)
             assertEquals(0, dao.getTransactionSplitsOnce().size)
             assertEquals(0, dao.getPersonDebtsOnce().size)
+
+            // Verify v6 performance indices were created during migration.
+            val indexNames = mutableSetOf<String>()
+            roomDb.openHelper.readableDatabase.query(
+                "SELECT name FROM sqlite_master WHERE type = 'index'"
+            ).use { cursor ->
+                while (cursor.moveToNext()) indexNames += cursor.getString(0)
+            }
+            listOf(
+                "index_transactions_paymentTarget",
+                "index_transactions_accountId",
+                "index_transactions_categoryId",
+                "index_transactions_creditCardId",
+                "index_transactions_timestampMillis",
+                "index_transactions_isDeleted",
+                "index_transaction_splits_transactionId",
+                "index_goal_contributions_goalId"
+            ).forEach { expected ->
+                assertTrue("Missing index $expected", expected in indexNames)
+            }
         } finally {
             roomDb.close()
+        }
+    }
+
+    @Test
+    fun encryptionMigratorUpgradesPlaintextV1ToLatestAndPreservesRows() = runBlocking {
+        val ctx = context()
+        val prodDbName = "openfinance_finance.db"
+        ctx.deleteDatabase(prodDbName)
+        File(ctx.getDatabasePath(prodDbName).path + "-wal").delete()
+        File(ctx.getDatabasePath(prodDbName).path + "-shm").delete()
+
+        val callback = object : SupportSQLiteOpenHelper.Callback(1) {
+            override fun onCreate(db: SupportSQLiteDatabase) {
+                createV1Schema(db)
+                seedV1Rows(db)
+            }
+
+            override fun onUpgrade(db: SupportSQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
+        }
+        FrameworkSQLiteOpenHelperFactory().create(
+            SupportSQLiteOpenHelper.Configuration.builder(ctx)
+                .name(prodDbName)
+                .callback(callback)
+                .build()
+        ).use { helper ->
+            assertEquals(1, helper.writableDatabase.version)
+        }
+
+        // Before our fix, DatabaseEncryptionMigrator omitted MIGRATION_3_4 and MIGRATION_4_5 and crashed here.
+        DatabaseEncryptionMigrator.migrateIfNeeded(
+            context = ctx,
+            passphrase = ByteArray(32) { 1 },
+            targetFactory = FrameworkSQLiteOpenHelperFactory(),
+            allowMainThreadForTests = true
+        )
+
+        val migratedDb = Room.databaseBuilder(ctx, OpenFinanceDatabase::class.java, prodDbName)
+            .addMigrations(*OpenFinanceDatabase.ALL_MIGRATIONS)
+            .allowMainThreadQueries()
+            .build()
+        try {
+            val dao = migratedDb.dao()
+            assertEquals(1, dao.getAccountsOnce().size)
+            assertEquals("HDFC Salary", dao.getAccountsOnce().single().name)
+            assertEquals(1, dao.getTransactionsOnce().size)
+            assertEquals("Swiggy", dao.getTransactionsOnce().single().merchant)
+            assertNull(dao.getTransactionsOnce().single().paymentTarget)
+            assertEquals(0, dao.getInvestmentsOnce().size)
+        } finally {
+            migratedDb.close()
         }
     }
 

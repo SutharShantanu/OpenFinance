@@ -89,8 +89,9 @@ internal fun EncryptedReceiptAndWarrantyBlock(
     var decrypted by remember(receiptUri) { mutableStateOf<DecryptedReceipt?>(null) }
 
     LaunchedEffect(receiptUri) {
-        decrypted = if (ReceiptCryptoManager.isEncryptedReceiptUri(receiptUri)) {
-            withContext(Dispatchers.IO) { ReceiptCryptoManager.loadDecryptedPreview(context, receiptUri!!) }
+        val currentUri = receiptUri
+        decrypted = if (currentUri != null && ReceiptCryptoManager.isEncryptedReceiptUri(currentUri)) {
+            withContext(Dispatchers.IO) { ReceiptCryptoManager.loadDecryptedPreview(context, currentUri) }
         } else {
             null
         }

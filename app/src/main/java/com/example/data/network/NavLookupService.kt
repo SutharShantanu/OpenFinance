@@ -15,21 +15,28 @@ import okhttp3.Response
 
 object NavLookupService {
 
+    private val SCHEME_CODE_PATTERN = Regex("[A-Za-z0-9_-]{1,32}")
+
     private val client = OkHttpClient.Builder()
         .connectTimeout(10, TimeUnit.SECONDS)
         .readTimeout(10, TimeUnit.SECONDS)
         .callTimeout(12, TimeUnit.SECONDS)
         .build()
 
+    internal fun buildNavRequestUrl(schemeCode: String): String? {
+        val clean = schemeCode.trim()
+        if (!SCHEME_CODE_PATTERN.matches(clean)) return null
+        return "https://api.mfapi.in/mf/$clean"
+    }
+
     /**
      * Fetches the latest NAV (in paise) for an Indian Mutual Fund or NPS scheme code via mfapi.in.
      * Returns null when offline, unknown scheme code, or invalid response.
      */
     suspend fun fetchLatestNavPaise(schemeCode: String): Long? {
-        val clean = schemeCode.trim()
-        if (clean.isEmpty()) return null
+        val url = buildNavRequestUrl(schemeCode) ?: return null
         val req = Request.Builder()
-            .url("https://api.mfapi.in/mf/$clean")
+            .url(url)
             .get()
             .build()
         return try {

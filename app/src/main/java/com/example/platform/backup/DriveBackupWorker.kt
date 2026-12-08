@@ -16,10 +16,12 @@ import kotlinx.coroutines.flow.first
 class DriveBackupWorker(appContext: Context, params: WorkerParameters) : CoroutineWorker(appContext, params) {
     override suspend fun doWork(): Result {
         val c = (applicationContext as OpenFinanceApp).container
+        if (c.isDecoy) return Result.success()
         if (!c.preferencesRepository.preferences.first().driveBackupEnabled) return Result.success()
+        val passphrase = c.preferencesRepository.getDriveBackupPassphrase() ?: return Result.success()
         val token = DriveBackup.silentToken(applicationContext) ?: return Result.success()
         return runCatching {
-            val stamp = DriveBackup.upload(token, c.financeRepository.exportJsonBackupString())
+            val stamp = DriveBackup.uploadEncrypted(token, c.financeRepository.exportJsonBackupString(), passphrase)
             c.preferencesRepository.setLastDriveBackup(stamp)
         }.fold({ Result.success() }, { Result.retry() })
     }

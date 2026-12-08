@@ -426,7 +426,11 @@ class FinanceRepository(
         val implicit = all.filter {
             !it.isDeleted && it.isReviewed && it.paymentTarget.isNullOrEmpty() && it.categoryId != null &&
                 cats[it.categoryId]?.accountingRole != com.example.data.local.entity.CategoryAccountingRole.TRANSFER.name
-        }.sortedBy { it.updatedAt }.mapNotNull { t -> merchantKey(t.merchant)?.let { it to t.categoryId!! } }.toMap()
+        }.sortedBy { it.updatedAt }.mapNotNull { t ->
+            val key = merchantKey(t.merchant)
+            val catId = t.categoryId
+            if (key != null && catId != null) key to catId else null
+        }.toMap()
         val rules = implicit + prefsRepo.getMerchantRules()
         val updates = all.mapNotNull { tx ->
             if (tx.isDeleted || tx.categoryId != null) return@mapNotNull null
@@ -757,11 +761,12 @@ class FinanceRepository(
                 var existing = existingAccounts.firstOrNull { it.lastFourDigits.isNotBlank() && it.lastFourDigits.endsWith(tail) }
                     ?: sameDigits.maxByOrNull { a -> transactions.count { it.accountId == a.id } }?.copy(isDeleted = false)
                 if (existing != null) {
-                    val strays = sameDigits.map { it.id }.toSet() - existing.id
+                    val existingItem = existing
+                    val strays = sameDigits.map { it.id }.toSet() - existingItem.id
                     val moved = transactions.filter { it.accountId in strays || it.destinationAccountId in strays }.map {
                         it.copy(
-                            accountId = if (it.accountId in strays) existing!!.id else it.accountId,
-                            destinationAccountId = if (it.destinationAccountId in strays) existing!!.id else it.destinationAccountId
+                            accountId = if (it.accountId in strays) existingItem.id else it.accountId,
+                            destinationAccountId = if (it.destinationAccountId in strays) existingItem.id else it.destinationAccountId
                         )
                     }
                     if (moved.isNotEmpty()) {
@@ -769,10 +774,10 @@ class FinanceRepository(
                         transactions = dao.getTransactionsOnce()
                     }
                     sameDigits.filter { it.id in strays && !it.isDeleted }.forEach { deleteAccountSoft(it) }
-                    if (existingAccounts.none { it.id == existing!!.id }) {
+                    if (existingAccounts.none { it.id == existingItem.id }) {
                         existingAccounts.removeAll { it.id in strays }
-                        saveAccount(existing!!)
-                        existingAccounts += existing!!
+                        saveAccount(existingItem)
+                        existingAccounts += existingItem
                     }
                 }
                 var entity = existing ?: AccountEntity(
@@ -888,7 +893,9 @@ class FinanceRepository(
                     // Already tracked as a loan (the user added its details): don't bring the bare EMI back.
                     if (existingLoans.any { kotlin.math.abs(it.emiAmountPaise - emi.emiPaise) <= 100L }) continue
                     val existing = existingRecurring.firstOrNull { it.title == title && kotlin.math.abs(it.amountPaise - emi.emiPaise) <= 100L }
-                    val alreadyPaidForCycle = existing?.lastPaidMillis != null && existing.nextDueDateMillis > nowMillis
+                    val preservedNextDue = existing
+                        ?.takeIf { it.lastPaidMillis != null && it.nextDueDateMillis > nowMillis }
+                        ?.nextDueDateMillis
                     val payment = (existing ?: RecurringPaymentEntity(
                         title = title,
                         amountPaise = emi.emiPaise,
@@ -897,11 +904,8 @@ class FinanceRepository(
                         reminderDaysBefore = 3
                     )).copy(
                         amountPaise = emi.emiPaise,
-                        nextDueDateMillis = if (alreadyPaidForCycle) {
-                            existing!!.nextDueDateMillis
-                        } else {
-                            DateUtils.nextOccurrenceForDayOfMonth(emi.dueDayOfMonth, nowMillis)
-                        }
+                        nextDueDateMillis = preservedNextDue
+                            ?: DateUtils.nextOccurrenceForDayOfMonth(emi.dueDayOfMonth, nowMillis)
                     )
                     if (payment != existing) {
                         saveRecurringPayment(payment)

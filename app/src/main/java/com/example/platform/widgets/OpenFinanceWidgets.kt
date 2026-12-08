@@ -39,13 +39,14 @@ import com.example.MainActivity
 import com.example.OpenFinanceApp
 import com.example.core.util.DateUtils
 import com.example.core.util.MoneyFormatter
+import com.example.data.preferences.UserPreferences
 import com.example.domain.engine.AccountingEngine
 import com.example.domain.engine.BillPlanner
 import com.example.domain.engine.DebtPosition
 import kotlinx.coroutines.flow.first
 
 /** What every OpenFinance widget shows, read from the on-device database when the widget updates. */
-private data class WidgetData(
+internal data class WidgetData(
     val masked: Boolean,
     val cashPaise: Long,
     val position: DebtPosition,
@@ -55,10 +56,14 @@ private data class WidgetData(
     val nextCard: Triple<String, Long, Long>? // card, amount, due millis
 )
 
-private suspend fun loadWidgetData(context: Context): WidgetData {
-    val container = (context.applicationContext as OpenFinanceApp).container
-    val repo = container.financeRepository
-    val prefs = container.preferencesRepository.preferences.first()
+internal fun shouldMaskWidgetData(prefs: UserPreferences): Boolean =
+    prefs.hideBalances || prefs.appLockEnabled
+
+internal suspend fun loadWidgetData(
+    repo: com.example.data.repository.FinanceRepository,
+    prefsRepo: com.example.data.preferences.UserPreferencesRepository
+): WidgetData {
+    val prefs = prefsRepo.preferences.first()
     val accounts = repo.accounts.first()
     val txs = repo.transactions.first()
     val cards = repo.creditCards.first().filter { !it.isDeleted }
@@ -71,7 +76,7 @@ private suspend fun loadWidgetData(context: Context): WidgetData {
         .sortedBy { it.dueMillis }
     val card = summaries.filter { it.currentOutstandingPaise > 0 }.minByOrNull { it.nextDueDateMillis }
     return WidgetData(
-        masked = prefs.hideBalances,
+        masked = shouldMaskWidgetData(prefs),
         cashPaise = accounts.filter { !it.isDeleted && !it.isArchived }.sumOf { AccountingEngine.computeAccountBalancePaise(it, txs) },
         position = AccountingEngine.debtPosition(accounts, cards, loans, txs),
         incomePaise = flow.incomePaise,
@@ -79,6 +84,11 @@ private suspend fun loadWidgetData(context: Context): WidgetData {
         bills = bills.take(4).map { Triple(it.title, it.amountPaise, it.dueMillis) },
         nextCard = card?.let { Triple("${it.card.bankName} ••${it.card.lastFourDigits}", it.currentOutstandingPaise, it.nextDueDateMillis) }
     )
+}
+
+internal suspend fun loadWidgetData(context: Context): WidgetData {
+    val container = (context.applicationContext as OpenFinanceApp).container
+    return loadWidgetData(container.financeRepository, container.preferencesRepository)
 }
 
 private fun money(paise: Long, masked: Boolean, compact: Boolean = true) =
@@ -136,7 +146,12 @@ class BalanceWidget : GlanceAppWidget() {
                     }
                     Text(money(d.cashPaise, d.masked, compact = false), style = TextStyle(color = c.onPrimaryContainer, fontSize = 26.sp, fontWeight = FontWeight.Bold, fontFamily = NUMBER))
                     Spacer(GlanceModifier.height(6.dp))
-                    if (d.position.debtPaise > 0) {
+                    if (d.masked) {
+                        Text(
+                            "App Lock is on · tap to view",
+                            style = TextStyle(color = c.onPrimaryContainer, fontSize = 12.sp)
+                        )
+                    } else if (d.position.debtPaise > 0) {
                         LinearProgressIndicator(
                             progress = (d.position.coveragePercent / 100f).coerceIn(0f, 1f),
                             modifier = GlanceModifier.fillMaxWidth().height(6.dp),
@@ -145,7 +160,7 @@ class BalanceWidget : GlanceAppWidget() {
                         )
                         Spacer(GlanceModifier.height(4.dp))
                         Text(
-                            if (d.masked) "Savings vs debt" else "Savings cover ${d.position.coveragePercent.coerceAtMost(100)}% of ${money(d.position.debtPaise, false)} debt",
+                            "Savings cover ${d.position.coveragePercent.coerceAtMost(100)}% of ${money(d.position.debtPaise, false)} debt",
                             style = TextStyle(color = c.onPrimaryContainer, fontSize = 12.sp)
                         )
                     }
@@ -173,20 +188,26 @@ class BillsWidget : GlanceAppWidget() {
                 WidgetCard(c.surface) {
                     Eyebrow("Upcoming bills", c.primary)
                     Spacer(GlanceModifier.height(8.dp))
-                    if (d.bills.isEmpty()) Text("Nothing due soon", style = TextStyle(color = c.onSurface, fontSize = 14.sp))
-                    val rows = if (LocalSize.current.height < 170.dp) d.bills.take(2) else d.bills
-                    rows.forEach { (title, amount, due) ->
-                        Row(
-                            modifier = GlanceModifier.fillMaxWidth().cornerRadius(16.dp).background(c.secondaryContainer).padding(horizontal = 12.dp, vertical = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Column(modifier = GlanceModifier.defaultWeight()) {
-                                Text(title, style = TextStyle(color = c.onSecondaryContainer, fontSize = 14.sp, fontWeight = FontWeight.Medium), maxLines = 1)
-                                Text(dueLabel(due), style = TextStyle(color = c.onSecondaryContainer, fontSize = 12.sp, fontFamily = NUMBER))
-                            }
-                            Text(money(amount, d.masked), style = TextStyle(color = c.onSecondaryContainer, fontSize = 14.sp, fontWeight = FontWeight.Bold, fontFamily = NUMBER))
-                        }
+                    if (d.masked) {
+                        Text("••••", style = TextStyle(color = c.onSurface, fontSize = 20.sp, fontWeight = FontWeight.Bold, fontFamily = NUMBER))
                         Spacer(GlanceModifier.height(4.dp))
+                        Text("App Lock is on · tap to view bills", style = TextStyle(color = c.onSurface, fontSize = 12.sp))
+                    } else {
+                        if (d.bills.isEmpty()) Text("Nothing due soon", style = TextStyle(color = c.onSurface, fontSize = 14.sp))
+                        val rows = if (LocalSize.current.height < 170.dp) d.bills.take(2) else d.bills
+                        rows.forEach { (title, amount, due) ->
+                            Row(
+                                modifier = GlanceModifier.fillMaxWidth().cornerRadius(16.dp).background(c.secondaryContainer).padding(horizontal = 12.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = GlanceModifier.defaultWeight()) {
+                                    Text(title, style = TextStyle(color = c.onSecondaryContainer, fontSize = 14.sp, fontWeight = FontWeight.Medium), maxLines = 1)
+                                    Text(dueLabel(due), style = TextStyle(color = c.onSecondaryContainer, fontSize = 12.sp, fontFamily = NUMBER))
+                                }
+                                Text(money(amount, false), style = TextStyle(color = c.onSecondaryContainer, fontSize = 14.sp, fontWeight = FontWeight.Bold, fontFamily = NUMBER))
+                            }
+                            Spacer(GlanceModifier.height(4.dp))
+                        }
                     }
                 }
             }
@@ -208,7 +229,7 @@ class MonthWidget : GlanceAppWidget() {
                     Text("Spent ${money(d.spentPaise, d.masked)}", style = TextStyle(color = c.onTertiaryContainer, fontSize = 22.sp, fontWeight = FontWeight.Bold, fontFamily = NUMBER))
                     Spacer(GlanceModifier.height(6.dp))
                     LinearProgressIndicator(
-                        progress = if (d.incomePaise > 0) (d.spentPaise.toFloat() / d.incomePaise).coerceIn(0f, 1f) else 0f,
+                        progress = if (!d.masked && d.incomePaise > 0) (d.spentPaise.toFloat() / d.incomePaise).coerceIn(0f, 1f) else 0f,
                         modifier = GlanceModifier.fillMaxWidth().height(6.dp),
                         color = c.tertiary,
                         backgroundColor = c.surface
@@ -233,22 +254,30 @@ class CardDueWidget : GlanceAppWidget() {
             GlanceTheme {
                 val c = GlanceTheme.colors
                 val card = d.nextCard
-                val urgent = card != null && DateUtils.daysUntil(card.third) <= 3
+                val urgent = !d.masked && card != null && DateUtils.daysUntil(card.third) <= 3
                 val on = if (urgent) c.onErrorContainer else c.onSecondaryContainer
                 WidgetCard(if (urgent) c.errorContainer else c.secondaryContainer) {
                     Eyebrow("Next card bill", on)
                     Spacer(GlanceModifier.height(4.dp))
-                    if (card == null) {
-                        Text("No card bill due", style = TextStyle(color = on, fontSize = 14.sp))
-                    } else {
-                        Text(money(card.second, d.masked, compact = false), style = TextStyle(color = on, fontSize = 22.sp, fontWeight = FontWeight.Bold, fontFamily = NUMBER))
-                        Text(card.first, style = TextStyle(color = on, fontSize = 13.sp), maxLines = 1)
-                        Spacer(GlanceModifier.height(6.dp))
-                        Text(
-                            dueLabel(card.third),
-                            style = TextStyle(color = c.onSurface, fontSize = 12.sp, fontWeight = FontWeight.Medium, fontFamily = NUMBER),
-                            modifier = GlanceModifier.cornerRadius(12.dp).background(c.surface).padding(horizontal = 10.dp, vertical = 4.dp)
-                        )
+                    when {
+                        d.masked -> {
+                            Text("••••", style = TextStyle(color = on, fontSize = 22.sp, fontWeight = FontWeight.Bold, fontFamily = NUMBER))
+                            Spacer(GlanceModifier.height(4.dp))
+                            Text("App Lock is on · tap to view", style = TextStyle(color = on, fontSize = 12.sp))
+                        }
+                        card == null -> {
+                            Text("No card bill due", style = TextStyle(color = on, fontSize = 14.sp))
+                        }
+                        else -> {
+                            Text(money(card.second, false, compact = false), style = TextStyle(color = on, fontSize = 22.sp, fontWeight = FontWeight.Bold, fontFamily = NUMBER))
+                            Text(card.first, style = TextStyle(color = on, fontSize = 13.sp), maxLines = 1)
+                            Spacer(GlanceModifier.height(6.dp))
+                            Text(
+                                dueLabel(card.third),
+                                style = TextStyle(color = c.onSurface, fontSize = 12.sp, fontWeight = FontWeight.Medium, fontFamily = NUMBER),
+                                modifier = GlanceModifier.cornerRadius(12.dp).background(c.surface).padding(horizontal = 10.dp, vertical = 4.dp)
+                            )
+                        }
                     }
                 }
             }

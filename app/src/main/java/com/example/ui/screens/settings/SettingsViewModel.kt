@@ -40,6 +40,7 @@ class SettingsViewModel(
     private val syncSms: suspend () -> com.example.data.repository.SmsSyncResult? = { null },
     private val syncEmail: suspend () -> String = { "" },
     private val disconnectEmail: suspend () -> Unit = {},
+    private val onAppLockChanged: suspend () -> Unit = {},
     private val isDecoy: Boolean = false
 ) : ViewModel() {
 
@@ -62,9 +63,15 @@ class SettingsViewModel(
 
     fun saveStatementIdentity(name: String, dobDdMmYyyy: String) {
         viewModelScope.launch {
-            prefsRepo.saveStatementIdentity(name, dobDdMmYyyy)
-            if (uiState.value.prefs.gmailConnected) showStatusMessage(syncEmail())
-            else showStatusMessage("Saved. Connect Gmail to read statements.")
+            try {
+                prefsRepo.saveStatementIdentity(name, dobDdMmYyyy)
+                if (uiState.value.prefs.gmailConnected) showStatusMessage(syncEmail())
+                else showStatusMessage("Saved. Connect Gmail to read statements.")
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                showStatusMessage(e.message ?: "Could not save statement identity.")
+            }
         }
     }
 
@@ -129,19 +136,48 @@ class SettingsViewModel(
 
     fun setBiometricEnabled(on: Boolean) { viewModelScope.launch { prefsRepo.setBiometricEnabled(on) } }
 
-    /** Uploads the full local backup to Drive (hidden app folder) and turns on daily auto-backup. */
-    fun backupToDrive(token: String?) {
+    private var stagedDriveBackupPassphrase: String? = null
+
+    fun stageDriveBackupPassphrase(passphrase: String?) {
+        stagedDriveBackupPassphrase = passphrase?.takeIf { it.length >= 6 }
+    }
+
+    /** Encrypts and uploads the local backup to Drive (hidden app folder) and turns on daily auto-backup. */
+    fun backupToDrive(token: String?, passphrase: String? = null) {
+        val staged = stagedDriveBackupPassphrase
+        stagedDriveBackupPassphrase = null
+        val supplied = passphrase?.takeIf { it.length >= 6 } ?: staged
         if (isDecoy) { showStatusMessage("Not available in this profile."); return }
         if (token == null) { showStatusMessage("Google Drive access was not granted."); return }
         viewModelScope.launch {
-            runCatching {
-                val json = repo.exportJsonBackupString()
-                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { com.example.platform.backup.DriveBackup.upload(token, json) }
-            }.onSuccess { stamp ->
+            try {
+                val activePassphrase = supplied ?: prefsRepo.getDriveBackupPassphrase()
+                if (activePassphrase == null) {
+                    showStatusMessage("Choose a Drive backup passphrase first.")
+                    return@launch
+                }
+                val stamp = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    val json = repo.exportJsonBackupString()
+                    com.example.platform.backup.DriveBackup.uploadEncrypted(token, json, activePassphrase)
+                }
+                if (supplied != null) prefsRepo.saveDriveBackupPassphrase(activePassphrase)
                 prefsRepo.setDriveBackupEnabled(true)
                 prefsRepo.setLastDriveBackup(stamp)
-                showStatusMessage("Backed up to Google Drive. Daily backups are on.")
-            }.onFailure { showStatusMessage("Drive backup failed: ${it.message}") }
+                showStatusMessage("Encrypted backup uploaded to Google Drive. Daily backups are on.")
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                showStatusMessage("Drive backup failed: ${e.message}")
+            }
+        }
+    }
+
+    fun changeDriveBackupPassphrase(passphrase: String) {
+        if (isDecoy) { showStatusMessage("Not available in this profile."); return }
+        viewModelScope.launch {
+            runCatching { prefsRepo.saveDriveBackupPassphrase(passphrase) }
+                .onSuccess { showStatusMessage("Drive backup passphrase saved. Future backups use this passphrase.") }
+                .onFailure { showStatusMessage("Could not save passphrase: ${it.message}") }
         }
     }
 
@@ -149,16 +185,68 @@ class SettingsViewModel(
         if (isDecoy) { showStatusMessage("Not available in this profile."); return }
         if (token == null) { showStatusMessage("Google Drive access was not granted."); return }
         viewModelScope.launch {
-            runCatching {
-                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { com.example.platform.backup.DriveBackup.download(token) }
-            }.onSuccess { json ->
-                if (json == null) showStatusMessage("No OpenFinance backup in this Google account yet.")
-                else {
-                    val summary = repo.restoreFromJsonPayload(json, replaceExisting = false)
+            try {
+                val payload = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    com.example.platform.backup.DriveBackup.download(token)
+                }
+                if (payload == null) {
+                    showStatusMessage("No OpenFinance backup in this Google account yet.")
+                    return@launch
+                }
+                if (com.example.platform.backup.DriveBackup.isEncryptedEnvelopePayload(payload)) {
+                    val savedPass = prefsRepo.getDriveBackupPassphrase()
+                    if (savedPass == null) {
+                        pendingDriveRestoreFlow.value = payload
+                        return@launch
+                    }
+                    val decrypted = runCatching {
+                        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                            com.example.platform.backup.DriveBackup.decryptPayload(payload, savedPass)
+                        }
+                    }.getOrNull()
+                    if (decrypted == null) {
+                        pendingDriveRestoreFlow.value = payload
+                        showStatusMessage("Enter the passphrase for this Google Drive backup.")
+                        return@launch
+                    }
+                    val summary = repo.restoreFromJsonPayload(decrypted, replaceExisting = false)
+                    showStatusMessage("Decrypted and merged ${summary.addedOrUpdated} Drive record(s) into this phone.")
+                } else {
+                    val summary = repo.restoreFromJsonPayload(payload, replaceExisting = false)
                     showStatusMessage("Merged ${summary.addedOrUpdated} Drive record(s) into this phone.")
                 }
-            }.onFailure { showStatusMessage("Drive restore failed: ${it.message}") }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                showStatusMessage("Drive restore failed: ${e.message}")
+            }
         }
+    }
+
+    fun unlockAndRestoreDriveBackup(passphrase: String) {
+        if (isDecoy) { pendingDriveRestoreFlow.value = null; showStatusMessage("Not available in this profile."); return }
+        val envelope = pendingDriveRestoreFlow.value ?: return
+        pendingDriveRestoreFlow.value = null
+        viewModelScope.launch {
+            try {
+                val plain = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    com.example.platform.backup.DriveBackup.decryptPayload(envelope, passphrase)
+                }
+                val summary = repo.restoreFromJsonPayload(plain, replaceExisting = false)
+                if (prefsRepo.getDriveBackupPassphrase() == null) {
+                    runCatching { prefsRepo.saveDriveBackupPassphrase(passphrase) }
+                }
+                showStatusMessage("Decrypted and merged ${summary.addedOrUpdated} Drive record(s) into this phone.")
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                showStatusMessage("Drive restore failed: incorrect passphrase or corrupted backup.")
+            }
+        }
+    }
+
+    fun dismissPendingDriveRestore() {
+        pendingDriveRestoreFlow.value = null
     }
 
     fun setDriveBackupEnabled(on: Boolean) { viewModelScope.launch { prefsRepo.setDriveBackupEnabled(on) } }
@@ -252,6 +340,8 @@ class SettingsViewModel(
     }
 
     private val messageFlow = MutableStateFlow<String?>(null)
+    private val pendingDriveRestoreFlow = MutableStateFlow<String?>(null)
+    val pendingDriveRestoreEnvelope: StateFlow<String?> = pendingDriveRestoreFlow
 
     val uiState: StateFlow<SettingsUiState> = combine(
         prefsRepo.preferences,
@@ -390,11 +480,17 @@ class SettingsViewModel(
 
     fun saveAiConfig(u: AiSettingsUpdate) {
         viewModelScope.launch {
-            prefsRepo.saveAiConfig(
-                u.enabled, u.primary, u.baseUrl, u.newKeys, u.removedKeys,
-                u.consent, u.shareCategories, u.shareBudgets, u.shareDebt
-            )
-            messageFlow.value = "AI settings saved; keys are encrypted with the Android Keystore."
+            try {
+                prefsRepo.saveAiConfig(
+                    u.enabled, u.primary, u.baseUrl, u.newKeys, u.removedKeys,
+                    u.consent, u.shareCategories, u.shareBudgets, u.shareDebt
+                )
+                messageFlow.value = "AI settings saved; keys are encrypted with the Android Keystore."
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                messageFlow.value = e.message ?: "Could not save AI settings."
+            }
         }
     }
 
@@ -408,6 +504,7 @@ class SettingsViewModel(
     fun setAppPin(pin: String?) {
         viewModelScope.launch {
             prefsRepo.setAppLockPin(pin)
+            onAppLockChanged()
             messageFlow.value = if (pin == null) "App Lock disabled." else "App Lock PIN enabled."
         }
     }

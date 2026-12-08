@@ -198,9 +198,12 @@ object ReportEngine {
         limit: Int
     ): List<MerchantSpendItem> {
         val refundByOriginal = txs
-            .filter { it.type == TransactionType.REFUND.name && !it.linkedTransactionId.isNullOrBlank() }
-            .groupBy { it.linkedTransactionId!! }
-            .mapValues { (_, list) -> list.sumOf { it.amountPaise } }
+            .mapNotNull { tx ->
+                tx.linkedTransactionId?.takeIf { tx.type == TransactionType.REFUND.name && it.isNotBlank() }
+                    ?.let { it to tx.amountPaise }
+            }
+            .groupBy({ it.first }, { it.second })
+            .mapValues { (_, list) -> list.sum() }
 
         return txs
             .filter {
