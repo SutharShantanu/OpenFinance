@@ -5,9 +5,18 @@ import android.content.Context
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.width
 import androidx.compose.ui.Modifier
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toPixelMap
+import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.test.assertRangeInfoEquals
+import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
@@ -15,12 +24,17 @@ import androidx.compose.ui.unit.dp
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.example.data.local.OpenFinanceDatabase
+import com.example.data.local.entity.TaxRegime
 import com.example.data.local.entity.TransactionEntity
 import com.example.data.local.entity.TransactionType
 import com.example.data.preferences.UserPreferencesRepository
 import com.example.data.repository.FinanceRepository
+import com.example.domain.engine.TaxEngine
+import com.example.domain.engine.TaxProfileInputs
 import com.example.ui.components.SummaryList
 import com.example.ui.components.SummaryRow
+import com.example.ui.screens.insights.InsightsUiState
+import com.example.ui.screens.insights.TaxRegimeTab
 import com.example.ui.screens.planning.PickPaymentTransactionSheet
 import com.example.ui.screens.planning.PlanningScreen
 import com.example.ui.screens.planning.PlanningViewModel
@@ -151,5 +165,51 @@ class UiLayoutAndLinkingTest {
         composeRule.waitForIdle()
         composeRule.onNodeWithText("Link payment").assertDoesNotExist()
         composeRule.onAllNodesWithText("Schedule & prepay simulator")[0].performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
+    fun updateDownloadProgressUsesWavyIndicator() {
+        val progress = mutableStateOf(0.52f)
+        var activeColor = Color.Unspecified
+        composeRule.setContent {
+            OpenFinanceTheme(darkTheme = false, dynamicColor = false) {
+                activeColor = MaterialTheme.colorScheme.primary
+                UpdateDownloadProgressBar(progress = progress.value)
+            }
+        }
+        composeRule.waitForIdle()
+        val node = composeRule.onNodeWithTag("update_download_wavy_progress")
+        node.assertIsDisplayed()
+        node.assertHeightIsAtLeast(15.dp)
+        node.assertRangeInfoEquals(ProgressBarRangeInfo(0.52f, 0f..1f))
+        // The top edge of the filled stroke rises and falls inside the active segment.
+        val pixels = node.captureToImage().toPixelMap()
+        val topEdges = (pixels.width / 10 until pixels.width * 4 / 10).mapNotNull { x ->
+            (0 until pixels.height).firstOrNull { y -> pixels[x, y] == activeColor }
+        }
+        assertTrue("Expected a wave in the active stroke", topEdges.distinct().size > 1)
+        composeRule.runOnIdle { progress.value = -1f }
+        node.assertRangeInfoEquals(ProgressBarRangeInfo.Indeterminate)
+    }
+
+    @Test
+    fun taxRegimeDefaultsToNewAndSwitchesToOld() {
+        val inputs = mutableStateOf(TaxProfileInputs())
+        composeRule.setContent {
+            OpenFinanceTheme(darkTheme = false, dynamicColor = false) {
+                TaxRegimeTab(
+                    state = InsightsUiState(
+                        taxInputs = inputs.value,
+                        taxReport = TaxEngine.compareRegimes(inputs.value, null, emptyList(), emptyList(), 0L)
+                    ),
+                    onUpdateTaxInputs = { inputs.value = it }
+                )
+            }
+        }
+        composeRule.onNodeWithText("INCOME TAX (NEW REGIME)").assertIsDisplayed()
+        composeRule.onNodeWithTag("tax_regime_old").performClick()
+        composeRule.waitForIdle()
+        composeRule.runOnIdle { assertEquals(TaxRegime.OLD.name, inputs.value.preferredRegime) }
+        composeRule.onNodeWithText("INCOME TAX (OLD REGIME)").assertIsDisplayed()
     }
 }

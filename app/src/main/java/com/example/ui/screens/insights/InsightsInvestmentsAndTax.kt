@@ -6,7 +6,6 @@
 package com.example.ui.screens.insights
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -25,22 +24,19 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.TrendingUp
 import androidx.compose.material.icons.filled.AccountBalance
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Percent
-import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Savings
-import androidx.compose.material.icons.filled.TrendingUp
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -97,12 +93,14 @@ internal fun NetWorthAndInvestmentsTab(
     onAddInvestment: () -> Unit,
     onEditInvestment: (InvestmentEntity) -> Unit,
     onDeleteInvestment: (InvestmentEntity) -> Unit,
-    onRefreshNav: (InvestmentEntity) -> Unit,
     onImportEpf: () -> Unit,
     onEditAccountRate: (AccountEntity, Int) -> Unit
 ) {
     val finColors = LocalFinancialColors.current
     val nw = state.netWorthBreakdown
+    val epfValuations = remember(state.investmentValuations) {
+        state.investmentValuations.filter { it.investment.kind == InvestmentKind.EPF.name }
+    }
     var rateTarget by remember { mutableStateOf<Pair<AccountEntity, Int>?>(null) }
 
     LazyColumn(
@@ -169,9 +167,9 @@ internal fun NetWorthAndInvestmentsTab(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text("Investments (FD · EPF · NPS)", style = MaterialTheme.typography.titleMediumEmphasized)
+                Text("Investments (EPFO)", style = MaterialTheme.typography.titleMediumEmphasized)
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    if (state.investmentValuations.none { it.investment.kind == InvestmentKind.EPF.name }) {
+                    if (epfValuations.isEmpty()) {
                         OutlinedButton(onClick = onImportEpf, shapes = appButtonShapes()) {
                             Text("Import EPF")
                         }
@@ -185,29 +183,28 @@ internal fun NetWorthAndInvestmentsTab(
             }
         }
 
-        if (state.investmentValuations.isEmpty()) {
+        if (epfValuations.isEmpty()) {
             item {
                 EmptyStateCard(
-                    icon = Icons.Filled.TrendingUp,
-                    title = "No investments tracked yet",
-                    subtitle = "Track Fixed Deposits (accrual & payouts), EPF compounding, NPS NAV, PPF & Mutual Funds.",
-                    primaryActionLabel = "Add Investment",
+                    icon = Icons.AutoMirrored.Filled.TrendingUp,
+                    title = "No EPFO investment tracked yet",
+                    subtitle = "Track your EPFO / EPF corpus, monthly contributions, and annual compounding.",
+                    primaryActionLabel = "Add EPFO",
                     onPrimaryAction = onAddInvestment
                 )
             }
         } else {
             item {
                 Column(verticalArrangement = Arrangement.spacedBy(ListStyle.Segmented.gap)) {
-                    state.investmentValuations.forEachIndexed { idx, v ->
+                    epfValuations.forEachIndexed { idx, v ->
                         val inv = v.investment
-                        val kindLabel = runCatching { InvestmentKind.valueOf(inv.kind).label }.getOrDefault(inv.kind)
                         val detailLine = buildList {
-                            add(kindLabel)
-                            if (inv.institution.isNotBlank()) add(inv.institution)
+                            add("EPFO")
+                            if (inv.institution.isNotBlank() && !inv.institution.equals("EPFO", ignoreCase = true)) {
+                                add(inv.institution)
+                            }
                             if (v.annualizedYieldBps > 0) add("%.2f%% p.a.".format(v.annualizedYieldBps / 100.0))
-                            if (v.periodicPayoutPaise != null && inv.kind == InvestmentKind.FD.name) {
-                                add("Payout ${MoneyFormatter.formatCompactPaise(v.periodicPayoutPaise)}")
-                            } else if (v.gainOrAccruedPaise != 0L) {
+                            if (v.gainOrAccruedPaise != 0L) {
                                 val sign = if (v.gainOrAccruedPaise > 0) "+" else ""
                                 add("${sign}${MoneyFormatter.formatCompactPaise(v.gainOrAccruedPaise)}")
                             }
@@ -218,8 +215,7 @@ internal fun NetWorthAndInvestmentsTab(
 
                         ExpressiveSegmentedItem(
                             index = idx,
-                            count = state.investmentValuations.size,
-                            overline = inv.schemeCode.takeIf { it.isNotBlank() }?.let { "SCHEME $it" },
+                            count = epfValuations.size,
                             headline = inv.name,
                             supporting = detailLine,
                             onClick = { onEditInvestment(inv) },
@@ -231,15 +227,6 @@ internal fun NetWorthAndInvestmentsTab(
                                         masked = state.prefs.hideBalances,
                                         style = MaterialTheme.typography.titleSmallEmphasized
                                     )
-                                    if (inv.schemeCode.isNotBlank()) {
-                                        if (state.navRefreshingId == inv.id) {
-                                            CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
-                                        } else {
-                                            IconButton(onClick = { onRefreshNav(inv) }) {
-                                                Icon(Icons.Filled.Refresh, contentDescription = "Refresh NAV")
-                                            }
-                                        }
-                                    }
                                     IconButton(onClick = { onDeleteInvestment(inv) }) {
                                         Icon(Icons.Filled.Delete, contentDescription = "Delete investment")
                                     }
@@ -391,37 +378,16 @@ internal fun AddEditInvestmentDialog(
     onSave: (InvestmentEntity) -> Unit,
     onDismiss: () -> Unit
 ) {
-    var kind by remember {
-        mutableStateOf(
-            initial?.let { runCatching { InvestmentKind.valueOf(it.kind) }.getOrNull() } ?: InvestmentKind.FD
-        )
-    }
     var name by remember { mutableStateOf(initial?.name.orEmpty()) }
-    var institution by remember { mutableStateOf(initial?.institution.orEmpty()) }
+    var institution by remember { mutableStateOf(initial?.institution?.takeIf { it.isNotBlank() } ?: "EPFO") }
     var principalText by remember {
         mutableStateOf(initial?.let { MoneyFormatter.paiseToEditableString(it.principalPaise) }.orEmpty())
-    }
-    var currentText by remember {
-        mutableStateOf(initial?.let { MoneyFormatter.paiseToEditableString(it.currentValuePaise) }.orEmpty())
     }
     var rateText by remember {
         mutableStateOf(
             if (initial != null && initial.interestRateBps > 0) "%.2f".format(initial.interestRateBps / 100.0)
-            else if (kind == InvestmentKind.EPF) "8.25" else "7.25"
+            else "8.25"
         )
-    }
-    var payoutMode by remember {
-        mutableStateOf(
-            initial?.let { runCatching { FdPayoutMode.valueOf(it.payoutMode) }.getOrNull() } ?: FdPayoutMode.CUMULATIVE
-        )
-    }
-    var tenureMonthsText by remember { mutableStateOf("12") }
-    var schemeCode by remember { mutableStateOf(initial?.schemeCode.orEmpty()) }
-    var unitsText by remember {
-        mutableStateOf(if (initial != null && initial.units > 0.0) initial.units.toString() else "")
-    }
-    var navText by remember {
-        mutableStateOf(if (initial != null && initial.navPaise > 0L) "%.2f".format(initial.navPaise / 100.0) else "")
     }
     var monthlyContribText by remember {
         mutableStateOf(if (initial != null && initial.monthlyContributionPaise > 0L) MoneyFormatter.paiseToEditableString(initial.monthlyContributionPaise) else "")
@@ -429,184 +395,90 @@ internal fun AddEditInvestmentDialog(
     var employerContribText by remember {
         mutableStateOf(if (initial != null && initial.employerContributionPaise > 0L) MoneyFormatter.paiseToEditableString(initial.employerContributionPaise) else "")
     }
-    var isTaxSaving by remember { mutableStateOf(initial?.isTaxSaving ?: false) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
         shape = ExpressiveShapes.Dialog,
-        title = { Text(if (initial == null) "Add Investment" else "Edit Investment") },
+        title = { Text(if (initial == null) "Add EPFO Investment" else "Edit EPFO Investment") },
         text = {
             Column(
                 modifier = Modifier.verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Row(
-                    modifier = Modifier.horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    InvestmentKind.entries.forEach { k ->
-                        FilterChip(
-                            selected = kind == k,
-                            onClick = {
-                                kind = k
-                                if (k == InvestmentKind.EPF) rateText = "8.25"
-                            },
-                            label = { Text(k.label) }
-                        )
-                    }
-                }
                 OutlinedTextField(
                     value = name,
                     onValueChange = { name = it },
-                    label = { Text("Name (e.g. HDFC 1Y FD / NPS Tier-I)") },
+                    label = { Text("Account name (e.g. EPF Passbook)") },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
                 OutlinedTextField(
                     value = institution,
                     onValueChange = { institution = it },
-                    label = { Text("Institution / Fund house") },
+                    label = { Text("Institution (EPFO)") },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
                 OutlinedTextField(
                     value = principalText,
                     onValueChange = { principalText = it },
-                    label = { Text(if (kind == InvestmentKind.EPF) "Current / opening corpus (INR)" else "Invested principal (INR)") },
+                    label = { Text("Current / opening corpus (INR)") },
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     modifier = Modifier.fillMaxWidth()
                 )
-                if (kind == InvestmentKind.FD || kind == InvestmentKind.EPF || kind == InvestmentKind.PPF) {
-                    OutlinedTextField(
-                        value = rateText,
-                        onValueChange = { rateText = it },
-                        label = { Text("Interest rate (% p.a.)") },
-                        singleLine = true,
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                }
-                if (kind == InvestmentKind.FD) {
-                    Row(
-                        modifier = Modifier.horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        FdPayoutMode.entries.forEach { pm ->
-                            FilterChip(
-                                selected = payoutMode == pm,
-                                onClick = { payoutMode = pm },
-                                label = { Text(pm.label) }
-                            )
-                        }
-                    }
-                    OutlinedTextField(
-                        value = tenureMonthsText,
-                        onValueChange = { tenureMonthsText = it },
-                        label = { Text("FD tenure (months)") },
-                        singleLine = true,
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                }
-                if (kind == InvestmentKind.EPF || kind == InvestmentKind.NPS || kind == InvestmentKind.PPF) {
-                    OutlinedTextField(
-                        value = monthlyContribText,
-                        onValueChange = { monthlyContribText = it },
-                        label = { Text("Your monthly contribution (INR)") },
-                        singleLine = true,
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                }
-                if (kind == InvestmentKind.EPF) {
-                    OutlinedTextField(
-                        value = employerContribText,
-                        onValueChange = { employerContribText = it },
-                        label = { Text("Employer monthly PF (INR)") },
-                        singleLine = true,
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                }
-                if (kind == InvestmentKind.NPS || kind == InvestmentKind.MUTUAL_FUND || kind == InvestmentKind.STOCK || kind == InvestmentKind.OTHER) {
-                    OutlinedTextField(
-                        value = schemeCode,
-                        onValueChange = { schemeCode = it },
-                        label = { Text("Scheme code (optional for live NAV)") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedTextField(
-                            value = unitsText,
-                            onValueChange = { unitsText = it },
-                            label = { Text("Units") },
-                            singleLine = true,
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                            modifier = Modifier.weight(1f)
-                        )
-                        OutlinedTextField(
-                            value = navText,
-                            onValueChange = { navText = it },
-                            label = { Text("NAV (INR)") },
-                            singleLine = true,
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                            modifier = Modifier.weight(1f)
-                        )
-                    }
-                    OutlinedTextField(
-                        value = currentText,
-                        onValueChange = { currentText = it },
-                        label = { Text("Or current value (INR)") },
-                        singleLine = true,
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                }
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Checkbox(checked = isTaxSaving, onCheckedChange = { isTaxSaving = it })
-                    Text("Qualifies for tax deduction (80C / 80CCD)", style = MaterialTheme.typography.bodySmall)
-                }
+                OutlinedTextField(
+                    value = rateText,
+                    onValueChange = { rateText = it },
+                    label = { Text("Interest rate (% p.a.)") },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = monthlyContribText,
+                    onValueChange = { monthlyContribText = it },
+                    label = { Text("Your monthly contribution (INR)") },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = employerContribText,
+                    onValueChange = { employerContribText = it },
+                    label = { Text("Employer monthly PF (INR)") },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    modifier = Modifier.fillMaxWidth()
+                )
             }
         },
         confirmButton = {
             Button(
                 onClick = {
                     val principal = MoneyFormatter.parseNonNegativeRupeesToPaise(principalText) ?: 0L
-                    val rateBps = ((rateText.toDoubleOrNull() ?: 0.0) * 100.0).roundToInt().coerceAtLeast(0)
-                    val units = unitsText.toDoubleOrNull() ?: 0.0
-                    val navP = MoneyFormatter.parseNonNegativeRupeesToPaise(navText) ?: 0L
-                    val explicitCurrent = MoneyFormatter.parseNonNegativeRupeesToPaise(currentText)
-                    val curVal = when {
-                        units > 0.0 && navP > 0L -> (units * navP).roundToLong()
-                        explicitCurrent != null && explicitCurrent > 0L -> explicitCurrent
-                        else -> principal
-                    }
+                    val rateBps = ((rateText.toDoubleOrNull() ?: 8.25) * 100.0).roundToInt().coerceAtLeast(0)
                     val startMs = initial?.startMillis ?: System.currentTimeMillis()
-                    val months = tenureMonthsText.toIntOrNull()?.coerceIn(1, 240)
-                    val maturityMs = if (kind == InvestmentKind.FD && months != null) {
-                        DateUtils.addMonths(startMs, months)
-                    } else initial?.maturityMillis
-                    val base = initial ?: InvestmentEntity(name = name.trim().ifBlank { kind.label }, principalPaise = principal)
+                    val resolvedName = name.trim().ifBlank { "EPF Passbook" }
+                    val base = initial ?: InvestmentEntity(name = resolvedName, principalPaise = principal)
                     onSave(
                         base.copy(
-                            kind = kind.name,
-                            name = name.trim().ifBlank { kind.label },
-                            institution = institution.trim(),
-                            schemeCode = schemeCode.trim(),
+                            kind = InvestmentKind.EPF.name,
+                            name = resolvedName,
+                            institution = institution.trim().ifBlank { "EPFO" },
+                            schemeCode = "",
                             principalPaise = principal,
-                            currentValuePaise = curVal,
+                            currentValuePaise = principal,
                             interestRateBps = rateBps,
-                            compounding = if (kind == InvestmentKind.FD) CompoundingFrequency.QUARTERLY.name else if (kind == InvestmentKind.EPF || kind == InvestmentKind.PPF) CompoundingFrequency.YEARLY.name else CompoundingFrequency.NONE.name,
-                            payoutMode = payoutMode.name,
+                            compounding = CompoundingFrequency.YEARLY.name,
+                            payoutMode = FdPayoutMode.CUMULATIVE.name,
                             startMillis = startMs,
-                            maturityMillis = maturityMs,
-                            units = units,
-                            navPaise = navP,
+                            maturityMillis = null,
+                            units = 0.0,
+                            navPaise = 0L,
                             monthlyContributionPaise = MoneyFormatter.parseNonNegativeRupeesToPaise(monthlyContribText) ?: 0L,
                             employerContributionPaise = MoneyFormatter.parseNonNegativeRupeesToPaise(employerContribText) ?: 0L,
-                            isTaxSaving = isTaxSaving || kind == InvestmentKind.EPF || kind == InvestmentKind.PPF || kind == InvestmentKind.NPS
+                            isTaxSaving = true
                         )
                     )
                 },
@@ -626,6 +498,10 @@ internal fun TaxRegimeTab(
 ) {
     val finColors = LocalFinancialColors.current
     val report = state.taxReport
+    val selectedRegime = runCatching { TaxRegime.valueOf(state.taxInputs.preferredRegime) }
+        .getOrDefault(TaxRegime.NEW)
+    val activeBreakdown = if (selectedRegime == TaxRegime.NEW) report.newRegime else report.oldRegime
+    val alternateBreakdown = if (selectedRegime == TaxRegime.NEW) report.oldRegime else report.newRegime
     var showEditDialog by remember { mutableStateOf(false) }
 
     LazyColumn(
@@ -645,7 +521,7 @@ internal fun TaxRegimeTab(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text("INCOME TAX COMPARISON", style = ExpressiveTextStyles.eyebrow, color = MaterialTheme.colorScheme.onPrimaryContainer)
+                        Text("INCOME TAX (${selectedRegime.label.uppercase()})", style = ExpressiveTextStyles.eyebrow, color = MaterialTheme.colorScheme.onPrimaryContainer)
                         DayBadge("Save ${MoneyFormatter.formatCompactPaise(report.annualTaxSavingsPaise)}/yr", BadgeTone.Done)
                     }
                     Text(
@@ -658,9 +534,38 @@ internal fun TaxRegimeTab(
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.85f)
                     )
+                    ExpressiveConnectedButtonGroup(
+                        options = listOf(
+                            ConnectedGroupOption(0, "New Regime", testTag = "tax_regime_new"),
+                            ConnectedGroupOption(1, "Old Regime", testTag = "tax_regime_old")
+                        ),
+                        selected = if (selectedRegime == TaxRegime.NEW) 0 else 1,
+                        onSelect = { idx ->
+                            val picked = if (idx == 0) TaxRegime.NEW else TaxRegime.OLD
+                            if (picked != selectedRegime) {
+                                onUpdateTaxInputs(state.taxInputs.copy(preferredRegime = picked.name))
+                            }
+                        }
+                    )
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        RegimeSummaryCard("New Regime", report.newRegime.totalTaxPaise, report.newRegime.taxableIncomePaise, report.recommendedRegime == TaxRegime.NEW, state.prefs.hideBalances, Modifier.weight(1f))
-                        RegimeSummaryCard("Old Regime", report.oldRegime.totalTaxPaise, report.oldRegime.taxableIncomePaise, report.recommendedRegime == TaxRegime.OLD, state.prefs.hideBalances, Modifier.weight(1f))
+                        RegimeSummaryCard(
+                            title = "New Regime",
+                            taxPaise = report.newRegime.totalTaxPaise,
+                            taxablePaise = report.newRegime.taxableIncomePaise,
+                            selected = selectedRegime == TaxRegime.NEW,
+                            recommended = report.recommendedRegime == TaxRegime.NEW,
+                            masked = state.prefs.hideBalances,
+                            modifier = Modifier.weight(1f)
+                        )
+                        RegimeSummaryCard(
+                            title = "Old Regime",
+                            taxPaise = report.oldRegime.totalTaxPaise,
+                            taxablePaise = report.oldRegime.taxableIncomePaise,
+                            selected = selectedRegime == TaxRegime.OLD,
+                            recommended = report.recommendedRegime == TaxRegime.OLD,
+                            masked = state.prefs.hideBalances,
+                            modifier = Modifier.weight(1f)
+                        )
                     }
                     FilledTonalButton(
                         onClick = { showEditDialog = true },
@@ -669,37 +574,100 @@ internal fun TaxRegimeTab(
                     ) {
                         Icon(Icons.Filled.Edit, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(6.dp))
-                        Text("Edit Income & Chapter VI-A Deductions")
+                        Text(if (selectedRegime == TaxRegime.NEW) "Edit Income & Tax Regime" else "Edit Income & Chapter VI-A Deductions")
                     }
                 }
             }
         }
 
-        item {
-            SectionHeader(title = "Old Regime Deductions (80C / 80CCD / 80D / 80TTA / 24b)")
-        }
+        if (selectedRegime == TaxRegime.NEW) {
+            item {
+                SectionHeader(title = "New Regime Deductions (Sec 115BAC)")
+            }
 
-        item {
-            Card(
-                shape = ExpressiveShapes.CardLarge,
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)
-            ) {
-                Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    report.oldRegime.deductions.forEach { d ->
-                        val ratio = (d.claimedPaise.toFloat() / d.capPaise.coerceAtLeast(1L).toFloat()).coerceIn(0f, 1f)
-                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween
-                            ) {
-                                Text("${d.section} · ${d.title}", style = MaterialTheme.typography.bodyMedium)
-                                Text(
-                                    "${MoneyFormatter.formatCompactPaise(d.claimedPaise)} / ${MoneyFormatter.formatCompactPaise(d.capPaise)}",
-                                    style = ExpressiveTextStyles.dataSmall,
-                                    color = if (d.claimedPaise > 0) finColors.income else MaterialTheme.colorScheme.onSurfaceVariant
-                                )
+            item {
+                Card(
+                    shape = ExpressiveShapes.CardLarge,
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)
+                ) {
+                    Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        if (report.newRegime.deductions.isEmpty()) {
+                            Text(
+                                "No salaried standard deduction applied yet (add salary or annual income to estimate).",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        } else {
+                            report.newRegime.deductions.forEach { d ->
+                                val ratio = (d.claimedPaise.toFloat() / d.capPaise.coerceAtLeast(1L).toFloat()).coerceIn(0f, 1f)
+                                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween
+                                    ) {
+                                        Text("${d.section} · ${d.title}", style = MaterialTheme.typography.bodyMedium)
+                                        Text(
+                                            "${MoneyFormatter.formatCompactPaise(d.claimedPaise)} / ${MoneyFormatter.formatCompactPaise(d.capPaise)}",
+                                            style = ExpressiveTextStyles.dataSmall,
+                                            color = if (d.claimedPaise > 0) finColors.income else MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                    ExpressiveWavyProgressBar(progress = ratio)
+                                }
                             }
-                            ExpressiveWavyProgressBar(progress = ratio)
+                        }
+                        if (report.newRegime.rebate87aPaise > 0L) {
+                            val rebateRatio = (report.newRegime.rebate87aPaise.toFloat() / 6_000_000f).coerceIn(0f, 1f)
+                            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Text("87A · Sec 87A Rebate (up to ₹12L)", style = MaterialTheme.typography.bodyMedium)
+                                    Text(
+                                        MoneyFormatter.formatCompactPaise(report.newRegime.rebate87aPaise),
+                                        style = ExpressiveTextStyles.dataSmall,
+                                        color = finColors.income
+                                    )
+                                }
+                                ExpressiveWavyProgressBar(progress = rebateRatio)
+                            }
+                        }
+                        Text(
+                            "Chapter VI-A deductions (80C, 80CCD(1B), 80D, 80TTA, 24(b)) do not apply under New Regime; switch to Old Regime above if claiming them.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            }
+        } else {
+            item {
+                SectionHeader(title = "Old Regime Deductions (80C / 80CCD / 80D / 80TTA / 24b)")
+            }
+
+            item {
+                Card(
+                    shape = ExpressiveShapes.CardLarge,
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)
+                ) {
+                    Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        report.oldRegime.deductions.forEach { d ->
+                            val ratio = (d.claimedPaise.toFloat() / d.capPaise.coerceAtLeast(1L).toFloat()).coerceIn(0f, 1f)
+                            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Text("${d.section} · ${d.title}", style = MaterialTheme.typography.bodyMedium)
+                                    Text(
+                                        "${MoneyFormatter.formatCompactPaise(d.claimedPaise)} / ${MoneyFormatter.formatCompactPaise(d.capPaise)}",
+                                        style = ExpressiveTextStyles.dataSmall,
+                                        color = if (d.claimedPaise > 0) finColors.income else MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                ExpressiveWavyProgressBar(progress = ratio)
+                            }
                         }
                     }
                 }
@@ -713,13 +681,15 @@ internal fun TaxRegimeTab(
         item {
             SummaryList {
                 fun m(p: Long) = if (state.prefs.hideBalances) "••••" else MoneyFormatter.formatPaise(p)
-                SummaryRow("Annual Gross Income", m(report.newRegime.grossIncomePaise))
-                SummaryRow("New Regime Taxable", m(report.newRegime.taxableIncomePaise))
-                SummaryRow("New Regime Rebate (87A)", m(report.newRegime.rebate87aPaise), tone = SummaryTone.Positive)
-                SummaryRow("New Regime Total Tax (incl. 4% cess)", m(report.newRegime.totalTaxPaise))
-                SummaryRow("Old Regime Total Deductions", m(report.oldRegime.totalDeductionsPaise), tone = SummaryTone.Positive)
-                SummaryRow("Old Regime Taxable", m(report.oldRegime.taxableIncomePaise))
-                SummaryRow("Old Regime Total Tax (incl. 4% cess)", m(report.oldRegime.totalTaxPaise), total = true)
+                SummaryRow("Annual Gross Income", m(activeBreakdown.grossIncomePaise))
+                SummaryRow("${selectedRegime.label} Deductions", m(activeBreakdown.totalDeductionsPaise), tone = SummaryTone.Positive)
+                SummaryRow("${selectedRegime.label} Taxable", m(activeBreakdown.taxableIncomePaise))
+                if (activeBreakdown.rebate87aPaise > 0L || selectedRegime == TaxRegime.NEW) {
+                    SummaryRow("${selectedRegime.label} Rebate (87A)", m(activeBreakdown.rebate87aPaise), tone = SummaryTone.Positive)
+                }
+                SummaryRow("${selectedRegime.label} Total Tax (incl. 4% cess)", m(activeBreakdown.totalTaxPaise), total = true)
+                SummaryRow("${alternateBreakdown.regime.label} Taxable", m(alternateBreakdown.taxableIncomePaise))
+                SummaryRow("${alternateBreakdown.regime.label} Total Tax (incl. 4% cess)", m(alternateBreakdown.totalTaxPaise))
             }
         }
     }
@@ -741,6 +711,7 @@ private fun RegimeSummaryCard(
     title: String,
     taxPaise: Long,
     taxablePaise: Long,
+    selected: Boolean,
     recommended: Boolean,
     masked: Boolean,
     modifier: Modifier = Modifier
@@ -748,12 +719,17 @@ private fun RegimeSummaryCard(
     Surface(
         modifier = modifier,
         shape = ExpressiveShapes.CardMedium,
-        color = if (recommended) MaterialTheme.colorScheme.surface else MaterialTheme.colorScheme.surface.copy(alpha = 0.65f)
+        color = if (selected) MaterialTheme.colorScheme.surface else MaterialTheme.colorScheme.surface.copy(alpha = 0.65f)
     ) {
         Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Row(horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
                 Text(title, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
-                if (recommended) DayBadge("Best", BadgeTone.Done)
+                val badge = when {
+                    selected -> "Selected"
+                    recommended -> "Best"
+                    else -> null
+                }
+                if (badge != null) DayBadge(badge, BadgeTone.Done)
             }
             AmountText(paise = taxPaise, masked = masked, style = ExpressiveTextStyles.numeralMedium)
             Text(
@@ -771,6 +747,11 @@ private fun EditTaxDeclarationsDialog(
     onSave: (TaxProfileInputs) -> Unit,
     onDismiss: () -> Unit
 ) {
+    var preferredRegime by remember {
+        mutableStateOf(
+            runCatching { TaxRegime.valueOf(initial.preferredRegime) }.getOrDefault(TaxRegime.NEW)
+        )
+    }
     var annualOverride by remember { mutableStateOf(if (initial.annualIncomeOverridePaise > 0) MoneyFormatter.paiseToEditableString(initial.annualIncomeOverridePaise) else "") }
     var extra80c by remember { mutableStateOf(if (initial.extra80cPaise > 0) MoneyFormatter.paiseToEditableString(initial.extra80cPaise) else "") }
     var nps80ccd by remember { mutableStateOf(if (initial.nps80ccd1bPaise > 0) MoneyFormatter.paiseToEditableString(initial.nps80ccd1bPaise) else "") }
@@ -781,12 +762,22 @@ private fun EditTaxDeclarationsDialog(
     AlertDialog(
         onDismissRequest = onDismiss,
         shape = ExpressiveShapes.Dialog,
-        title = { Text("Tax Profile & Deductions") },
+        title = { Text("Tax Profile & Regime") },
         text = {
             Column(
                 modifier = Modifier.verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
+                ExpressiveConnectedButtonGroup(
+                    options = listOf(
+                        ConnectedGroupOption(0, "New Regime"),
+                        ConnectedGroupOption(1, "Old Regime")
+                    ),
+                    selected = if (preferredRegime == TaxRegime.NEW) 0 else 1,
+                    onSelect = { idx ->
+                        preferredRegime = if (idx == 0) TaxRegime.NEW else TaxRegime.OLD
+                    }
+                )
                 OutlinedTextField(
                     value = annualOverride,
                     onValueChange = { annualOverride = it },
@@ -795,41 +786,49 @@ private fun EditTaxDeclarationsDialog(
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     modifier = Modifier.fillMaxWidth()
                 )
-                OutlinedTextField(
-                    value = extra80c,
-                    onValueChange = { extra80c = it },
-                    label = { Text("Extra Sec 80C (ELSS/LIC/PPF, INR)") },
-                    singleLine = true,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                    modifier = Modifier.fillMaxWidth()
-                )
-                OutlinedTextField(
-                    value = nps80ccd,
-                    onValueChange = { nps80ccd = it },
-                    label = { Text("Sec 80CCD(1B) NPS (cap ₹50k)") },
-                    singleLine = true,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                    modifier = Modifier.fillMaxWidth()
-                )
-                OutlinedTextField(
-                    value = health80d,
-                    onValueChange = { health80d = it },
-                    label = { Text("Sec 80D Health Insurance (INR)") },
-                    singleLine = true,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                    modifier = Modifier.fillMaxWidth()
-                )
-                OutlinedTextField(
-                    value = homeLoan24b,
-                    onValueChange = { homeLoan24b = it },
-                    label = { Text("Sec 24(b) Home Loan Interest (INR)") },
-                    singleLine = true,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                    modifier = Modifier.fillMaxWidth()
-                )
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Checkbox(checked = isSenior, onCheckedChange = { isSenior = it })
-                    Text("Senior Citizen (60+ · 80TTB ₹50k)", style = MaterialTheme.typography.bodySmall)
+                if (preferredRegime == TaxRegime.OLD) {
+                    OutlinedTextField(
+                        value = extra80c,
+                        onValueChange = { extra80c = it },
+                        label = { Text("Extra Sec 80C (ELSS/LIC/PPF, INR)") },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = nps80ccd,
+                        onValueChange = { nps80ccd = it },
+                        label = { Text("Sec 80CCD(1B) NPS (cap ₹50k)") },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = health80d,
+                        onValueChange = { health80d = it },
+                        label = { Text("Sec 80D Health Insurance (INR)") },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = homeLoan24b,
+                        onValueChange = { homeLoan24b = it },
+                        label = { Text("Sec 24(b) Home Loan Interest (INR)") },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Checkbox(checked = isSenior, onCheckedChange = { isSenior = it })
+                        Text("Senior Citizen (60+ · 80TTB ₹50k)", style = MaterialTheme.typography.bodySmall)
+                    }
+                } else {
+                    Text(
+                        "New Regime applies ₹75,000 Standard Deduction (salaried) and Sec 87A rebate up to ₹12L taxable income.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                 }
             }
         },
@@ -838,6 +837,7 @@ private fun EditTaxDeclarationsDialog(
                 onClick = {
                     onSave(
                         initial.copy(
+                            preferredRegime = preferredRegime.name,
                             annualIncomeOverridePaise = MoneyFormatter.parseNonNegativeRupeesToPaise(annualOverride) ?: 0L,
                             extra80cPaise = MoneyFormatter.parseNonNegativeRupeesToPaise(extra80c) ?: 0L,
                             nps80ccd1bPaise = MoneyFormatter.parseNonNegativeRupeesToPaise(nps80ccd) ?: 0L,

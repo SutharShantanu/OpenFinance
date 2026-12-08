@@ -25,11 +25,14 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import com.example.BuildConfig
 import com.example.data.preferences.UserPreferencesRepository
 import com.example.platform.update.GitHubReleases
 import com.example.platform.update.Release
+import com.example.ui.components.ExpressiveIndeterminateWavyProgressBar
+import com.example.ui.components.ExpressiveWavyProgressBar
 import com.example.ui.components.MarkdownText
 import com.example.ui.theme.ExpressiveTextStyles
 import kotlinx.coroutines.Dispatchers
@@ -177,7 +180,22 @@ fun UpdateButton(release: Release, modifier: Modifier = Modifier) {
                 }
             )
         }
-        progress?.takeIf { it >= 0 }?.let { androidx.compose.material3.LinearProgressIndicator(progress = { it }, modifier = Modifier.fillMaxWidth()) }
+        UpdateDownloadProgressBar(progress = progress, modifier = Modifier.fillMaxWidth())
         error?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
+    }
+}
+
+@Composable
+internal fun UpdateDownloadProgressBar(progress: Float?, modifier: Modifier = Modifier) {
+    val activeProgress = progress ?: return
+    if (activeProgress >= 0f) {
+        ExpressiveWavyProgressBar(
+            progress = activeProgress,
+            modifier = modifier.testTag("update_download_wavy_progress")
+        )
+    } else {
+        ExpressiveIndeterminateWavyProgressBar(
+            modifier = modifier.testTag("update_download_wavy_progress")
+        )
     }
 }

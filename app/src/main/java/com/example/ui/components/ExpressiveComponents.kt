@@ -464,6 +464,36 @@ fun ExpressiveWavyProgressBar(
 }
 
 @Composable
+fun ExpressiveIndeterminateWavyProgressBar(
+    modifier: Modifier = Modifier,
+    activeColor: Color = MaterialTheme.colorScheme.primary,
+    trackColor: Color = MaterialTheme.colorScheme.surfaceContainerHighest,
+    height: Dp = 5.dp,
+    wavelength: Dp = 24.dp
+) {
+    val reduced = rememberReducedMotion()
+    val density = LocalDensity.current
+    val stroke = remember(height, density) {
+        Stroke(width = with(density) { height.toPx() }, cap = StrokeCap.Round)
+    }
+    val trackStroke = remember(height, density) {
+        Stroke(width = with(density) { (height - 1.dp).coerceAtLeast(3.dp).toPx() }, cap = StrokeCap.Round)
+    }
+
+    LinearWavyProgressIndicator(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(height + 10.dp),
+        color = activeColor,
+        trackColor = trackColor,
+        stroke = stroke,
+        trackStroke = trackStroke,
+        wavelength = wavelength,
+        amplitude = if (reduced) 0f else 0.85f
+    )
+}
+
+@Composable
 fun ExpressiveCircularWavyProgress(
     progress: Float,
     modifier: Modifier = Modifier,

@@ -330,7 +330,7 @@ object InvestmentEngine {
         val slices = listOf(
             NetWorthAssetSlice("cash", "Bank & Cash", max(0L, bankCash)),
             NetWorthAssetSlice("fd", "Fixed Deposits", max(0L, totalFds)),
-            NetWorthAssetSlice("epf", "EPF & PPF", max(0L, epfPpf)),
+            NetWorthAssetSlice("epf", if (liveInv.any { it.kind == InvestmentKind.PPF.name }) "EPF & PPF" else "EPFO", max(0L, epfPpf)),
             NetWorthAssetSlice("market", "NPS / MF / Stocks", max(0L, totalMarket)),
             NetWorthAssetSlice("other", "Other Assets", max(0L, otherInv)),
             NetWorthAssetSlice("lent", "Lent Receivables", max(0L, totalLent))

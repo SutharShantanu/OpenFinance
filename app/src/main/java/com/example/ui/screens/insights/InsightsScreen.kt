@@ -269,7 +269,6 @@ fun InsightsScreen(
                         onAddInvestment = { editingInvestment = null; showInvestmentDialog = true },
                         onEditInvestment = { inv -> editingInvestment = inv; showInvestmentDialog = true },
                         onDeleteInvestment = { inv -> deletingInvestment = inv },
-                        onRefreshNav = viewModel::refreshInvestmentNav,
                         onImportEpf = viewModel::importEpfFromSalaryOrSms,
                         onEditAccountRate = viewModel::updateAccountInterestRate
                     )
