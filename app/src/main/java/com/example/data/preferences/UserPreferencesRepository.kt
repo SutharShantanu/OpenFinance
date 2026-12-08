@@ -517,7 +517,13 @@ class UserPreferencesRepository(
             ?.let { runCatching { KeystoreCryptoManager.decrypt(it) }.getOrNull() }.orEmpty()
 
     suspend fun saveAiChat(json: String) {
-        dataStore.edit { if (json.isBlank()) it.remove(Keys.AI_CHAT_ENC) else it[Keys.AI_CHAT_ENC] = KeystoreCryptoManager.encrypt(json) }
+        if (json.isBlank()) {
+            dataStore.edit { it.remove(Keys.AI_CHAT_ENC) }
+            return
+        }
+        val encrypted = KeystoreCryptoManager.encrypt(json)
+        check(encrypted.isNotEmpty()) { "Android Keystore unavailable; cannot store encrypted AI chat." }
+        dataStore.edit { it[Keys.AI_CHAT_ENC] = encrypted }
     }
 
     /** Every saved API key by provider (decrypted, on-device only). A legacy single key counts as the primary's. */

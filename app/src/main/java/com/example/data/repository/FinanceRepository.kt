@@ -311,7 +311,13 @@ class FinanceRepository(
     }
 
     suspend fun deleteCreditCardSoft(card: CreditCardEntity) {
-        dao.upsertCreditCard(card.copy(isDeleted = true, updatedAt = System.currentTimeMillis()))
+        val deleted = card.copy(
+            isDeleted = true,
+            updatedAt = System.currentTimeMillis(),
+            revision = card.revision + 1
+        )
+        dao.upsertCreditCard(deleted)
+        recordOutbox("CreditCard", deleted.id, "DELETE", "{}", deleted.revision)
     }
 
     // Loan CRUD
@@ -325,8 +331,13 @@ class FinanceRepository(
         recordOutbox("Loan", updated.id, "UPSERT", json.encodeToString(updated), updated.revision)
     }
 
+    private fun TransactionEntity.hasActivePaymentLink(): Boolean {
+        val target = paymentTarget.orEmpty()
+        return target.startsWith("loan:") || target.startsWith("card:") || target.startsWith("bill:")
+    }
+
     private suspend fun manualPaymentCandidate(id: String) =
-        dao.getTransactionById(id)?.takeIf { !it.isDeleted && it.amountPaise > 0L }
+        dao.getTransactionById(id)?.takeIf { !it.isDeleted && it.amountPaise > 0L && !it.hasActivePaymentLink() }
 
     /** Claim one stored transaction manually as an EMI payment (any amount/type, one debit per EMI). */
     suspend fun markNextEmiPaid(
@@ -337,9 +348,7 @@ class FinanceRepository(
         if (live.id.startsWith("ccemi-") || installment !in 1..live.tenureMonths || live.isInstallmentPaid(installment)) {
             return@runInTransaction false
         }
-        val tx = manualPaymentCandidate(paidWith.id)
-            ?.takeIf { !it.paymentTarget.orEmpty().startsWith("loan:") }
-            ?: return@runInTransaction false
+        val tx = manualPaymentCandidate(paidWith.id) ?: return@runInTransaction false
         linkLoanDebit(live, tx, installment, automatic = false)
         true
     }
@@ -369,7 +378,7 @@ class FinanceRepository(
             updatedAt = System.currentTimeMillis(), revision = tx.revision + 1))
     }
 
-    /** Marks any picked transaction as this card's bill payment (regardless of amount vs statement). */
+    /** Marks any picked unlinked transaction as this card's bill payment (regardless of amount vs statement). */
     suspend fun linkCardBillPayment(cardId: String, cardLabel: String, paidWith: TransactionEntity): Boolean = runInTransaction {
         val tx = manualPaymentCandidate(paidWith.id) ?: return@runInTransaction false
         if (dao.getCreditCardsOnce().none { it.id == cardId }) return@runInTransaction false
@@ -381,6 +390,7 @@ class FinanceRepository(
             categoryId = null,
             isCreditCardBillPayment = true,
             paymentTarget = "card:$cardId",
+            paymentInstallment = null,
             notes = linkNote(tx.notes, "$cardLabel bill"),
             isReviewed = true,
             updatedAt = System.currentTimeMillis(),
@@ -398,6 +408,7 @@ class FinanceRepository(
                 status = TransactionStatus.CONFIRMED.name,
                 categoryId = live.categoryId ?: tx.categoryId,
                 paymentTarget = "bill:${live.id}",
+                paymentInstallment = null,
                 notes = linkNote(tx.notes, live.title),
                 isReviewed = true,
                 updatedAt = System.currentTimeMillis(),
@@ -508,34 +519,49 @@ class FinanceRepository(
                 (it.type == TransactionType.EXPENSE.name || it.type == TransactionType.INCOME.name)
         }
 
-    private fun linkNote(existing: String, what: String) =
-        listOf(existing.trim(), "$LINKED_PAYMENT_PREFIX$what").filter { it.isNotEmpty() }.joinToString(" · ")
+    private fun linkNote(existing: String, what: String): String {
+        val tag = "$LINKED_PAYMENT_PREFIX$what"
+        val parts = existing.split(" · ").map { it.trim() }.filter { it.isNotEmpty() }
+        return if (tag in parts) parts.joinToString(" · ") else (parts + tag).joinToString(" · ")
+    }
 
     suspend fun deleteLoanSoft(loan: LoanEntity) {
-        dao.upsertLoan(loan.copy(isDeleted = true, updatedAt = System.currentTimeMillis()))
+        val deleted = loan.copy(isDeleted = true, updatedAt = System.currentTimeMillis(), revision = loan.revision + 1)
+        dao.upsertLoan(deleted)
+        recordOutbox("Loan", deleted.id, "DELETE", "{}", deleted.revision)
     }
 
     // Salary CRUD
     suspend fun saveSalaryRecord(record: SalaryRecordEntity) {
-        dao.upsertSalaryRecord(record.copy(updatedAt = System.currentTimeMillis()))
+        val updated = record.copy(updatedAt = System.currentTimeMillis(), revision = record.revision + 1)
+        dao.upsertSalaryRecord(updated)
+        recordOutbox("SalaryRecord", updated.id, "UPSERT", json.encodeToString(updated), updated.revision)
     }
 
     suspend fun deleteSalaryRecordSoft(record: SalaryRecordEntity) {
-        dao.upsertSalaryRecord(record.copy(isDeleted = true, updatedAt = System.currentTimeMillis()))
+        val deleted = record.copy(isDeleted = true, updatedAt = System.currentTimeMillis(), revision = record.revision + 1)
+        dao.upsertSalaryRecord(deleted)
+        recordOutbox("SalaryRecord", deleted.id, "DELETE", "{}", deleted.revision)
     }
 
     // Budget CRUD
     suspend fun saveBudget(budget: BudgetEntity) {
-        dao.upsertBudget(budget.copy(updatedAt = System.currentTimeMillis()))
+        val updated = budget.copy(updatedAt = System.currentTimeMillis(), revision = budget.revision + 1)
+        dao.upsertBudget(updated)
+        recordOutbox("Budget", updated.id, "UPSERT", json.encodeToString(updated), updated.revision)
     }
 
     suspend fun deleteBudgetSoft(budget: BudgetEntity) {
-        dao.upsertBudget(budget.copy(isDeleted = true, updatedAt = System.currentTimeMillis()))
+        val deleted = budget.copy(isDeleted = true, updatedAt = System.currentTimeMillis(), revision = budget.revision + 1)
+        dao.upsertBudget(deleted)
+        recordOutbox("Budget", deleted.id, "DELETE", "{}", deleted.revision)
     }
 
     // Savings Goals
     suspend fun saveSavingsGoal(goal: SavingsGoalEntity) {
-        dao.upsertSavingsGoal(goal.copy(updatedAt = System.currentTimeMillis()))
+        val updated = goal.copy(updatedAt = System.currentTimeMillis(), revision = goal.revision + 1)
+        dao.upsertSavingsGoal(updated)
+        recordOutbox("SavingsGoal", updated.id, "UPSERT", json.encodeToString(updated), updated.revision)
     }
 
     suspend fun addGoalContribution(
@@ -543,7 +569,7 @@ class FinanceRepository(
         amountPaise: Long,
         accountId: String?,
         notes: String
-    ) {
+    ) = runInTransaction {
         val contribution = GoalContributionEntity(
             goalId = goal.id,
             amountPaise = amountPaise,
@@ -551,29 +577,37 @@ class FinanceRepository(
             notes = notes
         )
         dao.upsertGoalContribution(contribution)
+        val now = System.currentTimeMillis()
         val newSaved = goal.savedAmountPaise + amountPaise
         val completed = newSaved >= goal.targetAmountPaise
-        dao.upsertSavingsGoal(
-            goal.copy(
-                savedAmountPaise = newSaved,
-                isCompleted = completed,
-                completedAtMillis = if (completed && goal.completedAtMillis == null) System.currentTimeMillis() else goal.completedAtMillis,
-                updatedAt = System.currentTimeMillis()
-            )
+        val updatedGoal = goal.copy(
+            savedAmountPaise = newSaved,
+            isCompleted = completed,
+            completedAtMillis = if (completed && goal.completedAtMillis == null) now else goal.completedAtMillis,
+            updatedAt = now,
+            revision = goal.revision + 1
         )
+        dao.upsertSavingsGoal(updatedGoal)
+        recordOutbox("SavingsGoal", updatedGoal.id, "UPSERT", json.encodeToString(updatedGoal), updatedGoal.revision)
     }
 
     suspend fun deleteGoalSoft(goal: SavingsGoalEntity) {
-        dao.upsertSavingsGoal(goal.copy(isDeleted = true, updatedAt = System.currentTimeMillis()))
+        val deleted = goal.copy(isDeleted = true, updatedAt = System.currentTimeMillis(), revision = goal.revision + 1)
+        dao.upsertSavingsGoal(deleted)
+        recordOutbox("SavingsGoal", deleted.id, "DELETE", "{}", deleted.revision)
     }
 
     // Recurring Payments
     suspend fun saveRecurringPayment(payment: RecurringPaymentEntity) {
-        dao.upsertRecurringPayment(payment.copy(updatedAt = System.currentTimeMillis()))
+        val updated = payment.copy(updatedAt = System.currentTimeMillis(), revision = payment.revision + 1)
+        dao.upsertRecurringPayment(updated)
+        recordOutbox("RecurringPayment", updated.id, "UPSERT", json.encodeToString(updated), updated.revision)
     }
 
     suspend fun deleteRecurringSoft(payment: RecurringPaymentEntity) {
-        dao.upsertRecurringPayment(payment.copy(isDeleted = true, updatedAt = System.currentTimeMillis()))
+        val deleted = payment.copy(isDeleted = true, updatedAt = System.currentTimeMillis(), revision = payment.revision + 1)
+        dao.upsertRecurringPayment(deleted)
+        recordOutbox("RecurringPayment", deleted.id, "DELETE", "{}", deleted.revision)
     }
 
     // Automated Detection Pipeline
@@ -1172,21 +1206,23 @@ class FinanceRepository(
 
     // Export & Encrypted Backup / Restore
     suspend fun exportJsonBackupString(): String {
-        val payload = OpenFinanceBackupPayload(
-            accounts = dao.getAccountsOnce(),
-            categories = dao.getCategoriesOnce(),
-            transactions = dao.getTransactionsOnce(),
-            creditCards = dao.getCreditCardsOnce(),
-            loans = dao.getLoansOnce(),
-            salaryRecords = dao.getSalaryRecordsOnce(),
-            budgets = dao.getBudgetsOnce(),
-            savingsGoals = dao.getSavingsGoalsOnce(),
-            goalContributions = dao.getGoalContributionsOnce(),
-            recurringPayments = dao.getRecurringPaymentsOnce(),
-            transactionSplits = dao.getTransactionSplitsOnce(),
-            investments = dao.getInvestmentsOnce(),
-            personDebts = dao.getPersonDebtsOnce()
-        )
+        val payload = runInTransaction {
+            OpenFinanceBackupPayload(
+                accounts = dao.getAllAccountsIncludingDeleted(),
+                categories = dao.getAllCategoriesIncludingDeleted(),
+                transactions = dao.getAllTransactionsIncludingDeleted(),
+                creditCards = dao.getAllCreditCardsIncludingDeleted(),
+                loans = dao.getAllLoansIncludingDeleted(),
+                salaryRecords = dao.getAllSalaryRecordsIncludingDeleted(),
+                budgets = dao.getAllBudgetsIncludingDeleted(),
+                savingsGoals = dao.getAllSavingsGoalsIncludingDeleted(),
+                goalContributions = dao.getGoalContributionsOnce(),
+                recurringPayments = dao.getAllRecurringPaymentsIncludingDeleted(),
+                transactionSplits = dao.getAllTransactionSplitsIncludingDeleted(),
+                investments = dao.getAllInvestmentsIncludingDeleted(),
+                personDebts = dao.getAllPersonDebtsIncludingDeleted()
+            )
+        }
         return json.encodeToString(payload)
     }
 

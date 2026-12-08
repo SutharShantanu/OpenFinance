@@ -6,10 +6,16 @@ import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.example.data.local.OpenFinanceDatabase
 import com.example.data.local.entity.AccountEntity
+import com.example.data.local.entity.BudgetEntity
+import com.example.data.local.entity.CreditCardEntity
 import com.example.data.local.entity.DebtDirection
 import com.example.data.local.entity.InvestmentEntity
 import com.example.data.local.entity.InvestmentKind
+import com.example.data.local.entity.LoanEntity
 import com.example.data.local.entity.PersonDebtEntity
+import com.example.data.local.entity.RecurringPaymentEntity
+import com.example.data.local.entity.SalaryRecordEntity
+import com.example.data.local.entity.SavingsGoalEntity
 import com.example.data.local.entity.TransactionEntity
 import com.example.data.local.entity.TransactionSplitEntity
 import com.example.data.preferences.UserPreferencesRepository
@@ -94,6 +100,9 @@ class BackupAndSecurityTest {
             sourceDb.dao().upsertPersonDebt(
                 PersonDebtEntity(id = "iou-1", personName = "Karan", direction = DebtDirection.LENT.name, amountPaise = 1_500_00L, updatedAt = 200L, revision = 1)
             )
+            val oldPayment = TransactionEntity(id = "deleted-payment", amountPaise = 500, updatedAt = 10, revision = 1)
+            targetDb.dao().upsertTransaction(oldPayment)
+            sourceDb.dao().upsertTransaction(oldPayment.copy(isDeleted = true, updatedAt = 20, revision = 2))
             val backupJson = sourceRepo.exportJsonBackupString()
 
             targetDb.dao().upsertAccounts(
@@ -126,6 +135,7 @@ class BackupAndSecurityTest {
             )
 
             val summary = targetRepo.restoreFromJsonPayload(backupJson, replaceExisting = false)
+            assertFalse(targetDb.dao().getTransactionsOnce().any { it.id == oldPayment.id })
             assertFalse(summary.replaced)
             assertTrue(summary.skippedOlder >= 1)
             assertTrue(summary.addedOrUpdated >= 3)
@@ -201,6 +211,90 @@ class BackupAndSecurityTest {
             decoyPrefs.setScreenshotBlockingEnabled(false)
             decoyDb.close()
             realDb.close()
+        }
+    }
+
+    @Test
+    fun manualPaymentLinkingRejectsActiveCrossTargetAndClearsInstallmentOnRelink(): Unit = runBlocking {
+        val ctx = context()
+        val prefsRepo = UserPreferencesRepository(ctx, isDecoy = true)
+        val db = OpenFinanceDatabase.buildInMemory(ctx)
+        try {
+            val repo = FinanceRepository(db.dao(), prefsRepo, db)
+            val now = System.currentTimeMillis()
+            val card = CreditCardEntity(id = "c1", bankName = "HDFC", nickname = "Millennia", lastFourDigits = "1234", creditLimitPaise = 100_000_00L)
+            val loan = LoanEntity(id = "l1", name = "Home Loan", lender = "SBI", originalPrincipalPaise = 500_000_00L, interestRateBps = 850, emiAmountPaise = 10_000_00L, startDateMillis = now - 30L * 86_400_000L, tenureMonths = 24)
+            val bill = RecurringPaymentEntity(id = "r1", title = "Fiber", amountPaise = 999_00L, nextDueDateMillis = now)
+            val tx = TransactionEntity(id = "tx1", amountPaise = 10_000_00L, merchant = "EMI", timestampMillis = now - 1_000L)
+
+            repo.saveCreditCard(card)
+            repo.saveLoan(loan)
+            repo.saveRecurringPayment(bill)
+            repo.saveTransaction(tx)
+
+            assertTrue(repo.markNextEmiPaid(loan, tx, number = 1))
+            assertEquals("loan:l1", db.dao().getTransactionById("tx1")?.paymentTarget)
+            assertEquals(1, db.dao().getTransactionById("tx1")?.paymentInstallment)
+
+            // Attempting to claim an already-linked loan payment as a card or recurring bill fails.
+            assertFalse(repo.linkCardBillPayment(card.id, "HDFC ••1234", tx))
+            assertFalse(repo.linkRecurringPayment(bill, now + 30L * 86_400_000L, tx))
+            assertEquals("loan:l1", db.dao().getTransactionById("tx1")?.paymentTarget)
+
+            // Once unlinked cleanly, re-linking to card clears old paymentInstallment cleanly.
+            repo.unlinkLoanPayment(loan.id, tx.id)
+            assertTrue(repo.linkCardBillPayment(card.id, "HDFC ••1234", tx))
+            val cardLinked = db.dao().getTransactionById("tx1")!!
+            assertEquals("card:c1", cardLinked.paymentTarget)
+            assertNull(cardLinked.paymentInstallment)
+            assertFalse(repo.markNextEmiPaid(loan, cardLinked, number = 1))
+        } finally {
+            db.close()
+        }
+    }
+
+    @Test
+    fun softDeletesAndSavesIncrementRevisionAndEmitOutbox(): Unit = runBlocking {
+        val ctx = context()
+        val prefsRepo = UserPreferencesRepository(ctx, isDecoy = true)
+        prefsRepo.setSyncOutboxEnabled(true)
+        val db = OpenFinanceDatabase.buildInMemory(ctx)
+        try {
+            val repo = FinanceRepository(db.dao(), prefsRepo, db)
+            val now = System.currentTimeMillis()
+            val card = CreditCardEntity(id = "c-rev", bankName = "ICICI", nickname = "Amazon", lastFourDigits = "4321", creditLimitPaise = 50_000_00L)
+            val loan = LoanEntity(id = "l-rev", name = "Car", lender = "HDFC", originalPrincipalPaise = 300_000_00L, interestRateBps = 900, emiAmountPaise = 8_000_00L, startDateMillis = now, tenureMonths = 36)
+            val salary = SalaryRecordEntity(id = "s-rev", employerName = "Acme", designation = "Eng", effectiveDateMillis = now, monthlyGrossPaise = 100_000_00L, fixedCompensationPaise = 100_000_00L, variableCompensationPaise = 0L, annualCtcPaise = 1_200_000_00L, actualInHandPaise = 85_000_00L, deductionsPaise = 15_000_00L, pfContributionPaise = 5_000_00L)
+            val budget = BudgetEntity(id = "b-rev", name = "Food", monthKey = "2026-12", limitPaise = 5_000_00L)
+            val goal = SavingsGoalEntity(id = "g-rev", name = "Trip", targetAmountPaise = 50_000_00L, deadlineMillis = now + 86_400_000L)
+            val rec = RecurringPaymentEntity(id = "r-rev", title = "Gym", amountPaise = 1_500_00L, nextDueDateMillis = now)
+
+            repo.saveCreditCard(card)
+            repo.saveLoan(loan)
+            repo.saveSalaryRecord(salary)
+            repo.saveBudget(budget)
+            repo.saveSavingsGoal(goal)
+            repo.saveRecurringPayment(rec)
+
+            repo.deleteCreditCardSoft(db.dao().getAllCreditCardsIncludingDeleted().single { it.id == card.id })
+            repo.deleteLoanSoft(db.dao().getAllLoansIncludingDeleted().single { it.id == loan.id })
+            repo.deleteSalaryRecordSoft(db.dao().getAllSalaryRecordsIncludingDeleted().single { it.id == salary.id })
+            repo.deleteBudgetSoft(db.dao().getAllBudgetsIncludingDeleted().single { it.id == budget.id })
+            repo.deleteGoalSoft(db.dao().getAllSavingsGoalsIncludingDeleted().single { it.id == goal.id })
+            repo.deleteRecurringSoft(db.dao().getAllRecurringPaymentsIncludingDeleted().single { it.id == rec.id })
+
+            assertEquals(3, db.dao().getAllCreditCardsIncludingDeleted().single().revision)
+            assertEquals(3, db.dao().getAllLoansIncludingDeleted().single().revision)
+            assertEquals(3, db.dao().getAllSalaryRecordsIncludingDeleted().single().revision)
+            assertEquals(3, db.dao().getAllBudgetsIncludingDeleted().single().revision)
+            assertEquals(3, db.dao().getAllSavingsGoalsIncludingDeleted().single().revision)
+            assertEquals(3, db.dao().getAllRecurringPaymentsIncludingDeleted().single().revision)
+
+            val outbox = db.dao().observeSyncOutbox().first()
+            assertEquals(6, outbox.count { it.operation == "DELETE" })
+        } finally {
+            prefsRepo.setSyncOutboxEnabled(false)
+            db.close()
         }
     }
 }
