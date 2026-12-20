@@ -92,7 +92,7 @@ object LoanEmiCalculator {
         val payments = loan.installmentPayments ?: return balance
         val asOf = loan.verifiedAsOfMillis ?: loan.updatedAt
         // A lender balance already includes every payment before the snapshot.
-        for (tx in payments.values.filter { it.timestampMillis > asOf }.sortedBy { it.timestampMillis }) {
+        for (tx in payments.values.filter { it.timestampMillis >= asOf }.sortedBy { it.timestampMillis }) {
             val interest = BigDecimal(balance).multiply(BigDecimal(loan.interestRateBps))
                 .divide(BigDecimal(120_000), 0, RoundingMode.HALF_UP).longValueExact()
             balance = (balance - (tx.amountPaise - interest).coerceAtLeast(0L)).coerceAtLeast(0L)
