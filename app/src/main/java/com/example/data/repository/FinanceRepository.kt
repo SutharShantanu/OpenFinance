@@ -63,6 +63,13 @@ fun merchantKey(merchant: String): String? {
     return k
 }
 
+private val payeeVpaRegex = Regex("""(?i)\b[a-z0-9][a-z0-9._-]{1,}@[a-z][a-z0-9.-]{1,}\b""")
+
+private fun transactionCategoryKeys(merchant: String, notes: String): Set<String> = buildSet {
+    payeeVpaRegex.findAll("$merchant $notes").forEach { add("upi:${it.value.lowercase()}") }
+    merchantKey(merchant)?.let(::add)
+}
+
 /** Notes marker on a transaction already used to pay an EMI / bill / card. */
 const val LINKED_PAYMENT_PREFIX = "Paid: "
 
@@ -422,9 +429,10 @@ class FinanceRepository(
      * Remembers "this merchant goes in this category" from a user's pick, and files every other
      * uncategorised transaction from the same merchant. Returns how many extra were filed.
      */
-    suspend fun learnMerchantCategory(merchant: String, categoryId: String): Int {
-        val key = merchantKey(merchant) ?: return 0
-        prefsRepo.putMerchantRule(key, categoryId)
+    suspend fun learnMerchantCategory(merchant: String, categoryId: String, notes: String = ""): Int {
+        val keys = transactionCategoryKeys(merchant, notes)
+        if (keys.isEmpty()) return 0
+        keys.forEach { prefsRepo.putMerchantRule(it, categoryId) }
         return applyMerchantRules()
     }
 
@@ -432,32 +440,56 @@ class FinanceRepository(
     suspend fun applyMerchantRules(): Int {
         val cats = dao.getCategoriesOnce().associateBy { it.id }
         val all = dao.getTransactionsOnce()
-        // Past choices the user made by hand count as rules too (latest pick per merchant wins);
-        // explicit rules from learnMerchantCategory override them.
-        val implicit = all.filter {
-            !it.isDeleted && it.isReviewed && it.paymentTarget.isNullOrEmpty() && it.categoryId != null &&
-                cats[it.categoryId]?.accountingRole != com.example.data.local.entity.CategoryAccountingRole.TRANSFER.name
-        }.sortedBy { it.updatedAt }.mapNotNull { t ->
-            val key = merchantKey(t.merchant)
-            val catId = t.categoryId
-            if (key != null && catId != null) key to catId else null
-        }.toMap()
-        val rules = implicit + prefsRepo.getMerchantRules()
+        val rules = merchantCategoryRules(all, cats.values.toList())
         val updates = all.mapNotNull { tx ->
             if (tx.isDeleted || tx.categoryId != null) return@mapNotNull null
             if (tx.type != TransactionType.EXPENSE.name && tx.type != TransactionType.INCOME.name) return@mapNotNull null
-            val cat = merchantKey(tx.merchant)?.let(rules::get)?.let(cats::get)
+            val isIncome = tx.type == TransactionType.INCOME.name
+            val cat = transactionCategoryKeys(tx.merchant, tx.notes).asSequence()
+                .mapNotNull { rules[it]?.let(cats::get) }
+                .firstOrNull { (it.type == CategoryType.INCOME.name) == isIncome }
                 ?: TransactionParserEngine.suggestCategoryForText(
-                    tx.merchant, tx.merchant.lowercase(), tx.type == TransactionType.INCOME.name, cats.values.toList()
+                    tx.merchant, tx.merchant.lowercase(), isIncome, cats.values.toList()
                 )
                 ?: return@mapNotNull null
-            // Only file into a category of the same direction (expense vs income).
-            val catIsIncome = cat.type == com.example.data.local.entity.CategoryType.INCOME.name
-            if (catIsIncome != (tx.type == TransactionType.INCOME.name)) return@mapNotNull null
+            val catIsIncome = cat.type == CategoryType.INCOME.name
+            if (catIsIncome != isIncome) return@mapNotNull null
             tx.copy(categoryId = cat.id, updatedAt = System.currentTimeMillis(), revision = tx.revision + 1)
         }
         applyScannedTransactions(updates)
         return updates.size
+    }
+
+    private suspend fun merchantCategoryRules(
+        transactions: List<TransactionEntity>,
+        categories: List<CategoryEntity>
+    ): Map<String, String> {
+        val categoriesById = categories.associateBy { it.id }
+        // Past choices the user made by hand count as rules too (latest pick per merchant wins);
+        // explicit rules from learnMerchantCategory override them.
+        val implicit = transactions.filter {
+            !it.isDeleted && it.isReviewed && it.paymentTarget.isNullOrEmpty() && it.categoryId != null &&
+                categoriesById[it.categoryId]?.accountingRole !=
+                com.example.data.local.entity.CategoryAccountingRole.TRANSFER.name
+        }.sortedBy { it.updatedAt }.flatMap { t ->
+            val catId = t.categoryId
+            if (catId == null) emptyList() else transactionCategoryKeys(t.merchant, t.notes).map { it to catId }
+        }.toMap()
+        return implicit + prefsRepo.getMerchantRules()
+    }
+
+    private fun learnedCategoryId(
+        merchant: String,
+        notes: String,
+        isIncome: Boolean,
+        categories: List<CategoryEntity>,
+        rules: Map<String, String>
+    ): String? {
+        val categoriesById = categories.associateBy { it.id }
+        return transactionCategoryKeys(merchant, notes).asSequence()
+            .mapNotNull { rules[it]?.let(categoriesById::get) }
+            .firstOrNull { (it.type == CategoryType.INCOME.name) == isIncome }
+            ?.id
     }
 
     /**
@@ -621,7 +653,7 @@ class FinanceRepository(
         val categories = dao.getCategoriesOnce()
         val existingTx = dao.getTransactionsOnce()
         val existingDet = dao.getDetectionsOnce()
-        val record = TransactionParserEngine.buildDetectionRecord(
+        val parsedRecord = TransactionParserEngine.buildDetectionRecord(
             rawSource = rawSource,
             sourceLabel = sourceLabel,
             rawText = rawText,
@@ -630,6 +662,15 @@ class FinanceRepository(
             existingTransactions = existingTx,
             existingDetections = existingDet
         ) ?: return null
+        val rules = merchantCategoryRules(existingTx, categories)
+        val learnedCategory = learnedCategoryId(
+            merchant = parsedRecord.merchant,
+            notes = parsedRecord.notes,
+            isIncome = parsedRecord.direction == DetectionDirection.CREDIT.name,
+            categories = categories,
+            rules = rules
+        )
+        val record = parsedRecord.copy(suggestedCategoryId = learnedCategory ?: parsedRecord.suggestedCategoryId)
 
         val prefs = prefsRepo.preferences.first()
         val shouldAutoPost = prefs.autoPostHighConfidence &&
@@ -1035,6 +1076,7 @@ class FinanceRepository(
         // (balances are re-reconciled below, so nothing is double counted); the rest wait for review.
         val categories = dao.getCategoriesOnce()
         val existingTx = dao.getTransactionsOnce()
+        val rules = merchantCategoryRules(existingTx, categories)
         val newDetections = mutableListOf<DetectionRecordEntity>()
         val knownDetections = dao.getDetectionsOnce().toMutableList()
         // The ordinary inbox window is shorter than many loans. Backfill a historical bank debit
@@ -1049,7 +1091,7 @@ class FinanceRepository(
                     }) continue
             }
             val label = SmsInsightEngine.bankForSender(msg.sender) ?: msg.sender
-            val record = TransactionParserEngine.buildDetectionRecord(
+            val parsedRecord = TransactionParserEngine.buildDetectionRecord(
                 rawSource = TransactionSource.SMS_INBOX,
                 sourceLabel = label,
                 rawText = msg.body,
@@ -1058,6 +1100,14 @@ class FinanceRepository(
                 existingTransactions = existingTx,
                 existingDetections = knownDetections
             ) ?: continue
+            val learnedCategory = learnedCategoryId(
+                merchant = parsedRecord.merchant,
+                notes = parsedRecord.notes,
+                isIncome = parsedRecord.direction == DetectionDirection.CREDIT.name,
+                categories = categories,
+                rules = rules
+            )
+            val record = parsedRecord.copy(suggestedCategoryId = learnedCategory ?: parsedRecord.suggestedCategoryId)
             if (record.matchedDuplicateTxId != null) continue
             newDetections += record
             knownDetections += record

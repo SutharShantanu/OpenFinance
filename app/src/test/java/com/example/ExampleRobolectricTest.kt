@@ -17,11 +17,14 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.hasTestTag
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.example.data.local.OpenFinanceDatabase
 import com.example.data.local.entity.AccountEntity
 import com.example.data.local.entity.CreditCardEntity
+import com.example.data.local.entity.DetectionStatus
 import com.example.data.local.entity.LoanEntity
 import com.example.data.local.entity.TransactionEntity
 import com.example.data.local.entity.TransactionSource
@@ -64,6 +67,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import java.util.Calendar
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36], application = Application::class)
@@ -263,6 +267,13 @@ class ExampleRobolectricTest {
     fun `activity screen switches transactions review and categories tabs`(): Unit = runBlocking {
         repo.ensureDefaultCategories()
         repo.loadDemoData()
+        repo.saveTransaction(
+            TransactionEntity(
+                id = "uncategorized-for-ai-button",
+                amountPaise = 1_000L,
+                merchant = "Uncategorized transaction"
+            )
+        )
         val activityVm = ActivityViewModel(repo, prefsRepo)
 
         composeTestRule.setContent {
@@ -272,8 +283,68 @@ class ExampleRobolectricTest {
         }
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("activity_screen").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("activity_ai_categorize").assertIsDisplayed()
         composeTestRule.onNodeWithTag("activity_tab_review").performClick()
         composeTestRule.onNodeWithTag("activity_tab_categories").performClick()
+    }
+
+    @Test
+    fun `activity transaction ledger groups transactions under their year`(): Unit = runBlocking {
+        repo.ensureDefaultCategories()
+        listOf(2025, 2024).forEach { year ->
+            val timestamp = Calendar.getInstance().apply {
+                clear()
+                set(year, Calendar.JUNE, 15, 12, 0, 0)
+            }.timeInMillis
+            repo.saveTransaction(
+                TransactionEntity(
+                    id = "tx_year_$year",
+                    amountPaise = 1_200_00L,
+                    categoryId = "cat_food",
+                    merchant = "Year $year transaction",
+                    timestampMillis = timestamp
+                )
+            )
+        }
+        val activityVm = ActivityViewModel(repo, prefsRepo)
+
+        composeTestRule.setContent {
+            OpenFinanceTheme(darkTheme = false, dynamicColor = false) {
+                ActivityScreen(viewModel = activityVm)
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag("activity_year_header_2025").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("activity_transaction_list")
+            .performScrollToNode(hasTestTag("activity_year_header_2024"))
+        composeTestRule.onNodeWithTag("activity_year_header_2024").assertIsDisplayed()
+    }
+
+    @Test
+    fun `learned UPI payee category is applied to future notification transactions`(): Unit = runBlocking {
+        repo.ensureDefaultCategories()
+        repo.saveTransaction(
+            TransactionEntity(
+                id = "known-paan-king",
+                amountPaise = 950_00L,
+                categoryId = "cat_food",
+                merchant = "Paan King",
+                notes = "UPI ID: paanking@okaxis"
+            )
+        )
+        prefsRepo.setAutoPostHighConfidence(true)
+
+        val detection = repo.ingestRawTextDetection(
+            rawSource = TransactionSource.NOTIFICATION,
+            sourceLabel = "Google Pay",
+            rawText = "INR 120.00 debited to paanking@okaxis. Avl Bal: INR 5,000.00"
+        )
+
+        assertEquals(DetectionStatus.APPROVED.name, detection?.status)
+        val posted = db.dao().getTransactionsOnce().first { it.merchant == "paanking@okaxis" }
+        assertEquals("cat_food", posted.categoryId)
+        assertTrue(posted.notes.contains("UPI ID: paanking@okaxis"))
     }
 
     @Test

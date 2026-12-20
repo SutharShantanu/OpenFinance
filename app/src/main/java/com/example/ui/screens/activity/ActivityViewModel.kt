@@ -335,7 +335,11 @@ class ActivityViewModel(
             repo.saveTransaction(updated)
             val label = if (resolvedType == TransactionType.TRANSFER) "Transfer" else category?.name ?: resolvedType.label
             // Learn the merchant so its other and future transactions land here too (not for one-off lending).
-            val more = if (category != null && !keepsCategory) repo.learnMerchantCategory(tx.merchant, category.id) else 0
+            val more = if (category != null && !keepsCategory) {
+                repo.learnMerchantCategory(tx.merchant, category.id, tx.notes)
+            } else {
+                0
+            }
             bannerFlow.value = if (more > 0) "Filed under $label, plus $more more from ${tx.merchant}." else "Filed under $label."
         }
     }

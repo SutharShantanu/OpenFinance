@@ -64,6 +64,10 @@ object TransactionParserEngine {
         Regex("""(?i)\b(?:from|by)\s+([A-Za-z][A-Za-z0-9 &._'-]{1,40}?)(?:\s+(?:on|upi|ref|via|in)\b|\.\s|\.|$)""")
     )
     private val merchantStopWords = Regex("""(?i)^(your|you|a/c|acct|account|card|hdfc bank|icici bank|sbi|rs|inr|upi|the|date)\b""")
+    private val upiVpaRegex = Regex("""(?i)\b[a-z0-9][a-z0-9._-]{1,}@[a-z][a-z0-9.-]{1,}\b""")
+    private val payeeVpaRegex = Regex(
+        """(?i)\b(?:to|towards)\s+([a-z0-9][a-z0-9._-]{1,}@[a-z][a-z0-9.-]{1,})\b"""
+    )
 
     fun parseText(
         rawText: String,
@@ -113,6 +117,11 @@ object TransactionParserEngine {
             }
             ?: sourceLabel
         val merchant = rawMerchant.ifBlank { sourceLabel }
+        val payeeVpas = payeeVpaRegex.findAll(normalized).map { it.groupValues[1].lowercase() }.distinct().toList()
+            .ifEmpty {
+                upiVpaRegex.findAll(normalized).map { it.value.lowercase() }.distinct().toList().takeIf { it.size == 1 }
+                    .orEmpty()
+            }
 
         // Confidence scoring per PRD thresholds: High 90-100, Medium 70-89, Low <70
         var confidence = 65
@@ -126,6 +135,7 @@ object TransactionParserEngine {
 
         val notes = buildString {
             append("Parsed from $sourceLabel")
+            payeeVpas.forEach { append(" • UPI ID: $it") }
             if (availableBal != null) {
                 append(" • Avl Bal: ${MoneyFormatter.formatPaise(availableBal)}")
             }

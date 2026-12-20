@@ -143,6 +143,7 @@ import com.example.ui.theme.LocalFinancialColors
 import com.example.ui.theme.appButtonShapes
 import com.example.ui.theme.appIconButtonShapes
 import com.example.ui.theme.rememberHaptics
+import java.util.Calendar
 
 @Composable
 fun ActivityScreen(viewModel: ActivityViewModel) {
@@ -926,12 +927,16 @@ private fun TransactionsLedgerTab(
     onCreateExpense: () -> Unit
 ) {
     val categoriesById = remember(state.categories) { state.categories.associateBy { it.id } }
-    val grouped = remember(state.filteredConfirmed) {
-        state.filteredConfirmed.groupBy { DateUtils.formatDayMonth(it.timestampMillis) }
+    val groupedByYear = remember(state.filteredConfirmed) {
+        state.filteredConfirmed.groupBy { tx ->
+            Calendar.getInstance().apply { timeInMillis = tx.timestampMillis }.get(Calendar.YEAR)
+        }
     }
 
     LazyColumn(
-        modifier = Modifier.fillMaxSize(),
+        modifier = Modifier
+            .fillMaxSize()
+            .testTag("activity_transaction_list"),
         contentPadding = PaddingValues(bottom = 96.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
@@ -962,6 +967,38 @@ private fun TransactionsLedgerTab(
             )
         }
 
+        if (state.needsCategorization.isNotEmpty() || aiCategorizing) {
+            item {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.End,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    if (aiCategorizing) {
+                        Text(
+                            text = aiProgress?.let { "${it.filed} filed · ${it.done}/${it.total} batches" }
+                                ?: "Categorizing…",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                    androidx.compose.material3.FilledTonalButton(
+                        onClick = onAiCategorize,
+                        shapes = appButtonShapes(),
+                        modifier = Modifier.testTag("activity_ai_categorize")
+                    ) {
+                        Icon(
+                            imageVector = if (aiCategorizing) Icons.Filled.Stop else Icons.Filled.AutoAwesome,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Text(if (aiCategorizing) "Stop categorizing" else "Auto-categorize ${state.needsCategorization.size}")
+                    }
+                }
+            }
+        }
+
         item {
             Row(
                 modifier = Modifier
@@ -985,33 +1022,6 @@ private fun TransactionsLedgerTab(
                         leadingIcon = { Icon(Icons.Filled.Category, contentDescription = null, modifier = Modifier.size(16.dp)) },
                         shape = CircleShape
                     )
-                    if (aiCategorizing) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            HeaderIconButton(
-                                icon = Icons.Filled.Stop,
-                                contentDescription = "Stop AI sorting",
-                                onClick = onAiCategorize,
-                                containerColor = MaterialTheme.colorScheme.errorContainer,
-                                contentColor = MaterialTheme.colorScheme.onErrorContainer
-                            )
-                            Text(
-                                text = aiProgress?.let { "${it.filed} filed" } ?: "Stopping…",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    } else if (state.needsCategorization.isNotEmpty()) {
-                        HeaderIconButton(
-                            icon = Icons.Filled.AutoAwesome,
-                            contentDescription = "Sort categories with AI",
-                            onClick = onAiCategorize,
-                            containerColor = MaterialTheme.colorScheme.primaryContainer,
-                            contentColor = MaterialTheme.colorScheme.onPrimaryContainer
-                        )
-                    }
                 }
                 FilterChip(
                     selected = state.filters.startDateMillis != null,
@@ -1124,86 +1134,99 @@ private fun TransactionsLedgerTab(
                 )
             }
         } else {
-            grouped.forEach { (dateHeader, dayTxs) ->
-                item(key = "header_$dateHeader") {
+            groupedByYear.forEach { (year, yearTxs) ->
+                item(key = "year_$year") {
                     Text(
-                        text = dateHeader.uppercase(),
-                        style = ExpressiveTextStyles.eyebrow,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(top = 6.dp, start = 4.dp)
+                        text = year.toString(),
+                        style = MaterialTheme.typography.titleMediumEmphasized,
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier
+                            .padding(top = 8.dp, start = 4.dp)
+                            .testTag("activity_year_header_$year")
                     )
                 }
-                item(key = "group_$dateHeader") {
-                    Column(verticalArrangement = Arrangement.spacedBy(ListStyle.Segmented.gap)) {
-                        dayTxs.forEachIndexed { idx, tx ->
-                            val cat = categoriesById[tx.categoryId]
-                            val splits = state.splitsByTxId[tx.id].orEmpty()
-                            val tags = tx.parsedTags()
-                            val isSelected = tx.id in selectedIds
-                            val signed = if (tx.type == TransactionType.EXPENSE.name) -tx.amountPaise else tx.amountPaise
-                            val needsCategoryLabel = cat == null &&
-                                splits.isEmpty() &&
-                                tx.type != TransactionType.TRANSFER.name &&
-                                tx.type != TransactionType.REVERSAL.name
-                            val extras = buildList {
-                                if (splits.isNotEmpty()) add("Split ×${splits.size}")
-                                if (tags.isNotEmpty()) add(tags.take(2).joinToString(" ") { "#$it" })
-                                if (!tx.receiptUri.isNullOrBlank()) add("Receipt")
-                                tx.warrantyUntilMillis?.let { add("Warranty") }
-                            }.joinToString(" · ")
-                            val baseSupport = "${if (needsCategoryLabel) "Pick category" else (cat?.name ?: tx.paymentMethod)} · ${DateUtils.formatFriendlyDateTime(tx.timestampMillis)}"
+                yearTxs.groupBy { DateUtils.formatDayMonth(it.timestampMillis) }
+                    .forEach { (dateHeader, dayTxs) ->
+                        item(key = "header_${year}_$dateHeader") {
+                            Text(
+                                text = dateHeader.uppercase(),
+                                style = ExpressiveTextStyles.eyebrow,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(top = 6.dp, start = 4.dp)
+                            )
+                        }
+                        item(key = "group_${year}_$dateHeader") {
+                            Column(verticalArrangement = Arrangement.spacedBy(ListStyle.Segmented.gap)) {
+                                dayTxs.forEachIndexed { idx, tx ->
+                                    val cat = categoriesById[tx.categoryId]
+                                    val splits = state.splitsByTxId[tx.id].orEmpty()
+                                    val tags = tx.parsedTags()
+                                    val isSelected = tx.id in selectedIds
+                                    val signed = if (tx.type == TransactionType.EXPENSE.name) -tx.amountPaise else tx.amountPaise
+                                    val needsCategoryLabel = cat == null &&
+                                        splits.isEmpty() &&
+                                        tx.type != TransactionType.TRANSFER.name &&
+                                        tx.type != TransactionType.REVERSAL.name
+                                    val extras = buildList {
+                                        if (splits.isNotEmpty()) add("Split ×${splits.size}")
+                                        if (tags.isNotEmpty()) add(tags.take(2).joinToString(" ") { "#$it" })
+                                        if (!tx.receiptUri.isNullOrBlank()) add("Receipt")
+                                        tx.warrantyUntilMillis?.let { add("Warranty") }
+                                    }.joinToString(" · ")
+                                    val baseSupport = "${if (needsCategoryLabel) "Pick category" else (cat?.name ?: tx.paymentMethod)} · ${DateUtils.formatFriendlyDateTime(tx.timestampMillis)}"
 
-                            SwipeToRevealRow(
-                                onDelete = { onDeleteTx(tx) }
-                            ) {
-                                ExpressiveSegmentedItem(
-                                    index = idx,
-                                    count = dayTxs.size,
-                                    selected = if (selectedIds.isNotEmpty()) isSelected else null,
-                                    headline = tx.merchant.ifBlank { cat?.name ?: tx.type },
-                                    supporting = if (extras.isEmpty()) baseSupport else "$baseSupport · $extras",
-                                    onClick = {
-                                        if (selectedIds.isNotEmpty()) onToggleSelection(tx.id) else onInspectTx(tx)
-                                    },
-                                    onLongClick = { onToggleSelection(tx.id) },
-                                    leading = {
-                                        val seatColor = if (isSelected) {
-                                            MaterialTheme.colorScheme.primary
-                                        } else {
-                                            cat?.let { Color(it.colorHex).copy(alpha = 0.16f) }
-                                                ?: MaterialTheme.colorScheme.secondaryContainer
-                                        }
-                                        val inkColor = if (isSelected) {
-                                            MaterialTheme.colorScheme.onPrimary
-                                        } else {
-                                            cat?.let { Color(it.colorHex) }
-                                                ?: MaterialTheme.colorScheme.onSecondaryContainer
-                                        }
-                                        ExpressiveShapeSeat(
-                                            seed = cat?.name ?: tx.type,
-                                            containerColor = seatColor,
-                                            contentColor = inkColor,
-                                            size = 42.dp
-                                        ) {
-                                            Icon(
-                                                imageVector = if (isSelected) Icons.Filled.Check else categoryIconForName(cat?.iconName ?: "category"),
-                                                contentDescription = null,
-                                                modifier = Modifier.size(19.dp)
-                                            )
-                                        }
-                                    },
-                                    trailing = {
-                                        AmountText(
-                                            paise = signed,
-                                            masked = state.prefs.hideBalances,
-                                            style = MaterialTheme.typography.titleSmallEmphasized,
-                                            showPlusForPositive = tx.type == TransactionType.INCOME.name
+                                    SwipeToRevealRow(
+                                        onDelete = { onDeleteTx(tx) }
+                                    ) {
+                                        ExpressiveSegmentedItem(
+                                            index = idx,
+                                            count = dayTxs.size,
+                                            selected = if (selectedIds.isNotEmpty()) isSelected else null,
+                                            headline = tx.merchant.ifBlank { cat?.name ?: tx.type },
+                                            supporting = if (extras.isEmpty()) baseSupport else "$baseSupport · $extras",
+                                            onClick = {
+                                                if (selectedIds.isNotEmpty()) onToggleSelection(tx.id) else onInspectTx(tx)
+                                            },
+                                            onLongClick = { onToggleSelection(tx.id) },
+                                            leading = {
+                                                val seatColor = if (isSelected) {
+                                                    MaterialTheme.colorScheme.primary
+                                                } else {
+                                                    cat?.let { Color(it.colorHex).copy(alpha = 0.16f) }
+                                                        ?: MaterialTheme.colorScheme.secondaryContainer
+                                                }
+                                                val inkColor = if (isSelected) {
+                                                    MaterialTheme.colorScheme.onPrimary
+                                                } else {
+                                                    cat?.let { Color(it.colorHex) }
+                                                        ?: MaterialTheme.colorScheme.onSecondaryContainer
+                                                }
+                                                ExpressiveShapeSeat(
+                                                    seed = cat?.name ?: tx.type,
+                                                    containerColor = seatColor,
+                                                    contentColor = inkColor,
+                                                    size = 42.dp
+                                                ) {
+                                                    Icon(
+                                                        imageVector = if (isSelected) Icons.Filled.Check else categoryIconForName(cat?.iconName ?: "category"),
+                                                        contentDescription = null,
+                                                        modifier = Modifier.size(19.dp)
+                                                    )
+                                                }
+                                            },
+                                            trailing = {
+                                                AmountText(
+                                                    paise = signed,
+                                                    masked = state.prefs.hideBalances,
+                                                    style = MaterialTheme.typography.titleSmallEmphasized,
+                                                    showPlusForPositive = tx.type == TransactionType.INCOME.name
+                                                )
+                                            }
                                         )
                                     }
-                                )
+                                }
                             }
                         }
-                    }
                 }
             }
         }
