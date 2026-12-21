@@ -46,6 +46,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -120,9 +121,9 @@ class MainActivity : ComponentActivity() {
         setContent {
             val prefs by container.preferencesRepository.preferences
                 .collectAsStateWithLifecycle(initialValue = UserPreferences())
-            var unlockedSession by remember { mutableStateOf(false) }
-            var decoySession by remember { mutableStateOf(false) }
-            var decoyContainer by remember { mutableStateOf<AppContainer?>(null) }
+            var unlockedSession by rememberSaveable { mutableStateOf(false) }
+            var decoySession by rememberSaveable { mutableStateOf(false) }
+            var decoyContainer by rememberSaveable { mutableStateOf<AppContainer?>(null) }
 
             val activeContainer = if (decoySession) {
                 decoyContainer ?: container
