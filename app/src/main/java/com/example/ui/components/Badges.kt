@@ -1,13 +1,13 @@
 package com.example.ui.components
 
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import com.example.ui.theme.ExpressiveShapes
 
 enum class BadgeTone { Urgent, Soon, Neutral, Done }
 
@@ -20,8 +20,14 @@ fun DayBadge(text: String, tone: BadgeTone) {
         BadgeTone.Done -> MaterialTheme.colorScheme.primaryContainer to MaterialTheme.colorScheme.onPrimaryContainer
         BadgeTone.Neutral -> MaterialTheme.colorScheme.surface to MaterialTheme.colorScheme.onSurface
     }
-    Surface(shape = ExpressiveShapes.CardCompact, color = bg, contentColor = fg) {
-        Text(text, style = MaterialTheme.typography.labelMedium, fontFamily = com.example.ui.theme.MoneyFontFamily, modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp))
+    Surface(shape = CircleShape, color = bg, contentColor = fg) {
+        Text(
+            text = text,
+            style = MaterialTheme.typography.labelMedium,
+            fontFamily = com.example.ui.theme.MoneyFontFamily,
+            maxLines = 1,
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+        )
     }
 }
 

@@ -45,6 +45,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ReceiptLong
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.ImportExport
 import androidx.compose.material.icons.filled.Fingerprint
@@ -68,6 +69,8 @@ import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Email
 import androidx.compose.material.icons.filled.Key
+import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.LinkOff
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Palette
@@ -86,6 +89,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledTonalButton
@@ -116,6 +120,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -191,7 +196,9 @@ private enum class SettingsSection(
 fun SettingsScreen(
     viewModel: SettingsViewModel,
     openAiConfigImmediately: Boolean = false,
-    onConsumedAiShortcut: () -> Unit = {}
+    onConsumedAiShortcut: () -> Unit = {},
+    openSalaryImmediately: Boolean = false,
+    onConsumedSalaryShortcut: () -> Unit = {}
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val salaryRecordsForOverview by viewModel.salaryRecords.collectAsStateWithLifecycle()
@@ -219,6 +226,13 @@ fun SettingsScreen(
             showAiConfig = true
             activeSection = SettingsSection.DETECTION
             onConsumedAiShortcut()
+        }
+    }
+
+    LaunchedEffect(openSalaryImmediately) {
+        if (openSalaryImmediately) {
+            activeSection = SettingsSection.SALARY
+            onConsumedSalaryShortcut()
         }
     }
 
@@ -497,8 +511,15 @@ fun SettingsScreen(
     }
 
     if (showAiConfig) {
+        var existingAiKeys by remember { mutableStateOf<Map<com.example.data.preferences.AiProviderType, String>>(emptyMap()) }
+        LaunchedEffect(showAiConfig) {
+            existingAiKeys = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                runCatching { viewModel.getAiKeys() }.getOrDefault(emptyMap())
+            }
+        }
         ByokAiConfigSheet(
             prefs = state.prefs,
+            existingKeys = existingAiKeys,
             onSave = { update ->
                 haptic(ExpressiveHaptic.Confirm)
                 viewModel.saveAiConfig(update)
@@ -955,6 +976,7 @@ private fun SettingsDetailPane(
     // Salary & PF header buttons ask the section below to act (its sheets and Drive sign-in live there).
     var addSalaryRequest by remember { mutableStateOf(0) }
     var slipSyncRequest by remember { mutableStateOf(0) }
+    var statementsSyncRequest by remember { mutableStateOf(0) }
     var balanceCheckFor by remember { mutableStateOf<com.example.data.local.entity.AccountEntity?>(null) }
     var pendingBalanceSms by remember { mutableStateOf<Pair<String, String>?>(null) }
     val sendSmsPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
@@ -966,6 +988,7 @@ private fun SettingsDetailPane(
     }
     balanceCheckFor?.let { account ->
         val bank = account.institution.ifBlank { account.name }
+        val wa = balanceWhatsApp(bank)
         val sms = balanceSms(bank)
         val number = balanceEnquiryNumber(bank)
         val used = remember(account.id) { BalanceCheckLimit.recent(context, account.id) }
@@ -987,8 +1010,11 @@ private fun SettingsDetailPane(
                 title = { Text("Check ${account.name} balance?") },
                 text = {
                     Text(
-                        (if (sms != null) "Sends \"${sms.second}\" by SMS to ${sms.first}. " else "Opens the dialer for a missed call to $number. ") +
-                            "The bank replies with your balance by SMS.\n\n$left of ${BalanceCheckLimit.MAX} checks left in the next 24 hours, to keep your account from being flagged."
+                        when {
+                            wa != null -> "Opens WhatsApp with \"${wa.second}\" ready to send to +${wa.first}. Leave the chat after sending so OpenFinance auto-updates your balance from the reply."
+                            sms != null -> "Sends \"${sms.second}\" by SMS to ${sms.first}. The bank replies with your balance by SMS."
+                            else -> "Opens the dialer for a missed call to $number. The bank replies with your balance by SMS."
+                        } + "\n\n$left of ${BalanceCheckLimit.MAX} checks left in the next 24 hours, to keep your account from being flagged."
                     )
                 },
                 confirmButton = {
@@ -996,6 +1022,7 @@ private fun SettingsDetailPane(
                         balanceCheckFor = null
                         BalanceCheckLimit.record(context, account.id)
                         when {
+                            wa != null -> viewModel.showStatusMessage(openBalanceWhatsApp(context, wa))
                             sms != null && androidx.core.content.ContextCompat.checkSelfPermission(context, android.Manifest.permission.SEND_SMS) ==
                                 android.content.pm.PackageManager.PERMISSION_GRANTED -> viewModel.showStatusMessage(sendBalanceSms(context, sms))
                             sms != null -> { pendingBalanceSms = sms; sendSmsPermission.launch(android.Manifest.permission.SEND_SMS) }
@@ -1004,7 +1031,7 @@ private fun SettingsDetailPane(
                                 viewModel.showStatusMessage("Give the missed call; the bank's balance SMS updates this account automatically.")
                             }
                         }
-                    }) { Text("Check balance") }
+                    }) { Text(if (wa != null) "Open WhatsApp" else "Check balance") }
                 },
                 dismissButton = { androidx.compose.material3.TextButton(onClick = { balanceCheckFor = null }) { Text("Cancel") } }
             )
@@ -1064,6 +1091,28 @@ private fun SettingsDetailPane(
                     ),
                     modifier = Modifier.padding(end = 8.dp)
                 )
+                if (section == SettingsSection.STATEMENTS && p.gmailConnected) com.example.ui.components.HeaderButtonGroup(
+                    actions = listOf(
+                        com.example.ui.components.MenuAction(
+                            icon = Icons.Filled.Sync,
+                            label = "Sync statements now",
+                            testTag = "btn_gmail_sync",
+                            spinTrigger = statementsSyncRequest,
+                            onClick = {
+                                statementsSyncRequest++
+                                viewModel.syncEmailStatements()
+                            }
+                        ),
+                        com.example.ui.components.MenuAction(
+                            icon = Icons.Filled.LinkOff,
+                            label = "Disconnect Gmail",
+                            testTag = "btn_gmail_disconnect",
+                            destructive = true,
+                            onClick = viewModel::disconnectGmail
+                        )
+                    ),
+                    modifier = Modifier.padding(end = 8.dp)
+                )
             },
             colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background)
         )
@@ -1095,6 +1144,22 @@ private fun SettingsDetailPane(
                     if (accountsTab == 1) {
                         item {
                             val cards by viewModel.cardSummaries.collectAsStateWithLifecycle()
+                            var detailTarget by remember { mutableStateOf<Triple<com.example.domain.engine.CreditCardSummary, com.example.platform.email.CachedCardStatement, Pair<Int, Long>>?>(null) }
+                            var historyTarget by remember { mutableStateOf<Triple<com.example.domain.engine.CreditCardSummary, List<com.example.platform.email.CachedCardStatement>, Pair<Int, Long>>?>(null) }
+                            val statementScope = rememberCoroutineScope()
+
+                            fun fallbackStatement(cs: com.example.domain.engine.CreditCardSummary): com.example.platform.email.CachedCardStatement =
+                                com.example.platform.email.CachedCardStatement(
+                                    id = "live-${cs.card.id}",
+                                    last4 = cs.card.lastFourDigits,
+                                    statementDateMillis = cs.card.lastStatementMillis ?: System.currentTimeMillis(),
+                                    totalDuePaise = cs.card.statementBalancePaise.takeIf { it > 0L } ?: cs.currentOutstandingPaise,
+                                    minDuePaise = cs.card.minimumDuePaise.takeIf { it >= 0L },
+                                    dueDateMillis = cs.nextDueDateMillis,
+                                    creditLimitPaise = cs.card.creditLimitPaise.takeIf { it > 0L },
+                                    sourceLabel = if (cs.card.lastStatementMillis != null) "Bank SMS / statement" else "Current bill"
+                                )
+
                             if (cards.isEmpty()) {
                                 EmptyStateCard(
                                     icon = Icons.Filled.CreditCard,
@@ -1106,22 +1171,126 @@ private fun SettingsDetailPane(
                             } else {
                                 val syncCards = { if (p.gmailConnected) viewModel.syncEmailStatements() else viewModel.syncFromSms() }
                                 val loans by viewModel.loans.collectAsStateWithLifecycle()
-                                Column(verticalArrangement = Arrangement.spacedBy(ListStyle.Segmented.gap)) {
+                                val emiByCard = cards.associate { cs ->
+                                    val emis = loans.filter {
+                                        it.loanType == com.example.data.local.entity.LoanType.CREDIT_CARD_EMI.name &&
+                                            it.lender.endsWith("••${cs.card.lastFourDigits}") && it.paidInstallments < it.tenureMonths
+                                    }
+                                    cs.card.id to (emis.size to emis.sumOf { com.example.domain.engine.LoanEmiCalculator.effectiveOutstandingPaise(it) })
+                                }
+                                val totalDuePaise = cards.sumOf { it.currentOutstandingPaise }
+                                val totalLimitPaise = cards.sumOf { it.card.creditLimitPaise.coerceAtLeast(0L) }
+                                val totalUsedPaise = cards.sumOf { it.currentOutstandingPaise + (emiByCard[it.card.id]?.second ?: 0L) }
+                                val totalPct = if (totalLimitPaise > 0L) ((totalUsedPaise * 100L) / totalLimitPaise).toInt() else 0
+
+                                Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                                    Surface(
+                                        shape = ExpressiveShapes.CardLarge,
+                                        color = MaterialTheme.colorScheme.primaryContainer,
+                                        contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Column(
+                                            modifier = Modifier.fillMaxWidth().padding(18.dp),
+                                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                                        ) {
+                                            Text(
+                                                "TOTAL CARD DUE · ${cards.size} CARD${if (cards.size == 1) "" else "S"}",
+                                                style = com.example.ui.theme.ExpressiveTextStyles.eyebrow,
+                                                color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f)
+                                            )
+                                            AmountText(
+                                                paise = totalDuePaise,
+                                                masked = p.hideBalances,
+                                                style = MaterialTheme.typography.displaySmallEmphasized,
+                                                color = MaterialTheme.colorScheme.onPrimaryContainer
+                                            )
+                                            Row(
+                                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                if (totalLimitPaise > 0L) {
+                                                    val tone = when {
+                                                        totalPct >= 50 -> com.example.ui.components.BadgeTone.Urgent
+                                                        totalPct >= 30 -> com.example.ui.components.BadgeTone.Soon
+                                                        else -> com.example.ui.components.BadgeTone.Neutral
+                                                    }
+                                                    com.example.ui.components.DayBadge("Limit used $totalPct%", tone)
+                                                    val avail = (totalLimitPaise - totalUsedPaise).coerceAtLeast(0L)
+                                                    val availText = if (p.hideBalances) "••••" else com.example.core.util.MoneyFormatter.formatCompactPaise(avail)
+                                                    com.example.ui.components.DayBadge("$availText available", com.example.ui.components.BadgeTone.Neutral)
+                                                }
+                                            }
+                                        }
+                                    }
+
                                     cards.forEach { cs ->
-                                        val emis = loans.filter {
-                                            it.loanType == com.example.data.local.entity.LoanType.CREDIT_CARD_EMI.name &&
-                                                it.lender.endsWith("••${cs.card.lastFourDigits}") && it.paidInstallments < it.tenureMonths
+                                        val emiStats = emiByCard[cs.card.id] ?: (0 to 0L)
+                                        val openLatest = {
+                                            statementScope.launch {
+                                                val cached = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                                                    GmailStatements.cardStatements(context, cs.card.lastFourDigits)
+                                                }
+                                                detailTarget = Triple(cs, cached.firstOrNull() ?: fallbackStatement(cs), emiStats)
+                                            }
+                                            Unit
+                                        }
+                                        val openHistory = {
+                                            statementScope.launch {
+                                                val cached = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                                                    GmailStatements.cardStatements(context, cs.card.lastFourDigits)
+                                                }
+                                                historyTarget = Triple(cs, cached.ifEmpty { listOf(fallbackStatement(cs)) }, emiStats)
+                                            }
+                                            Unit
                                         }
                                         CardSummaryRow(
                                             cs = cs,
-                                            emiLeftPaise = emis.sumOf { com.example.domain.engine.LoanEmiCalculator.effectiveOutstandingPaise(it) },
-                                            emiCount = emis.size,
+                                            emiLeftPaise = emiStats.second,
                                             masked = p.hideBalances,
                                             onSync = syncCards,
+                                            onOpenLatestStatement = openLatest,
+                                            onOpenStatementHistory = openHistory,
                                             onRemove = { viewModel.archiveCard(cs.card) }
                                         )
                                     }
                                 }
+                            }
+
+                            detailTarget?.let { (cs, st, emiStats) ->
+                                CardStatementDetailSheet(
+                                    cardLabel = "${cs.card.bankName} ••${cs.card.lastFourDigits}",
+                                    last4 = cs.card.lastFourDigits,
+                                    statement = st,
+                                    emiCount = emiStats.first,
+                                    emiLeftPaise = emiStats.second,
+                                    masked = p.hideBalances,
+                                    hasHistoryAction = true,
+                                    onOpenHistory = {
+                                        detailTarget = null
+                                        statementScope.launch {
+                                            val cached = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                                                GmailStatements.cardStatements(context, cs.card.lastFourDigits)
+                                            }
+                                            historyTarget = Triple(cs, cached.ifEmpty { listOf(fallbackStatement(cs)) }, emiStats)
+                                        }
+                                    },
+                                    onDismiss = { detailTarget = null }
+                                )
+                            }
+
+                            historyTarget?.let { (cs, list, emiStats) ->
+                                CardStatementHistorySheet(
+                                    cardLabel = "${cs.card.bankName} ••${cs.card.lastFourDigits}",
+                                    last4 = cs.card.lastFourDigits,
+                                    statements = list,
+                                    masked = p.hideBalances,
+                                    onSelectStatement = { selected ->
+                                        historyTarget = null
+                                        detailTarget = Triple(cs, selected, emiStats)
+                                    },
+                                    onDismiss = { historyTarget = null }
+                                )
                             }
                         }
                     } else {
@@ -1160,8 +1329,8 @@ private fun SettingsDetailPane(
                                                     )
                                                     IconButton(onClick = {
                                                         val bank = summary.account.institution.ifBlank { summary.account.name }
-                                                        // Banks without an SMS or missed-call number just re-read SMS: nothing to limit.
-                                                        if (balanceSms(bank) == null && balanceEnquiryNumber(bank) == null) viewModel.syncFromSms()
+                                                        // Banks without WhatsApp, SMS, or missed-call enquiry just re-read SMS: nothing to limit.
+                                                        if (balanceWhatsApp(bank) == null && balanceSms(bank) == null && balanceEnquiryNumber(bank) == null) viewModel.syncFromSms()
                                                         else balanceCheckFor = summary.account
                                                     }, shapes = appIconButtonShapes()) {
                                                         Icon(Icons.Filled.Sync, contentDescription = "Check balance for ${summary.account.name}")
@@ -1263,6 +1432,7 @@ private fun SettingsDetailPane(
                 SettingsSection.STATEMENTS -> {
                     item {
                         Card(
+                            modifier = Modifier.fillMaxWidth(),
                             shape = ExpressiveShapes.CardLarge,
                             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)
                         ) {
@@ -1277,22 +1447,17 @@ private fun SettingsDetailPane(
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
-                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                if (!p.gmailConnected) {
                                     Button(
-                                        onClick = if (p.gmailConnected) viewModel::syncEmailStatements else onConnectGmail,
+                                        onClick = onConnectGmail,
                                         shapes = appButtonShapes(),
                                         modifier = Modifier
-                                            .weight(1f)
+                                            .fillMaxWidth()
                                             .testTag("btn_gmail_connect")
                                     ) {
-                                        Icon(if (p.gmailConnected) Icons.Filled.Sync else Icons.Filled.Email, contentDescription = null, modifier = Modifier.size(16.dp))
+                                        Icon(Icons.Filled.Email, contentDescription = null, modifier = Modifier.size(16.dp))
                                         Spacer(Modifier.width(6.dp))
-                                        Text(if (p.gmailConnected) "Sync Now" else "Connect Gmail")
-                                    }
-                                    if (p.gmailConnected) {
-                                        OutlinedButton(onClick = viewModel::disconnectGmail, shapes = appButtonShapes()) {
-                                            Text("Disconnect")
-                                        }
+                                        Text("Connect Gmail")
                                     }
                                 }
                             }
@@ -1755,7 +1920,7 @@ private fun SettingsDetailPane(
                                 headline = "Bank balances from WhatsApp",
                                 supporting = when {
                                     !listenerOn -> "Turn on Payment-app notifications above first"
-                                    p.whatsappBalanceImportEnabled -> "Reads balance replies from known bank WhatsApp chats and asks before updating an account"
+                                    p.whatsappBalanceImportEnabled -> "Reads balance replies from known bank WhatsApp chats and updates matching accounts automatically"
                                     else -> "Off: WhatsApp balance replies are ignored"
                                 },
                                 leading = { Icon(Icons.Filled.Notifications, contentDescription = null) },
@@ -1964,82 +2129,195 @@ private fun ParserTestBenchDialog(
 }
 
 /**
- * A credit card in Accounts & Cards: due and billing badges, limit used (bill + EMI balances, as
- * banks count it) with a progress bar, and this bill's total / minimum due.
+ * A credit card in Accounts & Cards following Material 3 Expressive containment:
+ * spinner-style utilization progress ring with %, hero bill amount, status pills
+ * (due date, statement generated / days left, and 1-tap latest statement), plus history menu.
  */
 @Composable
 private fun CardSummaryRow(
     cs: com.example.domain.engine.CreditCardSummary,
     emiLeftPaise: Long,
-    emiCount: Int,
     masked: Boolean,
     onSync: () -> Unit,
+    onOpenLatestStatement: () -> Unit,
+    onOpenStatementHistory: () -> Unit,
     onRemove: () -> Unit
 ) {
-    fun money(p: Long) = if (masked) "••••" else com.example.core.util.MoneyFormatter.formatPaise(p)
+    val now = System.currentTimeMillis()
     val dueIn = com.example.core.util.DateUtils.daysUntil(cs.nextDueDateMillis)
     val billIn = com.example.core.util.DateUtils.daysUntil(
-        com.example.core.util.DateUtils.nextOccurrenceForDayOfMonth(cs.card.billingDayOfMonth, System.currentTimeMillis())
+        com.example.core.util.DateUtils.nextOccurrenceForDayOfMonth(cs.card.billingDayOfMonth, now)
     )
+    val daysSinceStatement = cs.card.lastStatementMillis?.let { -com.example.core.util.DateUtils.daysUntil(it) }
     val used = cs.currentOutstandingPaise + emiLeftPaise
     val limit = cs.card.creditLimitPaise
     val pct = if (limit > 0) (used * 100 / limit).toInt() else 0
     val fin = com.example.ui.theme.LocalFinancialColors.current
-    Surface(shape = com.example.ui.theme.ExpressiveShapes.CardCompact, color = MaterialTheme.colorScheme.surfaceContainerLow) {
-        Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Filled.CreditCard, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-                Spacer(Modifier.width(12.dp))
-                Column(Modifier.weight(1f)) {
-                    Text("${cs.card.bankName} ••${cs.card.lastFourDigits}", style = MaterialTheme.typography.titleSmallEmphasized)
-                    AmountText(paise = cs.currentOutstandingPaise, masked = masked, style = MaterialTheme.typography.titleMedium)
-                }
-                IconButton(onClick = onSync, shapes = appIconButtonShapes()) {
-                    Icon(Icons.Filled.Sync, contentDescription = "Sync card ${cs.card.lastFourDigits}")
-                }
-                MoreActionsButton(
-                    "More actions for card ${cs.card.lastFourDigits}",
-                    listOf(com.example.ui.components.RowAction("Remove card", Icons.Filled.Delete, destructive = true) { onRemove() })
-                )
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                if (cs.currentOutstandingPaise <= 0L) com.example.ui.components.DayBadge("Paid", com.example.ui.components.BadgeTone.Done)
-                else com.example.ui.components.DayBadge(com.example.ui.components.dueLabel(dueIn), com.example.ui.components.dueTone(dueIn))
-                com.example.ui.components.DayBadge(
-                    if (billIn <= 0) "Bills today" else "Bills in ${com.example.ui.components.days(billIn)}",
-                    com.example.ui.components.BadgeTone.Neutral
-                )
-            }
-            if (limit > 0) {
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text(
-                        "Limit used ${money(used)} of ${money(limit)} · $pct%",
-                        style = MaterialTheme.typography.labelMedium,
-                        fontFamily = com.example.ui.theme.MoneyFontFamily
-                    )
-                    com.example.ui.components.ExpressiveWavyProgressBar(
-                        progress = (pct / 100f).coerceIn(0f, 1f),
-                        activeColor = when {
-                            pct >= 50 -> fin.expense
-                            pct >= 30 -> fin.warning
-                            else -> MaterialTheme.colorScheme.primary
+    val ringColor = when {
+        pct >= 50 -> fin.expense
+        pct >= 30 -> fin.warning
+        else -> MaterialTheme.colorScheme.primary
+    }
+
+    val topShape = androidx.compose.foundation.shape.RoundedCornerShape(
+        topStart = 24.dp, topEnd = 24.dp, bottomStart = 6.dp, bottomEnd = 6.dp
+    )
+    val footerShape = androidx.compose.foundation.shape.RoundedCornerShape(
+        topStart = 6.dp, topEnd = 6.dp, bottomStart = 24.dp, bottomEnd = 24.dp
+    )
+    val availablePaise = (limit - used).coerceAtLeast(0L)
+    val compactMoney = { p: Long ->
+        if (masked) "••••" else com.example.core.util.MoneyFormatter.formatCompactPaise(p)
+    }
+
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(2.dp)
+    ) {
+        Surface(
+            onClick = onOpenLatestStatement,
+            shape = topShape,
+            color = MaterialTheme.colorScheme.surfaceContainerLow,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                Box(
+                    modifier = Modifier.size(58.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    if (limit > 0) {
+                        CircularProgressIndicator(
+                            progress = { (pct / 100f).coerceIn(0f, 1f) },
+                            modifier = Modifier.fillMaxSize(),
+                            color = ringColor,
+                            trackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                            strokeWidth = 5.dp,
+                            strokeCap = StrokeCap.Round
+                        )
+                        Text(
+                            text = "$pct%",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontFamily = com.example.ui.theme.MoneyFontFamily,
+                            fontWeight = FontWeight.Bold,
+                            color = ringColor,
+                            maxLines = 1
+                        )
+                    } else {
+                        Surface(shape = CircleShape, color = MaterialTheme.colorScheme.surfaceContainerHighest, modifier = Modifier.fillMaxSize()) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(Icons.Filled.CreditCard, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                            }
                         }
+                    }
+                }
+
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Text(
+                        "${cs.card.bankName} ••${cs.card.lastFourDigits}",
+                        style = MaterialTheme.typography.titleSmallEmphasized,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
-                    if (emiCount > 0) Text(
-                        "Includes ${money(emiLeftPaise)} left on $emiCount EMI${if (emiCount > 1) "s" else ""}",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    AmountText(
+                        paise = cs.currentOutstandingPaise,
+                        masked = masked,
+                        style = MaterialTheme.typography.titleLargeEmphasized
+                    )
+                    val note = when {
+                        emiLeftPaise > 0L -> "${compactMoney(emiLeftPaise)} blocked by EMI"
+                        limit > 0L -> "${compactMoney(availablePaise)} left of ${compactMoney(limit)}"
+                        else -> null
+                    }
+                    if (note != null) {
+                        Text(
+                            note,
+                            style = MaterialTheme.typography.labelSmall,
+                            fontFamily = com.example.ui.theme.MoneyFontFamily,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    Spacer(Modifier.height(1.dp))
+                    if (cs.currentOutstandingPaise <= 0L) {
+                        com.example.ui.components.DayBadge("Paid", com.example.ui.components.BadgeTone.Done)
+                    } else {
+                        com.example.ui.components.DayBadge(
+                            "Due ${com.example.core.util.DateUtils.formatDayMonth(cs.nextDueDateMillis)}",
+                            com.example.ui.components.dueTone(dueIn)
+                        )
+                    }
+                }
+
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(onClick = onSync, shapes = appIconButtonShapes()) {
+                        Icon(
+                            Icons.Filled.Sync,
+                            contentDescription = "Sync card ${cs.card.lastFourDigits}",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    MoreActionsButton(
+                        "More actions for card ${cs.card.lastFourDigits}",
+                        listOf(
+                            com.example.ui.components.RowAction("Latest statement", Icons.AutoMirrored.Filled.ReceiptLong) { onOpenLatestStatement() },
+                            com.example.ui.components.RowAction("Statement history", Icons.Filled.History) { onOpenStatementHistory() },
+                            com.example.ui.components.RowAction("Remove card", Icons.Filled.Delete, destructive = true) { onRemove() }
+                        )
                     )
                 }
             }
-            Text(
-                "Bill ${money(cs.card.statementBalancePaise)} · Min ${money(cs.card.minimumDuePaise)} · Pay by " +
-                    com.example.core.util.DateUtils.formatDayMonth(cs.nextDueDateMillis) +
-                    " · Bills on ${cs.card.billingDayOfMonth}",
-                style = MaterialTheme.typography.bodySmall,
-                fontFamily = com.example.ui.theme.MoneyFontFamily,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
+        }
+
+        val statementMonthMillis = cs.card.lastStatementMillis ?: now
+        val statementMonth = remember(statementMonthMillis) {
+            java.text.SimpleDateFormat("MMMM", java.util.Locale.getDefault())
+                .format(java.util.Date(statementMonthMillis))
+        }
+        val recentlyGenerated = daysSinceStatement != null && daysSinceStatement in 0..5
+        val pillText = when {
+            recentlyGenerated -> "$statementMonth statement generated"
+            billIn <= 0 -> "Statement due today · view $statementMonth"
+            else -> "Next statement in ${com.example.ui.components.days(billIn)}"
+        }
+        Surface(
+            onClick = onOpenLatestStatement,
+            shape = footerShape,
+            color = if (recentlyGenerated) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f)
+            else MaterialTheme.colorScheme.surfaceContainer,
+            contentColor = MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Icon(
+                    Icons.Filled.Info,
+                    contentDescription = null,
+                    modifier = Modifier.size(16.dp),
+                    tint = if (recentlyGenerated) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Text(
+                    pillText,
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = if (recentlyGenerated) FontWeight.SemiBold else FontWeight.Medium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+                Icon(
+                    Icons.Filled.ChevronRight,
+                    contentDescription = null,
+                    modifier = Modifier.size(16.dp),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
         }
     }
 }
@@ -2079,15 +2357,34 @@ private object BalanceCheckLimit {
 }
 
 /**
+ * Official WhatsApp banking balance query (international number without '+' to pre-filled message).
+ * Used where SMS balance enquiry is no longer supported (e.g. ICICI Bank "IBAL").
+ */
+private fun balanceWhatsApp(bank: String): Pair<String, String>? {
+    val b = bank.lowercase()
+    return when {
+        "icici" in b -> "918640086400" to "Balance"
+        else -> null
+    }
+}
+
+/** Opens the bank's official WhatsApp chat with the balance query pre-filled. */
+private fun openBalanceWhatsApp(context: android.content.Context, wa: Pair<String, String>): String = runCatching {
+    val uri = android.net.Uri.parse("https://wa.me/${wa.first}?text=${android.net.Uri.encode(wa.second)}")
+    val intent = Intent(Intent.ACTION_VIEW, uri).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    context.startActivity(intent)
+    "Send the message in WhatsApp, then leave the chat so your balance updates automatically."
+}.getOrElse { "Couldn't open WhatsApp: ${it.message ?: "WhatsApp not available"}" }
+
+/**
  * Balance-enquiry SMS (number to text): sent from the bank-registered SIM, the bank replies with
  * the balance, and that reply updates the account like any bank SMS.
- * ponytail: SBI, ICICI (primary account), HDFC only; other banks fall back to the missed call.
+ * ponytail: SBI and HDFC only; ICICI uses WhatsApp banking; other banks fall back to the missed call.
  */
 private fun balanceSms(bank: String): Pair<String, String>? {
     val b = bank.lowercase()
     return when {
         "state bank" in b || b.startsWith("sbi") -> "09223766666" to "BAL"
-        "icici" in b -> "9215676766" to "IBAL"
         "hdfc" in b -> "7308080808" to "Balance"
         else -> null
     }

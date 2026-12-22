@@ -245,9 +245,11 @@ class FinanceRepository(
         return sameBank.singleOrNull()
     }
 
-    /** Applies a user-confirmed balance snapshot at [timestampMillis] without undoing transactions after it. */
+    /** Applies a balance snapshot at [timestampMillis] without undoing transactions after it or regressing a newer snapshot. */
     suspend fun applyConfirmedBalance(accountId: String, balancePaise: Long, timestampMillis: Long): AccountEntity? {
         if (balancePaise < 0L) return null
+        val prevConfirmedAt = prefsRepo.preferences.first().whatsappBalanceTimestamps[accountId]
+        if (prevConfirmedAt != null && timestampMillis <= prevConfirmedAt) return null
         val account = dao.getAccountsOnce().firstOrNull { it.id == accountId } ?: return null
         val transactions = dao.getTransactionsOnce()
         val computedWithoutOffset = AccountingEngine.computeAccountBalancePaise(
@@ -258,6 +260,7 @@ class FinanceRepository(
             reconciliationOffsetPaise = balancePaise - computedWithoutOffset,
             balanceProvenance = BalanceProvenance.DISCOVERED.name
         )
+        prefsRepo.recordConfirmedBalanceTimestamp(accountId, timestampMillis)
         saveAccount(updated)
         return updated
     }
@@ -861,6 +864,7 @@ class FinanceRepository(
         // then again so balances reconcile to SMS after the transactions are posted.
         suspend fun mirrorEntities() = runInTransaction {
             var transactions = dao.getTransactionsOnce()
+            val confirmedTimestamps = prefsRepo.preferences.first().whatsappBalanceTimestamps
 
             // Accounts: only ones active in the last ~13 months.
             val allAccounts = dao.getAllAccountsIncludingDeleted()
@@ -901,9 +905,13 @@ class FinanceRepository(
                 )
                 if (entity.lastFourDigits.length < acc.digits.length) entity = entity.copy(lastFourDigits = acc.digits)
                 val smsBalance = acc.balancePaise
-                // The latest bank SMS is authoritative. RECONCILED was set by old builds and used to
-                // freeze the balance forever; treat it like any other discovered balance.
-                if (smsBalance != null && entity.balanceProvenance != BalanceProvenance.MANUAL.name) {
+                val confirmedAt = confirmedTimestamps[entity.id] ?: 0L
+                // The latest bank SMS is authoritative unless a newer WhatsApp balance snapshot exists.
+                // RECONCILED was set by old builds and used to freeze the balance forever; treat it like any other discovered balance.
+                if (smsBalance != null &&
+                    entity.balanceProvenance != BalanceProvenance.MANUAL.name &&
+                    acc.balanceAtMillis >= confirmedAt
+                ) {
                     // The SMS balance is a snapshot at that message; later transactions must still move it.
                     val computedWithoutOffset = AccountingEngine.computeAccountBalancePaise(
                         entity.copy(reconciliationOffsetPaise = 0L),
@@ -930,9 +938,45 @@ class FinanceRepository(
                 existingCards.filter { it.creditLimitPaise > 0L }.forEach { put(it.bankName, it.creditLimitPaise) }
                 freshCards.forEach { c -> c.creditLimitPaise?.let { put(c.bankName, it) } }
             }
+            // Also check for unlinked bank-account bill payments (e.g. Bharat Connect / BBPS / CRED)
+            // where the card issuer didn't send a separate "payment received" SMS for that cycle.
+            val matchedBillPaymentIds = mutableSetOf<String>()
+            val unpaidByCard = freshCards.mapNotNull { c ->
+                val stmtDue = c.statementTotalDuePaise
+                    ?.let { (it - c.paymentsSinceStatementPaise).coerceAtLeast(0L) } ?: 0L
+                val stmtDate = c.statementDateMillis
+                if (stmtDue > 0L && stmtDate != null) Triple(c.last4, stmtDue, stmtDate) else null
+            }
+            val matchedPaymentByLast4 = mutableMapOf<String, Long>()
+            if (unpaidByCard.isNotEmpty()) {
+                // A debit already linked to a card (by the user or an earlier sync) still pays that card's bill.
+                val cardIdByLast4 = existingCards.associate { it.lastFourDigits to it.id }
+                fun linkedCardId(tx: TransactionEntity) =
+                    tx.creditCardId ?: tx.paymentTarget?.removePrefix("card:")?.takeIf { tx.paymentTarget!!.startsWith("card:") }
+                val candidateBillPayments = transactions.filter { tx ->
+                    !tx.isDeleted && tx.type != TransactionType.INCOME.name && tx.type != TransactionType.REFUND.name &&
+                        (linkedCardId(tx) != null || tx.paymentTarget.isNullOrBlank()) &&
+                        (tx.isCreditCardBillPayment || billPaymentRegex.containsMatchIn("${tx.merchant} ${tx.notes}"))
+                }.sortedByDescending { it.timestampMillis }
+                for (tx in candidateBillPayments) {
+                    val linked = linkedCardId(tx)
+                    val hits = unpaidByCard.filter { (last4, stmtDue, stmtDate) ->
+                        last4 !in matchedPaymentByLast4 &&
+                            (linked == null || cardIdByLast4[last4] == linked) &&
+                            tx.timestampMillis > stmtDate &&
+                            kotlin.math.abs(tx.amountPaise - stmtDue) <= 200L
+                    }
+                    if (hits.size == 1 && tx.id !in matchedBillPaymentIds) {
+                        val (last4, stmtDue, _) = hits.first()
+                        matchedPaymentByLast4[last4] = stmtDue
+                        matchedBillPaymentIds += tx.id
+                    }
+                }
+            }
             for (card in freshCards) {
                 val existing = existingCards.firstOrNull { it.lastFourDigits == card.last4 }
-                val outstanding = card.outstandingPaise
+                val matchedBillPaid = matchedPaymentByLast4[card.last4] ?: 0L
+                val outstanding = (card.outstandingPaise - matchedBillPaid).coerceAtLeast(0L)
                 // When multiple cards from one bank share a credit limit (e.g. HDFC UPI RuPay + primary card),
                 // combined outstanding + reported available limit matches the sibling's exact limit.
                 val siblingLimit = explicitBankLimits[card.bankName]
@@ -948,7 +992,7 @@ class FinanceRepository(
                     ?: card.availableLimitPaise?.let { it + outstanding }
                     ?: 0L
                 val statementRemaining = card.statementTotalDuePaise
-                    ?.let { (it - card.paymentsSinceStatementPaise).coerceAtLeast(0L) } ?: 0L
+                    ?.let { (it - card.paymentsSinceStatementPaise - matchedBillPaid).coerceAtLeast(0L) } ?: 0L
                 val dueDay = card.dueDateMillis?.let { dayOfMonth(it) } ?: existing?.dueDayOfMonth ?: 5
                 val billingDay = card.statementDateMillis?.let { dayOfMonth(it) } ?: existing?.billingDayOfMonth ?: 15
                 val base = (existing ?: CreditCardEntity(

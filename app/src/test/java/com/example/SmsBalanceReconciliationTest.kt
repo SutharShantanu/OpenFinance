@@ -244,4 +244,69 @@ class SmsBalanceReconciliationTest {
         )
         assertEquals("Amazon", review.topMerchants.single().merchant)
     }
+
+    @Test
+    fun matchesUnlinkedBharatConnectPaymentToRoundedCardStatement() = checkBharatConnectPayment(preLinked = false)
+
+    // The phone had the payment already filed on the card as spend, which hid it from matching (105% used).
+    @Test
+    fun matchesBharatConnectPaymentAlreadyFiledOnTheCard() = checkBharatConnectPayment(preLinked = true)
+
+    private fun checkBharatConnectPayment(preLinked: Boolean) = runBlocking {
+        val stmtAt = now - 25 * 24 * 3_600_000L
+        val payAt = now - 15 * 24 * 3_600_000L
+        val spendAt = now - 5 * 24 * 3_600_000L
+
+        db.dao().upsertAccount(
+            AccountEntity(
+                id = "acct-icici",
+                name = "ICICI Bank ••3926",
+                type = AccountType.SAVINGS.name,
+                institution = "ICICI Bank",
+                lastFourDigits = "3926",
+                openingBalancePaise = 50_000_00L
+            )
+        )
+        db.dao().upsertCreditCard(
+            CreditCardEntity(
+                id = "card-2554",
+                bankName = "SBI Card",
+                nickname = "••2554",
+                lastFourDigits = "2554",
+                creditLimitPaise = 78_000_00L
+            )
+        )
+
+        val messages = listOf(
+            SmsMessage(
+                "AD-MYSBIC-S",
+                "E-statement of SBI Credit Card ending XX54 dated 23/11/2026 has been mailed. " +
+                    "Total Amt Due Rs 16587; Min Amt Due Rs 16586; Payable by 13/12/2026.",
+                stmtAt
+            ),
+            SmsMessage(
+                "AD-ICICIT-S",
+                "ICICI Bank Acct XX926 debited for Rs 16586.76 on 03-Dec-26; Bharat Connect credited. UPI:113733334988.",
+                payAt
+            ),
+            SmsMessage(
+                "JX-SBICRD-S",
+                "Rs.12,360.00 spent on your SBI Credit Card ending 2554 at EXAMPLE STORE on 14/12/26.",
+                spendAt
+            )
+        )
+
+        repo.syncFromSms(messages, now)
+        if (preLinked) {
+            val pay = db.dao().getTransactionsOnce().single { it.amountPaise == 16_586_76L }
+            db.dao().upsertTransaction(pay.copy(type = TransactionType.EXPENSE.name, creditCardId = "card-2554",
+                isCreditCardBillPayment = false, paymentTarget = null))
+            repo.syncFromSms(messages, now)
+        }
+
+        val card = db.dao().getCreditCardsOnce().single { it.lastFourDigits == "2554" }
+        val summary = AccountingEngine.computeCreditCardSummary(card, db.dao().getTransactionsOnce(), now)
+        assertEquals(0L, summary.statementDuePaise)
+        assertEquals(12_360_00L, summary.currentOutstandingPaise)
+    }
 }

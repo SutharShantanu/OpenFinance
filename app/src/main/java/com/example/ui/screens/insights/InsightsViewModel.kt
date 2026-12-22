@@ -26,6 +26,8 @@ import com.example.domain.engine.AccountBalanceSummary
 import com.example.domain.engine.AccountInterestEstimate
 import com.example.domain.engine.AccountingEngine
 import com.example.domain.engine.AnalyticsEngine
+import com.example.domain.engine.CareerEngine
+import com.example.domain.engine.CareerReport
 import com.example.domain.engine.CashFlowForecastItem
 import com.example.domain.engine.CategoryBreakdownItem
 import com.example.domain.engine.FinancialHealthReport
@@ -43,6 +45,10 @@ import com.example.domain.engine.TaxEngine
 import com.example.domain.engine.TaxProfileInputs
 import com.example.domain.engine.YearInReviewReport
 import com.example.platform.detection.PfSnapshot
+import com.example.platform.drive.SalarySlip
+import com.example.platform.files.DocumentText
+import com.example.platform.files.EpfoPassbookData
+import com.example.platform.files.EpfoPassbookParser
 import com.example.platform.files.PdfReportGenerator
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -80,6 +86,9 @@ data class InsightsUiState(
     val netWorthHistory: List<NetWorthPoint> = emptyList(),
     val forecast: List<CashFlowForecastItem> = emptyList(),
     val latestSalary: SalaryRecordEntity? = null,
+    val careerReport: CareerReport = CareerEngine.buildReport(
+        DateUtils.currentMonthKey(), emptyList(), emptyList(), emptyList()
+    ),
     val healthReport: FinancialHealthReport = FinancialHealthReport(0, "Fair", emptyList()),
     val aiLoading: Boolean = false,
     val aiChat: List<AiChatTurn> = emptyList()
@@ -104,6 +113,9 @@ class InsightsViewModel(
     private val aiResultFlow = MutableStateFlow<List<AiChatTurn>>(emptyList())
     private val navRefreshingFlow = MutableStateFlow<String?>(null)
     private val statusMessageFlow = MutableStateFlow<String?>(null)
+    private val pfSnapshotFlow = MutableStateFlow<PfSnapshot?>(null)
+    private val salarySlipsFlow = MutableStateFlow<List<SalarySlip>>(emptyList())
+    private val epfoPassbookFlow = MutableStateFlow<EpfoPassbookData?>(null)
 
     init {
         // Restore the saved conversation so follow-ups keep their context across launches.
@@ -117,11 +129,81 @@ class InsightsViewModel(
                 }
             }.getOrDefault(emptyList())
         }
+        viewModelScope.launch {
+            pfSnapshotFlow.value = runCatching { readEpfo() }.getOrNull()
+        }
+    }
+
+    fun loadCachedSlips(context: android.content.Context) {
+        if (salarySlipsFlow.value.isEmpty()) {
+            viewModelScope.launch {
+                salarySlipsFlow.value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    runCatching {
+                        com.example.platform.drive.SalarySlips.cached(context.applicationContext)
+                    }.getOrDefault(emptyList())
+                }
+            }
+        }
+        if (epfoPassbookFlow.value == null) {
+            viewModelScope.launch {
+                epfoPassbookFlow.value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    runCatching { EpfoPassbookParser.load(context.applicationContext) }.getOrNull()
+                }
+            }
+        }
+    }
+
+    fun importEpfoPassbook(context: android.content.Context, uri: android.net.Uri) {
+        viewModelScope.launch {
+            val appCtx = context.applicationContext
+            val parsed = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                runCatching {
+                    val doc = DocumentText.read(appCtx, uri)
+                    EpfoPassbookParser.parse(doc.text)
+                }.getOrNull()
+            }
+            if (parsed == null) {
+                statusMessageFlow.value = "Couldn't read EPFO passbook fields from that PDF."
+                return@launch
+            }
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                runCatching { EpfoPassbookParser.save(appCtx, parsed) }
+            }
+            epfoPassbookFlow.value = parsed
+            val existingEpf = repo.investments.first().firstOrNull { !it.isDeleted && it.kind == InvestmentKind.EPF.name }
+            val updated = if (existingEpf != null) {
+                existingEpf.copy(
+                    name = parsed.employerName.takeIf { it.isNotBlank() }?.let { "$it EPF" } ?: existingEpf.name,
+                    principalPaise = parsed.epfCorpusPaise,
+                    currentValuePaise = parsed.epfCorpusPaise,
+                    monthlyContributionPaise = parsed.latestMonthlyEmployeePaise.takeIf { it > 0L } ?: existingEpf.monthlyContributionPaise,
+                    employerContributionPaise = parsed.latestMonthlyEmployerPaise.takeIf { it > 0L } ?: existingEpf.employerContributionPaise,
+                    startMillis = System.currentTimeMillis(),
+                    isTaxSaving = true
+                )
+            } else {
+                InvestmentEntity(
+                    kind = InvestmentKind.EPF.name,
+                    name = parsed.employerName.takeIf { it.isNotBlank() }?.let { "$it EPF" } ?: "EPF Passbook",
+                    institution = "EPFO",
+                    principalPaise = parsed.epfCorpusPaise,
+                    currentValuePaise = parsed.epfCorpusPaise,
+                    interestRateBps = InvestmentEngine.DEFAULT_EPF_RATE_BPS,
+                    compounding = com.example.data.local.entity.CompoundingFrequency.YEARLY.name,
+                    startMillis = System.currentTimeMillis(),
+                    monthlyContributionPaise = parsed.latestMonthlyEmployeePaise,
+                    employerContributionPaise = parsed.latestMonthlyEmployerPaise,
+                    isTaxSaving = true
+                )
+            }
+            repo.saveInvestment(updated)
+            statusMessageFlow.value = "Imported EPFO passbook (${parsed.entries.size} entries)."
+        }
     }
 
     private suspend fun persistChat(turns: List<AiChatTurn>) {
         val arr = org.json.JSONArray()
-        turns.takeLast(20).forEach { t ->
+        turns.takeLast(40).forEach { t ->
             arr.put(org.json.JSONObject().put("q", t.question).put("a", t.answer).put("e", t.isError).put("m", t.modelUsed).put("t", t.atMillis).put("f", t.attachmentName))
         }
         runCatching { prefsRepo.saveAiChat(arr.toString()) }
@@ -132,6 +214,14 @@ class InsightsViewModel(
         viewModelScope.launch {
             aiResultFlow.value = emptyList()
             prefsRepo.saveAiChat("")
+        }
+    }
+
+    fun deleteAiTurn(atMillis: Long) {
+        viewModelScope.launch {
+            val updated = aiResultFlow.value.filterNot { it.atMillis == atMillis }
+            aiResultFlow.value = updated
+            persistChat(updated)
         }
     }
 
@@ -153,7 +243,10 @@ class InsightsViewModel(
         aiLoadingFlow,
         aiResultFlow,
         navRefreshingFlow,
-        statusMessageFlow
+        statusMessageFlow,
+        pfSnapshotFlow,
+        salarySlipsFlow,
+        epfoPassbookFlow
     ) { values ->
         val monthKey = values[0] as String
         val prefs = values[1] as UserPreferences
@@ -186,6 +279,10 @@ class InsightsViewModel(
         val aiChat = values[15] as List<AiChatTurn>
         val navRefreshingId = values[16] as String?
         val statusMsg = values[17] as String?
+        val pfSnapshot = values[18] as PfSnapshot?
+        @Suppress("UNCHECKED_CAST")
+        val salarySlips = values[19] as List<SalarySlip>
+        val epfoPassbook = values[20] as EpfoPassbookData?
 
         val acctSummaries = accounts.filter { !it.isArchived }.map {
             AccountBalanceSummary(it, AccountingEngine.computeAccountBalancePaise(it, txs))
@@ -261,6 +358,16 @@ class InsightsViewModel(
             netWorthHistory = AnalyticsEngine.netWorthHistory(monthKey, 6, accounts, cards, loans, txs),
             forecast = AnalyticsEngine.cashFlowForecast(monthKey, 3, txs, loans, recurring, salaryRecords),
             latestSalary = latestSalary,
+            careerReport = CareerEngine.buildReport(
+                selectedMonthKey = monthKey,
+                salaryRecords = salaryRecords,
+                transactions = txs,
+                investments = investments,
+                slips = salarySlips,
+                pfSnapshot = pfSnapshot,
+                epfoPassbook = epfoPassbook,
+                nowMillis = now
+            ),
             healthReport = AnalyticsEngine.evaluateFinancialHealth(
                 monthKey = monthKey,
                 accounts = accounts,
@@ -326,6 +433,7 @@ class InsightsViewModel(
     fun importEpfFromSalaryOrSms() {
         viewModelScope.launch {
             val pfSnap = runCatching { readEpfo() }.getOrNull()
+            pfSnapshotFlow.value = pfSnap
             val seed = InvestmentEngine.buildEpfSeedFromSmsAndSalary(
                 existing = repo.investments.first(),
                 pfSnapshot = pfSnap,
@@ -390,6 +498,7 @@ class InsightsViewModel(
                     goals = repo.savingsGoals.first(),
                     salaryRecords = repo.salaryRecords.first(),
                     recurringPayments = repo.recurringPayments.first(),
+                    investments = repo.investments.first(),
                     history = history,
                     document = document?.let { it.name to it.text }
                 )
@@ -397,7 +506,7 @@ class InsightsViewModel(
                     is AiInsightResult.Success -> AiChatTurn(question, result.answer, false, result.modelUsed, System.currentTimeMillis(), document?.name.orEmpty())
                     is AiInsightResult.Failure -> AiChatTurn(question, result.message, true, "", System.currentTimeMillis(), document?.name.orEmpty())
                 }
-                aiResultFlow.value = (aiResultFlow.value + turn).takeLast(20)
+                aiResultFlow.value = (aiResultFlow.value + turn).takeLast(40)
                 persistChat(aiResultFlow.value)
             } finally {
                 aiLoadingFlow.value = false

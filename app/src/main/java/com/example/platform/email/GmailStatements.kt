@@ -39,6 +39,19 @@ data class StatementFetchResult(
     val seenBanks: Set<String>
 )
 
+/** One credit-card statement summary cached locally from Gmail (or built from the live card bill). */
+data class CachedCardStatement(
+    val id: String,
+    val last4: String,
+    val statementDateMillis: Long,
+    val totalDuePaise: Long,
+    val minDuePaise: Long?,
+    val dueDateMillis: Long?,
+    val creditLimitPaise: Long?,
+    val emis: com.example.domain.engine.StatementEmis? = null,
+    val sourceLabel: String = "E-mailed statement"
+)
+
 /**
  * Pulls credit-card statement PDFs from Gmail (read-only scope), unlocks them on-device with
  * name/DOB/card based passwords and stores each extracted summary Keystore-encrypted on disk.
@@ -57,8 +70,12 @@ object GmailStatements {
         override fun decrypt(cipherBytes: ByteArray): ByteArray? = KeystoreCryptoManager.decryptBytes(cipherBytes)
     }
 
-    // ponytail: subject keyword + PDF filter; widen if a bank's subject lacks "statement".
-    private const val QUERY = "(subject:statement OR subject:e-statement OR subject:estatement OR subject:smartstatement) filename:pdf newer_than:100d"
+    // Match standard statement PDF subjects across banks, plus ICICI's exact credit-card sender
+    // with has:attachment in case Gmail doesn't match filename:pdf or the subject lacks "statement".
+    private const val QUERY =
+        "((subject:statement OR subject:e-statement OR subject:estatement OR subject:smartstatement " +
+            "OR (subject:bill (from:icici OR from:hdfc OR from:sbicard OR from:axis OR from:kotak))) filename:pdf " +
+            "OR (from:credit_cards@icici.bank.in has:attachment)) newer_than:100d"
 
     private val scope = Scope("https://www.googleapis.com/auth/gmail.readonly")
 
@@ -102,6 +119,57 @@ object GmailStatements {
     fun cardEmis(context: Context): List<com.example.domain.engine.CardEmi> =
         com.example.domain.engine.CardEmiParser.active(loadEmis(context).values.toList())
 
+    private val cachedCardRegex = Regex(
+        """^Credit Card XX(\d{4}) Statement(?: dated (\d{2}/\d{2}/\d{4}))?\. Total Amt Due Rs ([0-9][0-9,]*(?:\.[0-9]+)?)(?:; Min Amt Due Rs ([0-9][0-9,]*(?:\.[0-9]+)?))?(?:; Payable by (\d{2}/\d{2}/\d{4}))?(?:\. Credit limit set to Rs ([0-9][0-9,]*(?:\.[0-9]+)?))?"""
+    )
+
+    private fun parseDdMmYyyy(token: String?): Long? {
+        if (token.isNullOrBlank()) return null
+        val parts = token.split("/")
+        if (parts.size != 3) return null
+        val d = parts[0].toIntOrNull() ?: return null
+        val m = parts[1].toIntOrNull() ?: return null
+        val y = parts[2].toIntOrNull() ?: return null
+        return java.util.Calendar.getInstance().apply {
+            clear()
+            set(y, m - 1, d, 12, 0, 0)
+        }.timeInMillis
+    }
+
+    internal fun parseCachedCardStatement(
+        id: String,
+        sms: SmsMessage,
+        emis: com.example.domain.engine.StatementEmis? = null
+    ): CachedCardStatement? {
+        val m = cachedCardRegex.find(sms.body) ?: return null
+        val total = com.example.core.util.MoneyFormatter.parseNonNegativeRupeesToPaise(m.groupValues[3]) ?: return null
+        val min = m.groupValues[4].takeIf { it.isNotBlank() }?.let(com.example.core.util.MoneyFormatter::parseNonNegativeRupeesToPaise)
+        val stmtMillis = parseDdMmYyyy(m.groupValues[2]) ?: sms.timestampMillis
+        val dueMillis = parseDdMmYyyy(m.groupValues[5])
+        val limit = m.groupValues[6].takeIf { it.isNotBlank() }?.let(com.example.core.util.MoneyFormatter::parseNonNegativeRupeesToPaise)
+        return CachedCardStatement(
+            id = id,
+            last4 = m.groupValues[1],
+            statementDateMillis = stmtMillis,
+            totalDuePaise = total,
+            minDuePaise = min,
+            dueDateMillis = dueMillis,
+            creditLimitPaise = limit,
+            emis = emis,
+            sourceLabel = "E-mailed statement"
+        )
+    }
+
+    /** All cached credit-card statements for [last4], sorted newest statement first. */
+    fun cardStatements(context: Context, last4: String): List<CachedCardStatement> {
+        if (last4.isBlank()) return emptyList()
+        val cache = loadCache(context)
+        val emis = loadEmis(context)
+        return cache.entries.mapNotNull { (id, sms) ->
+            parseCachedCardStatement(id, sms, emis[id])?.takeIf { it.last4.endsWith(last4.takeLast(4)) }
+        }.sortedByDescending { it.statementDateMillis }
+    }
+
     /** Blocking network + PDF work; call from Dispatchers.IO. */
     fun fetch(
         context: Context,
@@ -126,8 +194,9 @@ object GmailStatements {
         val seenBanks = mutableSetOf<String>()
         val digits = (cardLast4s + accountLast4s).filter { it.isNotBlank() }.distinct().ifEmpty { listOf("") }
 
-        val list = get(token, "$API/messages?maxResults=40&q=" + URLEncoder.encode(QUERY, "UTF-8"))
+        val list = get(token, "$API/messages?maxResults=60&q=" + URLEncoder.encode(QUERY, "UTF-8"))
         val ids = list.optJSONArray("messages") ?: JSONArray()
+        Log.i(TAG, "Gmail statement query returned ${ids.length()} message(s)")
         for (i in 0 until ids.length()) {
             val id = ids.getJSONObject(i).getString("id")
             if (id in cache) {
@@ -159,9 +228,16 @@ object GmailStatements {
                         st.last4, received, com.example.domain.engine.CardEmiParser.parse(text), com.example.domain.engine.CardEmiParser.purchases(text)
                     )
                 }
-                val sms = StatementTextParser.parse(text)?.let { StatementTextParser.toSms(it, from, received) }
-                    ?: StatementTextParser.parseAccount(text)?.let { StatementTextParser.toSms(it, from) }
-                if (sms == null) { outcome = "unreadable"; continue }
+                val parsedCard = StatementTextParser.parse(text)
+                val parsedAccount = if (parsedCard == null) StatementTextParser.parseAccount(text) else null
+                val sms = parsedCard?.let { StatementTextParser.toSms(it, from, received) }
+                    ?: parsedAccount?.let { StatementTextParser.toSms(it, from) }
+                if (sms == null) {
+                    val diag = StatementTextParser.diagnose(text)
+                    Log.i(TAG, "Statement $id PDF unreadable: file=$filename chars=${text.length} $diag")
+                    outcome = "unreadable"
+                    continue
+                }
                 cache[id] = sms
                 outcome = "ok"
                 break
@@ -175,6 +251,7 @@ object GmailStatements {
         }
         saveCache(context, cache)
         saveEmis(context, emis.filterKeys { it in cache })
+        Log.i(TAG, "Gmail statement sync done: found=$found parsed=$parsed locked=$locked unreadable=$unreadable")
         return StatementFetchResult(found, parsed, locked, unreadable, lockedBanks, seenBanks)
     }
 
@@ -199,8 +276,11 @@ object GmailStatements {
         if (part == null) return emptyList()
         val out = mutableListOf<Pair<String, String>>()
         val filename = part.optString("filename")
+        val mimeType = part.optString("mimeType")
         val attId = part.optJSONObject("body")?.optString("attachmentId").orEmpty()
-        if (filename.endsWith(".pdf", ignoreCase = true) && attId.isNotEmpty()) out += filename to attId
+        if ((filename.endsWith(".pdf", ignoreCase = true) || mimeType.equals("application/pdf", ignoreCase = true)) && attId.isNotEmpty()) {
+            out += filename to attId
+        }
         part.optJSONArray("parts")?.let { arr -> for (i in 0 until arr.length()) out += pdfParts(arr.getJSONObject(i)) }
         return out
     }

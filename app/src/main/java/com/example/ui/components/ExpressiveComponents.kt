@@ -628,6 +628,7 @@ data class MenuAction(
     val badgeCount: Int = 0,
     val spinTrigger: Int = 0,
     val testTag: String? = null,
+    val destructive: Boolean = false,
     val onClick: () -> Unit
 )
 
@@ -730,8 +731,8 @@ fun HeaderButtonGroup(
                             },
                             shapes = shapes,
                             colors = IconButtonDefaults.filledTonalIconButtonColors(
-                                containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                                contentColor = MaterialTheme.colorScheme.onSurface
+                                containerColor = if (action.destructive) MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.surfaceContainerHigh,
+                                contentColor = if (action.destructive) MaterialTheme.colorScheme.onErrorContainer else MaterialTheme.colorScheme.onSurface
                             ),
                             modifier = Modifier
                                 .size(width = 50.dp, height = 46.dp)

@@ -4,6 +4,8 @@ import com.example.core.util.MoneyFormatter
 import com.example.data.local.entity.BudgetEntity
 import com.example.data.local.entity.CategoryEntity
 import com.example.data.local.entity.CreditCardEntity
+import com.example.data.local.entity.InvestmentEntity
+import com.example.data.local.entity.InvestmentKind
 import com.example.data.local.entity.LoanEntity
 import com.example.data.local.entity.RecurringPaymentEntity
 import com.example.data.local.entity.SalaryRecordEntity
@@ -13,6 +15,7 @@ import com.example.data.preferences.AiProviderType
 import com.example.data.preferences.UserPreferences
 import com.example.domain.engine.AccountingEngine
 import com.example.domain.engine.AnalyticsEngine
+import com.example.domain.engine.InvestmentEngine
 import com.example.domain.engine.LoanEmiCalculator
 import java.io.IOException
 import java.util.concurrent.TimeUnit
@@ -87,6 +90,7 @@ class ByokAiService {
         goals: List<SavingsGoalEntity>,
         salaryRecords: List<SalaryRecordEntity> = emptyList(),
         recurringPayments: List<RecurringPaymentEntity> = emptyList(),
+        investments: List<InvestmentEntity> = emptyList(),
         /** Earlier question/answer pairs of this chat, oldest first, so follow-ups have context. */
         history: List<Pair<String, String>> = emptyList(),
         /** A document the user attached (name to text), read on-device; its text goes with this question only. */
@@ -116,7 +120,8 @@ class ByokAiService {
             loans = loans,
             goals = goals,
             salaryRecords = salaryRecords,
-            recurringPayments = recurringPayments
+            recurringPayments = recurringPayments,
+            investments = investments
         )
 
         val systemInstruction = """
@@ -205,20 +210,37 @@ class ByokAiService {
         loans: List<LoanEntity>,
         goals: List<SavingsGoalEntity>,
         salaryRecords: List<SalaryRecordEntity> = emptyList(),
-        recurringPayments: List<RecurringPaymentEntity> = emptyList()
+        recurringPayments: List<RecurringPaymentEntity> = emptyList(),
+        investments: List<InvestmentEntity> = emptyList()
     ): String {
         val cashFlow = AccountingEngine.computeMonthlyCashFlow(monthKey, transactions)
         val (lentOut, borrowedIn) = AccountingEngine.lendingPositions(transactions)
-        val latestSalary = salaryRecords.filter { !it.isDeleted }.maxByOrNull { it.effectiveDateMillis }
+        val activeSalaries = salaryRecords.filter { !it.isDeleted }.sortedBy { it.effectiveDateMillis }
+        val latestSalary = activeSalaries.lastOrNull()
         val sb = StringBuilder()
         if (latestSalary != null) {
+            val monthlyCtc = latestSalary.annualCtcPaise / 12L
+            val takeHomePct = if (monthlyCtc > 0L) (latestSalary.actualInHandPaise * 100L) / monthlyCtc else 0L
             sb.appendLine(
-                "Salary Structure: CTC ${MoneyFormatter.formatPaise(latestSalary.annualCtcPaise)}, " +
+                "Salary Structure: CTC ${MoneyFormatter.formatPaise(latestSalary.annualCtcPaise)} (${MoneyFormatter.formatPaise(monthlyCtc)}/mo), " +
                     "Fixed Gross/mo ${MoneyFormatter.formatPaise(latestSalary.monthlyGrossPaise)}, " +
                     "PF/mo ${MoneyFormatter.formatPaise(latestSalary.pfContributionPaise)}, " +
-                    "Fixed In-Hand/mo ${MoneyFormatter.formatPaise(latestSalary.actualInHandPaise)}, " +
+                    "Fixed In-Hand/mo ${MoneyFormatter.formatPaise(latestSalary.actualInHandPaise)} ($takeHomePct% of CTC), " +
                     "Annual Variable ${MoneyFormatter.formatPaise(latestSalary.variableCompensationPaise)}"
             )
+            if (activeSalaries.size >= 2) {
+                val first = activeSalaries.first()
+                sb.appendLine(
+                    "Career Progression (${activeSalaries.size} records): from CTC ${MoneyFormatter.formatPaise(first.annualCtcPaise)} " +
+                        "to ${MoneyFormatter.formatPaise(latestSalary.annualCtcPaise)}"
+                )
+            }
+        }
+        val epfItems = investments.filter { !it.isDeleted && it.kind == InvestmentKind.EPF.name }
+        if (epfItems.isNotEmpty()) {
+            val epfTotal = epfItems.sumOf { InvestmentEngine.evaluateInvestment(it).currentValuePaise }
+            val monthlyPf = epfItems.sumOf { it.monthlyContributionPaise + it.employerContributionPaise }
+            sb.appendLine("EPFO Corpus: ${MoneyFormatter.formatPaise(epfTotal)}, Monthly Total PF Addition: ${MoneyFormatter.formatPaise(monthlyPf)}")
         }
         sb.appendLine("Monthly Credited Income: ${MoneyFormatter.formatPaise(cashFlow.incomePaise)}")
         sb.appendLine("Monthly Expense: ${MoneyFormatter.formatPaise(cashFlow.expensePaise)}")

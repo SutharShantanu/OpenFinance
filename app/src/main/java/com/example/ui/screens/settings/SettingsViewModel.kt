@@ -482,6 +482,9 @@ class SettingsViewModel(
         }
     }
 
+    suspend fun getAiKeys(): Map<com.example.data.preferences.AiProviderType, String> =
+        prefsRepo.getAiKeys()
+
     fun saveAiConfig(u: AiSettingsUpdate) {
         viewModelScope.launch {
             try {

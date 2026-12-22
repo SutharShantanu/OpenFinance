@@ -11,7 +11,6 @@ import com.example.OpenFinanceApp
 import com.example.core.util.MoneyFormatter
 import com.example.data.local.entity.TransactionSource
 import com.example.data.preferences.DEFAULT_SUPPORTED_APPS
-import com.example.data.preferences.PendingWhatsAppBalance
 import com.example.domain.engine.WhatsAppBalanceParser
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -106,9 +105,8 @@ class OpenFinanceNotificationListener : NotificationListenerService() {
         }
 
         /**
-         * Captures a bank balance from a WhatsApp notification and queues it for user confirmation.
-         * It never edits an account on its own: WhatsApp chat titles are user-controlled, so the
-         * confirmation dialog is the trust boundary.
+         * Captures a bank balance from a WhatsApp notification and updates the matching account
+         * automatically. Stale notifications older than the latest recorded snapshot are ignored.
          */
         internal suspend fun ingestWhatsAppNotification(
             container: AppContainer,
@@ -126,22 +124,19 @@ class OpenFinanceNotificationListener : NotificationListenerService() {
                 bankName = parsed.bankName,
                 digits = parsed.accountDigits
             ) ?: return false
-            container.preferencesRepository.addPendingWhatsAppBalance(
-                PendingWhatsAppBalance(
-                    accountId = account.id,
-                    accountName = account.name,
-                    bankName = parsed.bankName,
-                    digits = parsed.accountDigits,
-                    balancePaise = parsed.balancePaise,
-                    receivedAtMillis = postTimeMillis
-                )
-            )
+            val updated = container.financeRepository.applyConfirmedBalance(
+                accountId = account.id,
+                balancePaise = parsed.balancePaise,
+                timestampMillis = postTimeMillis
+            ) ?: return false
+            container.preferencesRepository.removePendingWhatsAppBalance(account.id)
             context?.let { ctx ->
+                com.example.platform.widgets.OpenFinanceWidgets.updateAll(ctx)
                 com.example.platform.notifications.AlertNotificationHelper.showReminderNotification(
                     context = ctx,
                     notificationId = ("wa-balance-" + account.id).hashCode(),
-                    title = "Confirm ${parsed.bankName} WhatsApp balance",
-                    body = "${MoneyFormatter.formatPaise(parsed.balancePaise)} for ${account.name}. Tap to review before updating."
+                    title = "Updated ${parsed.bankName} balance",
+                    body = "${MoneyFormatter.formatPaise(parsed.balancePaise)} saved for ${updated.name} from WhatsApp."
                 )
             }
             return true

@@ -30,15 +30,15 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Description
-import androidx.compose.material.icons.filled.AttachFile
 import androidx.compose.material.icons.automirrored.filled.Send
-import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.PieChart
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.SmartToy
 import androidx.compose.material.icons.filled.TableView
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -47,6 +47,8 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.FloatingActionButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.TopAppBar
@@ -111,7 +113,8 @@ import kotlin.math.roundToInt
 @Composable
 fun InsightsScreen(
     viewModel: InsightsViewModel,
-    onOpenAiSettings: () -> Unit
+    onOpenAiSettings: () -> Unit,
+    onOpenSalarySettings: () -> Unit = {}
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
@@ -119,11 +122,16 @@ fun InsightsScreen(
     val haptic = rememberHaptics()
     val snackbarHostState = remember { SnackbarHostState() }
 
-    var subTab by remember { mutableIntStateOf(0) } // 0=Overview, 1=Categories, 2=Net Worth, 3=Tax, 4=Health & AI
+    var subTab by remember { mutableIntStateOf(0) } // 0=Overview, 1=Categories, 2=Net Worth, 3=Tax, 4=Career, 5=Health
+    var showAiChat by remember { mutableStateOf(false) }
     var pendingExportBytes by remember { mutableStateOf<ByteArray?>(null) }
     var showInvestmentDialog by remember { mutableStateOf(false) }
     var editingInvestment by remember { mutableStateOf<com.example.data.local.entity.InvestmentEntity?>(null) }
     var deletingInvestment by remember { mutableStateOf<com.example.data.local.entity.InvestmentEntity?>(null) }
+
+    androidx.compose.runtime.LaunchedEffect(Unit) {
+        viewModel.loadCachedSlips(context)
+    }
 
     androidx.compose.runtime.LaunchedEffect(state.statusMessage) {
         val msg = state.statusMessage
@@ -195,6 +203,40 @@ fun InsightsScreen(
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         containerColor = MaterialTheme.colorScheme.background,
         snackbarHost = { SnackbarHost(snackbarHostState) },
+        floatingActionButton = {
+            FloatingActionButton(
+                onClick = {
+                    haptic(ExpressiveHaptic.Tap)
+                    showAiChat = true
+                },
+                shape = RoundedCornerShape(18.dp),
+                containerColor = MaterialTheme.colorScheme.tertiaryContainer,
+                contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
+                elevation = FloatingActionButtonDefaults.elevation(defaultElevation = 4.dp),
+                modifier = Modifier.testTag("insights_ai_fab")
+            ) {
+                when {
+                    state.aiLoading -> ExpressiveLoadingIndicator(size = 24.dp, contained = false)
+                    state.aiChat.isNotEmpty() -> BadgedBox(
+                        badge = {
+                            Badge(
+                                containerColor = MaterialTheme.colorScheme.primary,
+                                contentColor = MaterialTheme.colorScheme.onPrimary
+                            )
+                        }
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.SmartToy,
+                            contentDescription = "Open AI assistant chat"
+                        )
+                    }
+                    else -> Icon(
+                        imageVector = Icons.Filled.SmartToy,
+                        contentDescription = "Open AI assistant chat"
+                    )
+                }
+            }
+        },
         topBar = {
             TopAppBar(
                 title = { Text("Insights", style = MaterialTheme.typography.headlineLarge) },
@@ -234,7 +276,8 @@ fun InsightsScreen(
                     ConnectedGroupOption(1, "Categories"),
                     ConnectedGroupOption(2, "Net Worth"),
                     ConnectedGroupOption(3, "Tax"),
-                    ConnectedGroupOption(4, "Health & AI")
+                    ConnectedGroupOption(4, "Career"),
+                    ConnectedGroupOption(5, "Health")
                 ),
                 selected = subTab,
                 scrollable = true,
@@ -243,7 +286,7 @@ fun InsightsScreen(
 
             SlidingTabContent(
                 targetState = subTab,
-                order = listOf(0, 1, 2, 3, 4),
+                order = listOf(0, 1, 2, 3, 4, 5),
                 modifier = Modifier.weight(1f)
             ) { tab ->
                 when (tab) {
@@ -278,15 +321,28 @@ fun InsightsScreen(
                         onUpdateTaxInputs = viewModel::updateTaxInputs
                     )
 
-                    else -> HealthAndAiTab(
+                    4 -> CareerGrowthTab(
                         state = state,
-                        onAskAi = { q, doc -> viewModel.askAi(q, doc) },
-                        onClearChat = viewModel::clearAiChat,
-                        onOpenAiSettings = onOpenAiSettings
+                        onImportEpf = viewModel::importEpfFromSalaryOrSms,
+                        onImportEpfoPassbook = { uri -> viewModel.importEpfoPassbook(context, uri) },
+                        onOpenSalarySettings = onOpenSalarySettings
                     )
+
+                    else -> HealthTab(state = state)
                 }
             }
         }
+    }
+
+    if (showAiChat) {
+        AiChatBottomSheet(
+            state = state,
+            onAskAi = { q, doc -> viewModel.askAi(q, doc) },
+            onClearChat = viewModel::clearAiChat,
+            onDeleteTurn = viewModel::deleteAiTurn,
+            onOpenAiSettings = onOpenAiSettings,
+            onDismiss = { showAiChat = false }
+        )
     }
 
     if (showInvestmentDialog) {
@@ -329,7 +385,7 @@ private fun OverviewTab(
     val currentFlow = state.monthlyTrend.lastOrNull()
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(bottom = 28.dp),
+        contentPadding = PaddingValues(bottom = 96.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         if (state.monthlyTrend.isEmpty() && state.paymentBreakdown.isEmpty()) {
@@ -490,7 +546,7 @@ private fun OverviewTab(
 private fun CategoriesBreakdownTab(state: InsightsUiState) {
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(bottom = 28.dp),
+        contentPadding = PaddingValues(bottom = 96.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         if (state.categoryBreakdown.isEmpty()) {
@@ -558,40 +614,15 @@ private fun CategoriesBreakdownTab(state: InsightsUiState) {
 }
 
 @Composable
-private fun HealthAndAiTab(
-    state: InsightsUiState,
-    onAskAi: (String, com.example.platform.files.AttachedDocument?) -> Unit,
-    onClearChat: () -> Unit,
-    onOpenAiSettings: () -> Unit
+private fun HealthTab(
+    state: InsightsUiState
 ) {
-    var questionText by remember { mutableStateOf("") }
-    val haptic = rememberHaptics()
     val finColors = LocalFinancialColors.current
     val report = state.healthReport
-    val context = androidx.compose.ui.platform.LocalContext.current
-    val scope = androidx.compose.runtime.rememberCoroutineScope()
-    var attachment by remember { mutableStateOf<com.example.platform.files.AttachedDocument?>(null) }
-    var attachError by remember { mutableStateOf<String?>(null) }
-    var reading by remember { mutableStateOf(false) }
-    val pickDocument = androidx.activity.compose.rememberLauncherForActivityResult(
-        androidx.activity.result.contract.ActivityResultContracts.OpenDocument()
-    ) { uri ->
-        if (uri != null) {
-            reading = true
-            attachError = null
-            scope.launch {
-                val r = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                    runCatching { com.example.platform.files.DocumentText.read(context, uri) }
-                }
-                r.onSuccess { attachment = it }.onFailure { attachError = it.message ?: "Couldn't read that file" }
-                reading = false
-            }
-        }
-    }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(bottom = 28.dp),
+        contentPadding = PaddingValues(bottom = 96.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         item {
@@ -716,187 +747,5 @@ private fun HealthAndAiTab(
                 }
             }
         }
-
-        // BYOK AI Assistant
-        item {
-            Card(
-                shape = ExpressiveShapes.CardLarge,
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.tertiaryContainer)
-            ) {
-                Column(
-                    modifier = Modifier.padding(18.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            ExpressiveShapeSeat(
-                                seed = "byok_ai",
-                                containerColor = MaterialTheme.colorScheme.surface,
-                                contentColor = MaterialTheme.colorScheme.tertiary,
-                                size = 38.dp
-                            ) {
-                                Icon(Icons.Filled.AutoAwesome, contentDescription = null, modifier = Modifier.size(18.dp))
-                            }
-                            Column {
-                                Text("Private AI insights", style = MaterialTheme.typography.titleMediumEmphasized)
-                                Text(
-                                    text = if (state.prefs.aiEnabled && state.prefs.hasAiKey) {
-                                        "Ready (${state.prefs.aiProvider.label})"
-                                    } else {
-                                        "Optional BYOK API key required"
-                                    },
-                                    style = MaterialTheme.typography.labelSmall
-                                )
-                            }
-                        }
-                        FilledTonalButton(onClick = onOpenAiSettings, shapes = appButtonShapes()) {
-                            Text("Configure")
-                        }
-                    }
-
-                    // Conversation: questions on the right, answers on the left; saved and used as context.
-                    state.aiChat.forEach { turn ->
-                        ChatBubble(text = if (turn.attachmentName.isNotBlank()) "📎 ${turn.attachmentName}\n${turn.question}" else turn.question, mine = true)
-                        AiAnswerBubble(turn)
-                    }
-                    if (state.aiLoading) {
-                        Surface(shape = ExpressiveShapes.CardMedium, color = MaterialTheme.colorScheme.surface) {
-                            Row(Modifier.padding(horizontal = 14.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                ExpressiveLoadingIndicator(size = 24.dp, contained = false)
-                                Text("Thinking with your numbers…", style = MaterialTheme.typography.bodySmall)
-                            }
-                        }
-                    }
-
-                    if (state.aiChat.isEmpty()) Row(
-                        modifier = Modifier.horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        listOf(
-                            "Where can I trim 15% this month?",
-                            "How fast can I clear my debts?",
-                            "Am I saving enough against my loans?"
-                        ).forEach { prompt ->
-                            androidx.compose.material3.SuggestionChip(
-                                onClick = { questionText = prompt },
-                                label = { Text(prompt, maxLines = 1, overflow = TextOverflow.Ellipsis) }
-                            )
-                        }
-                    }
-
-                    // Attached document: read on the phone; only its text goes to your AI provider, with this question.
-                    attachment?.let { doc ->
-                        androidx.compose.material3.InputChip(
-                            selected = true,
-                            onClick = { attachment = null },
-                            label = { Text("${doc.name} · ${doc.text.length / 1000}k chars", maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                            leadingIcon = { Icon(Icons.Filled.Description, contentDescription = null, modifier = Modifier.size(18.dp)) },
-                            trailingIcon = { Icon(Icons.Filled.Close, contentDescription = "Remove ${doc.name}", modifier = Modifier.size(18.dp)) }
-                        )
-                    }
-                    if (reading) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        ExpressiveLoadingIndicator(size = 20.dp, contained = false)
-                        Text("Reading document…", style = MaterialTheme.typography.bodySmall)
-                    }
-                    attachError?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
-                    OutlinedTextField(
-                        value = questionText,
-                        onValueChange = { questionText = it },
-                        placeholder = { Text(if (attachment != null) "Ask about this document…" else if (state.aiChat.isEmpty()) "Ask about your money…" else "Ask a follow-up…") },
-                        leadingIcon = {
-                            androidx.compose.material3.IconButton(onClick = { pickDocument.launch(arrayOf("application/pdf", "text/*")) }, enabled = !state.aiLoading && !reading) {
-                                Icon(Icons.Filled.AttachFile, contentDescription = "Attach a PDF or text document")
-                            }
-                        },
-                        shape = CircleShape,
-                        maxLines = 4,
-                        trailingIcon = {
-                            androidx.compose.material3.FilledIconButton(
-                                onClick = {
-                                    haptic(ExpressiveHaptic.Tap)
-                                    onAskAi(questionText.trim(), attachment)
-                                    questionText = ""
-                                    attachment = null
-                                },
-                                enabled = questionText.isNotBlank() && !state.aiLoading,
-                                modifier = Modifier.padding(end = 4.dp)
-                            ) { Icon(Icons.AutoMirrored.Filled.Send, contentDescription = "Send") }
-                        },
-                        colors = androidx.compose.material3.OutlinedTextFieldDefaults.colors(
-                            focusedContainerColor = MaterialTheme.colorScheme.surface,
-                            unfocusedContainerColor = MaterialTheme.colorScheme.surface
-                        ),
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    if (state.aiChat.isNotEmpty()) Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        Text(
-                            "Remembers this chat (on this phone) for follow-ups.",
-                            style = MaterialTheme.typography.labelSmall,
-                            modifier = Modifier.weight(1f)
-                        )
-                        androidx.compose.material3.TextButton(onClick = onClearChat) { Text("Clear chat") }
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun ChatBubble(text: String, mine: Boolean) {
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = if (mine) Arrangement.End else Arrangement.Start) {
-        Surface(
-            shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp, bottomStart = if (mine) 20.dp else 6.dp, bottomEnd = if (mine) 6.dp else 20.dp),
-            color = if (mine) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surface,
-            contentColor = if (mine) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
-            modifier = Modifier.widthIn(max = 300.dp)
-        ) {
-            Text(text, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp))
-        }
-    }
-}
-
-/** An AI answer, with light formatting: headings, "- " bullets and **bold**; model and disclaimer below. */
-@Composable
-private fun AiAnswerBubble(turn: com.example.ui.screens.insights.AiChatTurn) {
-    Surface(
-        shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp, bottomStart = 6.dp, bottomEnd = 20.dp),
-        color = if (turn.isError) MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.surface,
-        contentColor = if (turn.isError) MaterialTheme.colorScheme.onErrorContainer else MaterialTheme.colorScheme.onSurface,
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            turn.answer.lines().filter { it.isNotBlank() }.forEach { raw ->
-                val line = raw.trim()
-                when {
-                    line.startsWith("#") -> Text(richText(line.trimStart('#').trim()), style = MaterialTheme.typography.titleSmall)
-                    line.startsWith("- ") || line.startsWith("* ") || line.startsWith("• ") -> Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text("•", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary)
-                        Text(richText(line.drop(2)), style = MaterialTheme.typography.bodyMedium)
-                    }
-                    else -> Text(richText(line), style = MaterialTheme.typography.bodyMedium)
-                }
-            }
-            Text(
-                if (turn.isError) "Couldn't get an answer" else listOf(turn.modelUsed, "AI estimate: check figures before big decisions").filter { it.isNotBlank() }.joinToString(" · "),
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-        }
-    }
-}
-
-/** **bold** spans to bold text. */
-private fun richText(s: String): androidx.compose.ui.text.AnnotatedString = androidx.compose.ui.text.buildAnnotatedString {
-    val parts = s.split("**")
-    parts.forEachIndexed { i, part ->
-        if (i % 2 == 1) withStyle(androidx.compose.ui.text.SpanStyle(fontWeight = FontWeight.Bold)) { append(part) } else append(part)
     }
 }

@@ -93,6 +93,11 @@ data class AiSettingsUpdate(
     val shareDebt: Boolean
 )
 
+private fun maskApiKey(key: String): String {
+    val t = key.trim()
+    return if (t.length >= 12) "${t.take(4)}…${t.takeLast(4)}" else "••••"
+}
+
 /**
  * Private AI (bring your own key). One key per provider, as many providers as you like; the
  * starred one is asked first. The model is picked automatically (newest available), and when its
@@ -102,6 +107,7 @@ data class AiSettingsUpdate(
 @Composable
 fun ByokAiConfigSheet(
     prefs: UserPreferences,
+    existingKeys: Map<AiProviderType, String> = emptyMap(),
     onSave: (AiSettingsUpdate) -> Unit,
     onDisconnect: () -> Unit,
     onDismiss: () -> Unit
@@ -119,7 +125,41 @@ fun ByokAiConfigSheet(
     var shareBud by remember { mutableStateOf(prefs.aiShareBudgets) }
     var shareDebt by remember { mutableStateOf(prefs.aiShareDebt) }
     var errorMsg by remember { mutableStateOf<String?>(null) }
+    var hydratedFromPrefs by remember { mutableStateOf(prefs != UserPreferences()) }
+
+    // If the sheet opened straight from another tab on frame 1 (before DataStore emitted),
+    // sync the toggles/consent/provider once real prefs arrive.
+    androidx.compose.runtime.LaunchedEffect(prefs) {
+        if (!hydratedFromPrefs && prefs != UserPreferences()) {
+            hydratedFromPrefs = true
+            enabled = prefs.aiEnabled
+            primary = prefs.aiProvider
+            baseUrl = prefs.aiBaseUrl
+            consent = prefs.aiConsentGranted
+            shareCat = prefs.aiShareCategories
+            shareBud = prefs.aiShareBudgets
+            shareDebt = prefs.aiShareDebt
+            if (prefs.aiKeyProviders.isNotEmpty() && editing == prefs.aiProvider &&
+                (keyInput.isEmpty() || keyInput == existingKeys[editing])
+            ) {
+                editing = null
+                keyInput = ""
+            }
+        }
+    }
+    fun currentKeyFor(p: AiProviderType): String? = when {
+        p in removed -> null
+        p in newKeys -> newKeys[p]
+        else -> existingKeys[p]
+    }
     fun hasKey(p: AiProviderType) = p in newKeys || (p in prefs.aiKeyProviders && p !in removed)
+
+    androidx.compose.runtime.LaunchedEffect(existingKeys, editing) {
+        val active = editing ?: return@LaunchedEffect
+        if (keyInput.isEmpty() && active !in removed) {
+            currentKeyFor(active)?.let { keyInput = it }
+        }
+    }
 
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         Column(
@@ -182,10 +222,21 @@ fun ByokAiConfigSheet(
                         else -> RoundedCornerShape(6.dp)
                     }
                     Surface(
-                        onClick = { editing = if (editing == p) null else p; keyInput = ""; errorMsg = null },
+                        onClick = {
+                            if (editing == p) {
+                                editing = null
+                                keyInput = ""
+                            } else {
+                                editing = p
+                                keyInput = currentKeyFor(p).orEmpty()
+                            }
+                            keyVisible = false
+                            errorMsg = null
+                        },
                         shape = shape,
                         color = if (editing == p) MaterialTheme.colorScheme.surfaceContainerHighest else MaterialTheme.colorScheme.surfaceContainerLow
                     ) {
+                        val savedKey = currentKeyFor(p)
                         Column(Modifier.padding(horizontal = 14.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Column(Modifier.weight(1f)) {
@@ -193,7 +244,9 @@ fun ByokAiConfigSheet(
                                     Text(
                                         when {
                                             !saved -> "No key"
+                                            primary == p && !savedKey.isNullOrBlank() -> "Key saved (${maskApiKey(savedKey)}) · asked first"
                                             primary == p -> "Key saved · asked first"
+                                            !savedKey.isNullOrBlank() -> "Key saved (${maskApiKey(savedKey)}) · fallback"
                                             else -> "Key saved · fallback"
                                         },
                                         style = MaterialTheme.typography.bodySmall,
@@ -220,7 +273,7 @@ fun ByokAiConfigSheet(
                                 OutlinedTextField(
                                     value = keyInput,
                                     onValueChange = { keyInput = it; errorMsg = null },
-                                    label = { Text(if (saved) "Replace ${p.label} key" else "${p.label} API key") },
+                                    label = { Text(if (saved) "Saved ${p.label} key" else "${p.label} API key") },
                                     visualTransformation = if (keyVisible) VisualTransformation.None else PasswordVisualTransformation(),
                                     trailingIcon = {
                                         IconButton(onClick = { keyVisible = !keyVisible }) {
@@ -231,14 +284,16 @@ fun ByokAiConfigSheet(
                                     modifier = Modifier.fillMaxWidth()
                                 )
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    val trimmed = keyInput.trim()
                                     androidx.compose.material3.FilledTonalButton(
-                                        enabled = keyInput.isNotBlank(),
+                                        enabled = trimmed.isNotBlank() && trimmed != savedKey,
                                         onClick = {
-                                            newKeys = newKeys + (p to keyInput.trim())
+                                            newKeys = newKeys + (p to trimmed)
                                             removed = removed - p
                                             if (!hasKey(primary) || primary !in prefs.aiKeyProviders && primary !in newKeys) primary = p
                                             editing = null
                                             keyInput = ""
+                                            keyVisible = false
                                         }
                                     ) { Text(if (saved) "Replace key" else "Add key") }
                                     if (saved) TextButton(onClick = {

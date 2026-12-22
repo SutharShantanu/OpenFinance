@@ -121,6 +121,19 @@ object StatementTextParser {
         return null
     }
 
+    /** Non-PII structural diagnostic for why a PDF failed to parse. */
+    fun diagnose(text: String): String {
+        val lines = text.replace('\u00a0', ' ').lines().map { it.replace(Regex("""[ \t]+"""), " ") }
+        val headLines = lines.take(120)
+        val head = headLines.joinToString("\n")
+        val hasTotalLabel = totalLabel.containsMatchIn(head)
+        val totalVal = amountAfter(headLines, totalLabel)
+        val hasCard = maskedCardRegex.containsMatchIn(head)
+        val hasAcct = accountNoRegex.containsMatchIn(lines.joinToString("\n"))
+        val hasPeriod = periodEndRegex.containsMatchIn(lines.joinToString("\n"))
+        return "lines=${lines.size} totalLabel=$hasTotalLabel totalOk=${totalVal != null} cardOk=$hasCard acctOk=$hasAcct periodOk=$hasPeriod"
+    }
+
     fun parse(text: String): ParsedStatement? {
         val lines = text.replace('\u00a0', ' ').lines().map { it.replace(Regex("""[ \t]+"""), " ") }.take(120)
         val head = lines.joinToString("\n")

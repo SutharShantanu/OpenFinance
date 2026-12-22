@@ -132,7 +132,8 @@ data class UserPreferences(
     val notifyWarrantyReminders: Boolean = true,
     val notifyPriceAlerts: Boolean = true,
     val whatsappBalanceImportEnabled: Boolean = true,
-    val pendingWhatsAppBalances: List<PendingWhatsAppBalance> = emptyList()
+    val pendingWhatsAppBalances: List<PendingWhatsAppBalance> = emptyList(),
+    val whatsappBalanceTimestamps: Map<String, Long> = emptyMap()
 )
 
 class UserPreferencesRepository(
@@ -204,6 +205,7 @@ class UserPreferencesRepository(
         val NOTIFY_PRICE_ALERTS = booleanPreferencesKey("notify_price_alerts")
         val WHATSAPP_BALANCE_IMPORT = booleanPreferencesKey("whatsapp_balance_import")
         val WHATSAPP_PENDING_BALANCES = stringPreferencesKey("whatsapp_pending_balances")
+        val WHATSAPP_BALANCE_TIMESTAMPS = stringPreferencesKey("whatsapp_balance_timestamps")
         const val STATEMENT_TPL_PREFIX = "statement_tpl_"
     }
 
@@ -275,6 +277,10 @@ class UserPreferencesRepository(
             pendingWhatsAppBalances = prefs[Keys.WHATSAPP_PENDING_BALANCES]
                 ?.takeIf { it.isNotBlank() }
                 ?.let { raw -> runCatching { pendingBalanceJson.decodeFromString<List<PendingWhatsAppBalance>>(raw) }.getOrNull() }
+                .orEmpty(),
+            whatsappBalanceTimestamps = prefs[Keys.WHATSAPP_BALANCE_TIMESTAMPS]
+                ?.takeIf { it.isNotBlank() }
+                ?.let { raw -> runCatching { pendingBalanceJson.decodeFromString<Map<String, Long>>(raw) }.getOrNull() }
                 .orEmpty()
         )
     }
@@ -331,6 +337,20 @@ class UserPreferencesRepository(
             val updated = current.filterNot { it.accountId == accountId }
             if (updated.isEmpty()) prefs.remove(Keys.WHATSAPP_PENDING_BALANCES)
             else prefs[Keys.WHATSAPP_PENDING_BALANCES] = pendingBalanceJson.encodeToString(updated)
+        }
+    }
+
+    /** Records the latest confirmed balance snapshot timestamp so older SMS cannot overwrite it. */
+    suspend fun recordConfirmedBalanceTimestamp(accountId: String, timestampMillis: Long) {
+        dataStore.edit { prefs ->
+            val current = prefs[Keys.WHATSAPP_BALANCE_TIMESTAMPS]
+                ?.takeIf { it.isNotBlank() }
+                ?.let { raw -> runCatching { pendingBalanceJson.decodeFromString<Map<String, Long>>(raw) }.getOrNull() }
+                .orEmpty()
+            val prev = current[accountId]
+            if (prev == null || timestampMillis > prev) {
+                prefs[Keys.WHATSAPP_BALANCE_TIMESTAMPS] = pendingBalanceJson.encodeToString(current + (accountId to timestampMillis))
+            }
         }
     }
 

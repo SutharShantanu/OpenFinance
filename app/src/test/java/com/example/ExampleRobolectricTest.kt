@@ -380,8 +380,14 @@ class ExampleRobolectricTest {
         composeTestRule.onNodeWithTag("insights_screen").assertIsDisplayed()
         composeTestRule.onNodeWithText("Categories").performClick()
         composeTestRule.onNodeWithText("Net Worth").performClick()
-        composeTestRule.onNodeWithText("Health & AI").performClick()
+        composeTestRule.onNodeWithText("Career").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("career_tab").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Health").performClick()
         composeTestRule.onNodeWithText("Tune Weights").assertDoesNotExist()
+        composeTestRule.onNodeWithTag("insights_ai_fab").assertIsDisplayed().performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("ai_chat_sheet").assertIsDisplayed()
     }
 
     @Test

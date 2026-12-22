@@ -61,7 +61,7 @@ class WhatsAppBalanceImportTest {
     }
 
     @Test
-    fun whatsappBalanceQueuesAndAppliesOnlyAfterConfirmation() = runBlocking {
+    fun whatsappBalanceAutoUpdatesAndResistsStaleSmsAndOlderReplies() = runBlocking {
         db.dao().upsertTransaction(
             TransactionEntity(
                 amountPaise = 100_000L,
@@ -80,32 +80,32 @@ class WhatsAppBalanceImportTest {
             postTimeMillis = now
         )
         assertTrue(captured)
+        assertTrue(container.preferencesRepository.preferences.first().pendingWhatsAppBalances.isEmpty())
 
-        val pending = container.preferencesRepository.preferences.first().pendingWhatsAppBalances
-        assertEquals(1, pending.size)
-        assertEquals("acct-hdfc", pending.single().accountId)
-        assertEquals(5_000_000L, pending.single().balancePaise)
-
-        // Nothing changes before the user confirms.
-        val before = db.dao().getAccountsOnce().single()
-        assertEquals(
-            -100_000L,
-            AccountingEngine.computeAccountBalancePaise(before, db.dao().getTransactionsOnce())
-        )
-
-        container.financeRepository.applyConfirmedBalance(
-            accountId = pending.single().accountId,
-            balancePaise = pending.single().balancePaise,
-            timestampMillis = pending.single().receivedAtMillis
-        )
-        val confirmed = db.dao().getAccountsOnce().single()
-        assertEquals(BalanceProvenance.DISCOVERED.name, confirmed.balanceProvenance)
+        // Balance is updated immediately without waiting for manual confirmation.
+        val updated = db.dao().getAccountsOnce().single()
+        assertEquals(BalanceProvenance.DISCOVERED.name, updated.balanceProvenance)
         assertEquals(
             5_000_000L,
-            AccountingEngine.computeAccountBalancePaise(confirmed, db.dao().getTransactionsOnce())
+            AccountingEngine.computeAccountBalancePaise(updated, db.dao().getTransactionsOnce())
         )
 
-        // Later transactions still move the balance from the confirmed snapshot.
+        // Older WhatsApp notification must not overwrite the newer snapshot.
+        assertFalse(
+            OpenFinanceNotificationListener.ingestWhatsAppNotification(
+                container = container,
+                pkg = "com.whatsapp",
+                title = "HDFC Bank",
+                messageText = "Your A/c XX1423 balance is INR 99,000.00 as on 21-Dec-26",
+                postTimeMillis = now - 5_000L
+            )
+        )
+        assertEquals(
+            5_000_000L,
+            AccountingEngine.computeAccountBalancePaise(db.dao().getAccountsOnce().single(), db.dao().getTransactionsOnce())
+        )
+
+        // Later transactions still move the balance from the auto-updated snapshot.
         db.dao().upsertTransaction(
             TransactionEntity(
                 amountPaise = 50_000L,
@@ -118,7 +118,39 @@ class WhatsAppBalanceImportTest {
         )
         assertEquals(
             4_950_000L,
-            AccountingEngine.computeAccountBalancePaise(confirmed, db.dao().getTransactionsOnce())
+            AccountingEngine.computeAccountBalancePaise(db.dao().getAccountsOnce().single(), db.dao().getTransactionsOnce())
+        )
+
+        // Older SMS sync must not stomp over the fresher WhatsApp balance.
+        container.financeRepository.syncFromSms(
+            messages = listOf(
+                com.example.domain.engine.SmsMessage(
+                    sender = "AD-HDFCBK-S",
+                    body = "Avl Bal in A/c XX1423 is INR 97,717.48",
+                    timestampMillis = now - 10_000L
+                )
+            ),
+            nowMillis = now + 2_000L
+        )
+        assertEquals(
+            4_950_000L,
+            AccountingEngine.computeAccountBalancePaise(db.dao().getAccountsOnce().single(), db.dao().getTransactionsOnce())
+        )
+
+        // Newer SMS sync still updates the balance normally.
+        container.financeRepository.syncFromSms(
+            messages = listOf(
+                com.example.domain.engine.SmsMessage(
+                    sender = "AD-HDFCBK-S",
+                    body = "Avl Bal in A/c XX1423 is INR 48,000.00",
+                    timestampMillis = now + 10_000L
+                )
+            ),
+            nowMillis = now + 11_000L
+        )
+        assertEquals(
+            4_800_000L,
+            AccountingEngine.computeAccountBalancePaise(db.dao().getAccountsOnce().single(), db.dao().getTransactionsOnce())
         )
     }
 
