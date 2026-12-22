@@ -1147,7 +1147,7 @@ private fun SettingsDetailPane(
                                             headline = summary.account.name,
                                             supporting = "${summary.account.institution.ifBlank { summary.account.type }} · ••${summary.account.lastFourDigits.ifBlank { "—" }} · " +
                                                 when (summary.account.balanceProvenance) {
-                                                    BalanceProvenance.DISCOVERED.name -> "from bank SMS"
+                                                    BalanceProvenance.DISCOVERED.name -> "from bank SMS / WhatsApp"
                                                     BalanceProvenance.RECONCILED.name -> "set earlier, updates on next bank SMS"
                                                     else -> summary.account.balanceProvenance.lowercase()
                                                 },
@@ -1728,7 +1728,7 @@ private fun SettingsDetailPane(
                                 smsLauncher.launch(arrayOf(android.Manifest.permission.READ_SMS, android.Manifest.permission.RECEIVE_SMS))
                             },
                             PermRow(Icons.Filled.Notifications, "Notifications", if (notifGranted) "Bill, EMI and budget reminders can show" else "Off: you won't get bill or EMI reminders", notifGranted, onRequestNotifPermission),
-                            PermRow(Icons.Filled.Notifications, "Payment-app notifications", if (listenerOn) "Reading GPay, PhonePe, Paytm and other payment alerts" else "Optional: catches UPI payments that have no bank SMS", listenerOn, onOpenNotificationListener),
+                            PermRow(Icons.Filled.Notifications, "Payment-app notifications", if (listenerOn) "Reading payment alerts and bank WhatsApp balance replies" else "Optional: catches UPI payments without SMS and bank WhatsApp balances", listenerOn, onOpenNotificationListener),
                             PermRow(Icons.Filled.Email, "Gmail (read-only)", if (p.gmailConnected) "Reading card and bank statement PDFs" else "Optional: exact card bills from e-mailed statements", p.gmailConnected, onConnectGmail)
                         )
                         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -1748,6 +1748,25 @@ private fun SettingsDetailPane(
                                     )
                                 }
                             }
+                            SectionHeader(title = "WhatsApp banking")
+                            ExpressiveSegmentedItem(
+                                index = 0,
+                                count = 1,
+                                headline = "Bank balances from WhatsApp",
+                                supporting = when {
+                                    !listenerOn -> "Turn on Payment-app notifications above first"
+                                    p.whatsappBalanceImportEnabled -> "Reads balance replies from known bank WhatsApp chats and asks before updating an account"
+                                    else -> "Off: WhatsApp balance replies are ignored"
+                                },
+                                leading = { Icon(Icons.Filled.Notifications, contentDescription = null) },
+                                trailing = {
+                                    ExpressiveSwitch(
+                                        checked = p.whatsappBalanceImportEnabled,
+                                        onCheckedChange = viewModel::setWhatsAppBalanceImportEnabled,
+                                        enabled = listenerOn
+                                    )
+                                }
+                            )
                             TextButton(onClick = openAppSettings) { Text("Open Android app settings") }
                         }
                     }
@@ -1761,7 +1780,7 @@ private fun SettingsDetailPane(
                         val rows = listOf(
                             "Version" to version,
                             "Your data" to "Stored only on this phone, in app-private storage. There is no OpenFinance server.",
-                            "What is read" to "Bank SMS on this phone and, if connected, statement e-mails in Gmail (read-only).",
+                            "What is read" to "Bank SMS, allowed payment-app and bank WhatsApp notifications, and connected Gmail statements (read-only).",
                             "AI (optional)" to "Only with your own API keys; you choose what is shared.",
                             "Backups" to "Encrypted Drive or .pwbackup backups you control (Security & Backups). Android's own backup is off.",
                             "Source" to "Open source under GPL-3.0 on GitHub"

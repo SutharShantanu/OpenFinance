@@ -418,6 +418,10 @@ class SettingsViewModel(
         viewModelScope.launch { prefsRepo.toggleNotificationPackage(pkg, enabled) }
     }
 
+    fun setWhatsAppBalanceImportEnabled(enabled: Boolean) {
+        viewModelScope.launch { prefsRepo.setWhatsAppBalanceImportEnabled(enabled) }
+    }
+
     fun updateNotificationCategory(
         budget: Boolean? = null,
         emi: Boolean? = null,

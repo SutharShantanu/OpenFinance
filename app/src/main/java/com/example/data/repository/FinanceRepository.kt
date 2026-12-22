@@ -41,6 +41,7 @@ import com.example.domain.engine.AccountingEngine
 import com.example.domain.engine.SmsInsightEngine
 import com.example.domain.engine.SmsInsights
 import com.example.domain.engine.SmsMessage
+import com.example.domain.engine.WhatsAppBalanceParser
 import com.example.core.util.DateUtils
 import com.example.data.local.entity.AccountType
 import com.example.data.local.entity.BalanceProvenance
@@ -223,6 +224,42 @@ class FinanceRepository(
         val deleted = account.copy(isDeleted = true, updatedAt = System.currentTimeMillis(), revision = account.revision + 1)
         dao.upsertAccount(deleted)
         recordOutbox("Account", deleted.id, "DELETE", "{}", deleted.revision)
+    }
+
+    /** Finds the one active account a bank WhatsApp balance belongs to, or null when ambiguous. */
+    suspend fun matchAccountForWhatsAppBalance(bankName: String, digits: String): AccountEntity? {
+        val accounts = dao.getAccountsOnce().filter { !it.isArchived && !it.isDeleted }
+        val sameBank = accounts.filter {
+            it.institution.isNotBlank() && WhatsAppBalanceParser.bankNamesMatch(it.institution, bankName)
+        }
+        val tail = digits.filter { it.isDigit() }.takeLast(4)
+        if (tail.length >= 3) {
+            val digitsTail = tail.takeLast(3)
+            val matching = accounts.filter { it.lastFourDigits.isNotBlank() && it.lastFourDigits.endsWith(digitsTail) }
+            val bankMatch = matching.filter { it in sameBank }
+            if (bankMatch.isNotEmpty()) return bankMatch.singleOrNull()
+            // A manually added account may not have an institution yet; only use that as a fallback
+            // when the named bank has no competing accounts.
+            return matching.filter { it.institution.isBlank() }.singleOrNull()
+        }
+        return sameBank.singleOrNull()
+    }
+
+    /** Applies a user-confirmed balance snapshot at [timestampMillis] without undoing transactions after it. */
+    suspend fun applyConfirmedBalance(accountId: String, balancePaise: Long, timestampMillis: Long): AccountEntity? {
+        if (balancePaise < 0L) return null
+        val account = dao.getAccountsOnce().firstOrNull { it.id == accountId } ?: return null
+        val transactions = dao.getTransactionsOnce()
+        val computedWithoutOffset = AccountingEngine.computeAccountBalancePaise(
+            account.copy(reconciliationOffsetPaise = 0L),
+            transactions.filter { it.timestampMillis <= timestampMillis }
+        )
+        val updated = account.copy(
+            reconciliationOffsetPaise = balancePaise - computedWithoutOffset,
+            balanceProvenance = BalanceProvenance.DISCOVERED.name
+        )
+        saveAccount(updated)
+        return updated
     }
 
     // Category CRUD

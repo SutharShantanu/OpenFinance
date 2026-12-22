@@ -16,9 +16,12 @@ import com.example.core.security.PinVerification
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
 
 private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(name = "openfinance_prefs")
 private val Context.decoyDataStore: DataStore<Preferences> by preferencesDataStore(name = "openfinance_prefs_decoy")
+private val pendingBalanceJson = Json { ignoreUnknownKeys = true }
 
 enum class ThemeMode(val label: String) {
     SYSTEM("System"),
@@ -46,6 +49,17 @@ enum class AiProviderType(val label: String, val defaultModel: String, val defau
 data class SupportedNotificationApp(
     val packageName: String,
     val appName: String
+)
+
+/** A bank WhatsApp balance waiting for the user to confirm before it changes an account. */
+@Serializable
+data class PendingWhatsAppBalance(
+    val accountId: String,
+    val accountName: String,
+    val bankName: String,
+    val digits: String = "",
+    val balancePaise: Long,
+    val receivedAtMillis: Long
 )
 
 val DEFAULT_SUPPORTED_APPS = listOf(
@@ -116,7 +130,9 @@ data class UserPreferences(
     val dismissedRecurringKeys: Set<String> = emptySet(),
     val dismissedPriceAlertKeys: Set<String> = emptySet(),
     val notifyWarrantyReminders: Boolean = true,
-    val notifyPriceAlerts: Boolean = true
+    val notifyPriceAlerts: Boolean = true,
+    val whatsappBalanceImportEnabled: Boolean = true,
+    val pendingWhatsAppBalances: List<PendingWhatsAppBalance> = emptyList()
 )
 
 class UserPreferencesRepository(
@@ -186,6 +202,8 @@ class UserPreferencesRepository(
         val DISMISSED_PRICE_ALERT_KEYS = stringSetPreferencesKey("dismissed_price_alert_keys")
         val NOTIFY_WARRANTY = booleanPreferencesKey("notify_warranty")
         val NOTIFY_PRICE_ALERTS = booleanPreferencesKey("notify_price_alerts")
+        val WHATSAPP_BALANCE_IMPORT = booleanPreferencesKey("whatsapp_balance_import")
+        val WHATSAPP_PENDING_BALANCES = stringPreferencesKey("whatsapp_pending_balances")
         const val STATEMENT_TPL_PREFIX = "statement_tpl_"
     }
 
@@ -252,7 +270,12 @@ class UserPreferencesRepository(
             dismissedRecurringKeys = prefs[Keys.DISMISSED_RECURRING_KEYS] ?: emptySet(),
             dismissedPriceAlertKeys = prefs[Keys.DISMISSED_PRICE_ALERT_KEYS] ?: emptySet(),
             notifyWarrantyReminders = prefs[Keys.NOTIFY_WARRANTY] ?: true,
-            notifyPriceAlerts = prefs[Keys.NOTIFY_PRICE_ALERTS] ?: true
+            notifyPriceAlerts = prefs[Keys.NOTIFY_PRICE_ALERTS] ?: true,
+            whatsappBalanceImportEnabled = prefs[Keys.WHATSAPP_BALANCE_IMPORT] ?: true,
+            pendingWhatsAppBalances = prefs[Keys.WHATSAPP_PENDING_BALANCES]
+                ?.takeIf { it.isNotBlank() }
+                ?.let { raw -> runCatching { pendingBalanceJson.decodeFromString<List<PendingWhatsAppBalance>>(raw) }.getOrNull() }
+                .orEmpty()
         )
     }
 
@@ -278,6 +301,37 @@ class UserPreferencesRepository(
 
     suspend fun setNotifyPriceAlerts(enabled: Boolean) {
         dataStore.edit { it[Keys.NOTIFY_PRICE_ALERTS] = enabled }
+    }
+
+    suspend fun setWhatsAppBalanceImportEnabled(enabled: Boolean) {
+        dataStore.edit { prefs ->
+            prefs[Keys.WHATSAPP_BALANCE_IMPORT] = enabled
+            if (!enabled) prefs.remove(Keys.WHATSAPP_PENDING_BALANCES)
+        }
+    }
+
+    /** Queues a WhatsApp balance for confirmation, keeping only the latest candidate per account. */
+    suspend fun addPendingWhatsAppBalance(candidate: PendingWhatsAppBalance) {
+        dataStore.edit { prefs ->
+            val current = prefs[Keys.WHATSAPP_PENDING_BALANCES]
+                ?.takeIf { it.isNotBlank() }
+                ?.let { raw -> runCatching { pendingBalanceJson.decodeFromString<List<PendingWhatsAppBalance>>(raw) }.getOrNull() }
+                .orEmpty()
+            val updated = (current.filterNot { it.accountId == candidate.accountId } + candidate).takeLast(8)
+            prefs[Keys.WHATSAPP_PENDING_BALANCES] = pendingBalanceJson.encodeToString(updated)
+        }
+    }
+
+    suspend fun removePendingWhatsAppBalance(accountId: String) {
+        dataStore.edit { prefs ->
+            val current = prefs[Keys.WHATSAPP_PENDING_BALANCES]
+                ?.takeIf { it.isNotBlank() }
+                ?.let { raw -> runCatching { pendingBalanceJson.decodeFromString<List<PendingWhatsAppBalance>>(raw) }.getOrNull() }
+                .orEmpty()
+            val updated = current.filterNot { it.accountId == accountId }
+            if (updated.isEmpty()) prefs.remove(Keys.WHATSAPP_PENDING_BALANCES)
+            else prefs[Keys.WHATSAPP_PENDING_BALANCES] = pendingBalanceJson.encodeToString(updated)
+        }
     }
 
     suspend fun setThemeMode(mode: ThemeMode) {

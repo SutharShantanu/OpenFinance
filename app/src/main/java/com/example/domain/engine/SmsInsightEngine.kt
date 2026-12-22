@@ -119,7 +119,7 @@ object SmsInsightEngine {
     )
 
     private val balanceRegex = Regex(
-        """(?i)(?:(?:avl\.?|available|updated|current|total|clear|closing)\s*bal(?:ance)?(?:\s*(?:is|:|of))?(?:\s+(?:(?!\b(?:INR|Rs\.?|₹|debited|credited|spent|paid|withdrawn)\b)[^.\r\n₹]){0,55}?\s)?|balance\s+(?:as\s+(?:of|on)\s*\S+(?:\s+is)?|is|of|:))\s*$CUR$AMT|(?i)(?:avl\.?|available|updated|current|total|clear|closing)?\s*bal(?:ance)?\s*(?:is|:|=)\s*(?![0-9]{1,2}\s*[-/]\s*[0-9]|[0-9]{1,2}\s*(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)\b)$AMT"""
+        """(?i)(?:(?:avl\.?|available|updated|current|total|clear|closing)\s*bal(?:ance)?(?:\s*(?:is|:|of))?(?:\s+(?:(?!\b(?:INR|Rs\.?|₹|debited|credited|spent|paid|withdrawn)\b)[^.\r\n₹]){0,55}?\s)?|balance\s*(?:as\s+(?:of|on)\s*\S+(?:\s+is)?|is|of|:))\s*$CUR$AMT|(?i)(?:avl\.?|available|updated|current|total|clear|closing)?\s*bal(?:ance)?\s*(?:is|:|=)\s*(?![0-9]{1,2}\s*[-/]\s*[0-9]|[0-9]{1,2}\s*(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)\b)(?:$CUR)?$AMT"""
     )
     private val availLimitRegex = Regex("""(?i)(?:avl\.?|available)\s*(?:credit\s*)?limit\s*(?:is|:|of)?\s*(?:$CUR)?$AMT""")
     private val creditLimitRegex = Regex("""(?i)credit limit.{0,120}?\bto\s*$CUR$AMT""")
@@ -156,6 +156,15 @@ object SmsInsightEngine {
     fun bankForSender(sender: String): String? {
         val header = normalizeHeader(sender) ?: return null
         return bankHeaders.firstOrNull { bh -> bh.headers.any { header.startsWith(it) } }?.bank
+    }
+
+    /** Extracts the balance amount from a bank message; null when no balance phrase is present. */
+    fun extractBalancePaise(text: String): Long? {
+        val body = text.replace('\n', ' ')
+        return balanceRegex.find(body)
+            ?.let { m -> m.groupValues[1].ifBlank { m.groupValues[2] } }
+            ?.takeIf { it.isNotBlank() }
+            ?.let(MoneyFormatter::parseRupeesToPaise)
     }
 
     /** True when the SMS records an actual money movement worth turning into a transaction. */

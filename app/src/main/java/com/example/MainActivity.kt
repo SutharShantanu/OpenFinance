@@ -20,9 +20,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.MenuOpen
 import androidx.compose.material.icons.filled.Menu
+import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -34,6 +36,7 @@ import androidx.compose.material3.ShortNavigationBarArrangement
 import androidx.compose.material3.ShortNavigationBarDefaults
 import androidx.compose.material3.ShortNavigationBarItem
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.WideNavigationRail
 import androidx.compose.material3.WideNavigationRailDefaults
 import androidx.compose.material3.WideNavigationRailItem
@@ -62,6 +65,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.example.data.local.entity.DetectionStatus
+import com.example.data.preferences.PendingWhatsAppBalance
 import com.example.data.preferences.ThemeMode
 import com.example.data.preferences.UserPreferences
 import com.example.ui.AppLockOverlay
@@ -231,7 +235,9 @@ class MainActivity : ComponentActivity() {
                     androidx.compose.runtime.key(decoySession) {
                         OpenFinanceMainShell(
                             factory = activeFactory,
-                            pendingDetectionCount = pendingCount
+                            pendingDetectionCount = pendingCount,
+                            container = activeContainer,
+                            pendingWhatsAppBalances = activePrefs.pendingWhatsAppBalances
                         )
                         com.example.ui.ReleaseSheetsHost(activeContainer.preferencesRepository)
                     }
@@ -253,7 +259,9 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun OpenFinanceMainShell(
     factory: OpenFinanceViewModelFactory,
-    pendingDetectionCount: Int
+    pendingDetectionCount: Int,
+    container: AppContainer,
+    pendingWhatsAppBalances: List<PendingWhatsAppBalance>
 ) {
     val navController = rememberNavController()
     val backStackEntry by navController.currentBackStackEntryAsState()
@@ -453,5 +461,68 @@ private fun OpenFinanceMainShell(
                 }
             }
         }
+    }
+
+    pendingWhatsAppBalances.firstOrNull()?.let { pending ->
+        var applying by remember(pending.accountId, pending.receivedAtMillis) { mutableStateOf(false) }
+        val receivedLabel = remember(pending.receivedAtMillis) {
+            java.text.SimpleDateFormat("d MMM, h:mm a", java.util.Locale.getDefault())
+                .format(java.util.Date(pending.receivedAtMillis))
+        }
+        val accountLabel = pending.accountName +
+            if (pending.digits.isNotBlank()) " (••${pending.digits.takeLast(4)})" else ""
+        AlertDialog(
+            onDismissRequest = {
+                if (!applying) {
+                    coroutineScope.launch {
+                        container.preferencesRepository.removePendingWhatsAppBalance(pending.accountId)
+                    }
+                }
+            },
+            icon = { Icon(Icons.Filled.Notifications, contentDescription = null) },
+            title = { Text("Update ${pending.accountName}?") },
+            text = {
+                Text(
+                    "${pending.bankName} sent a WhatsApp reply at $receivedLabel showing " +
+                        "${com.example.core.util.MoneyFormatter.formatPaise(pending.balancePaise)} for $accountLabel.\n\n" +
+                        "Confirm only if it came from your bank's official WhatsApp account."
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = !applying,
+                    onClick = {
+                        applying = true
+                        coroutineScope.launch {
+                            try {
+                                container.financeRepository.applyConfirmedBalance(
+                                    accountId = pending.accountId,
+                                    balancePaise = pending.balancePaise,
+                                    timestampMillis = pending.receivedAtMillis
+                                )
+                                container.preferencesRepository.removePendingWhatsAppBalance(pending.accountId)
+                                com.example.platform.widgets.OpenFinanceWidgets.updateAll(container.appContext)
+                            } catch (e: kotlinx.coroutines.CancellationException) {
+                                throw e
+                            } catch (e: Exception) {
+                                android.util.Log.e("OpenFinance", "WhatsApp balance update failed", e)
+                            } finally {
+                                applying = false
+                            }
+                        }
+                    }
+                ) { Text("Update balance") }
+            },
+            dismissButton = {
+                TextButton(
+                    enabled = !applying,
+                    onClick = {
+                        coroutineScope.launch {
+                            container.preferencesRepository.removePendingWhatsAppBalance(pending.accountId)
+                        }
+                    }
+                ) { Text("Not now") }
+            }
+        )
     }
 }
