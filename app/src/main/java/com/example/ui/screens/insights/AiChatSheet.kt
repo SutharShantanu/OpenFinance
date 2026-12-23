@@ -58,7 +58,6 @@ import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material.icons.filled.SmartToy
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.DropdownMenu
@@ -102,6 +101,9 @@ import com.example.platform.files.DocumentText
 import com.example.ui.components.ConfirmDestructiveDialog
 import com.example.ui.components.ExpressiveLoadingIndicator
 import com.example.ui.components.ExpressiveShapeSeat
+import com.example.R
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.painterResource
 import com.example.ui.components.MarkdownText
 import com.example.ui.theme.ExpressiveHaptic
 import com.example.ui.theme.ExpressiveShapes
@@ -147,12 +149,14 @@ internal fun FloatingAiButton(
                 }
             ) {
                 Icon(
-                    imageVector = Icons.Filled.SmartToy,
+                    painter = painterResource(R.drawable.ic_gemini),
+                    tint = Color.Unspecified,
                     contentDescription = "Open AI assistant chat"
                 )
             }
             else -> Icon(
-                imageVector = Icons.Filled.SmartToy,
+                painter = painterResource(R.drawable.ic_gemini),
+                    tint = Color.Unspecified,
                 contentDescription = "Open AI assistant chat"
             )
         }
@@ -312,7 +316,7 @@ internal fun AiChatBottomSheet(
                         contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
                         size = 38.dp
                     ) {
-                        Icon(Icons.Filled.SmartToy, contentDescription = null, modifier = Modifier.size(19.dp))
+                        Icon(painterResource(R.drawable.ic_gemini), contentDescription = null, tint = Color.Unspecified, modifier = Modifier.size(19.dp))
                     }
                     Spacer(Modifier.width(4.dp))
                     Column(modifier = Modifier.weight(1f)) {
@@ -415,7 +419,7 @@ internal fun AiChatBottomSheet(
                                 contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
                                 size = 64.dp
                             ) {
-                                Icon(Icons.Filled.SmartToy, contentDescription = null, modifier = Modifier.size(30.dp))
+                                Icon(painterResource(R.drawable.ic_gemini), contentDescription = null, tint = Color.Unspecified, modifier = Modifier.size(30.dp))
                             }
                             Text(
                                 "Ask anything about your money",
@@ -488,9 +492,9 @@ internal fun AiChatBottomSheet(
                                 contentAlignment = Alignment.Center
                             ) {
                                 Icon(
-                                    Icons.Filled.SmartToy,
+                                    painterResource(R.drawable.ic_gemini),
                                     contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                    tint = Color.Unspecified,
                                     modifier = Modifier.size(16.dp)
                                 )
                             }
@@ -1003,9 +1007,9 @@ private fun BotChatMessageBubble(
             contentAlignment = Alignment.Center
         ) {
             Icon(
-                Icons.Filled.SmartToy,
+                painterResource(R.drawable.ic_gemini),
                 contentDescription = null,
-                tint = if (turn.isError) MaterialTheme.colorScheme.onErrorContainer else MaterialTheme.colorScheme.onPrimaryContainer,
+                tint = if (turn.isError) MaterialTheme.colorScheme.onErrorContainer else Color.Unspecified,
                 modifier = Modifier.size(16.dp)
             )
         }
