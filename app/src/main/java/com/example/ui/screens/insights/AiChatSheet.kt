@@ -8,10 +8,20 @@ package com.example.ui.screens.insights
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -19,14 +29,17 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
@@ -34,19 +47,28 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
+import androidx.compose.material.icons.filled.AddComment
 import androidx.compose.material.icons.filled.AttachFile
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.DeleteOutline
-import androidx.compose.material.icons.filled.DeleteSweep
 import androidx.compose.material.icons.filled.Description
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.SmartToy
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.FloatingActionButtonDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -71,6 +93,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -99,13 +122,54 @@ private val QUICK_PROMPTS = listOf(
 )
 
 @Composable
+internal fun FloatingAiButton(
+    loading: Boolean,
+    hasConversation: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    FloatingActionButton(
+        onClick = onClick,
+        shape = RoundedCornerShape(18.dp),
+        containerColor = MaterialTheme.colorScheme.tertiaryContainer,
+        contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
+        elevation = FloatingActionButtonDefaults.elevation(defaultElevation = 4.dp),
+        modifier = modifier.testTag("insights_ai_fab")
+    ) {
+        when {
+            loading -> ExpressiveLoadingIndicator(size = 24.dp, contained = false)
+            hasConversation -> BadgedBox(
+                badge = {
+                    Badge(
+                        containerColor = MaterialTheme.colorScheme.primary,
+                        contentColor = MaterialTheme.colorScheme.onPrimary
+                    )
+                }
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.SmartToy,
+                    contentDescription = "Open AI assistant chat"
+                )
+            }
+            else -> Icon(
+                imageVector = Icons.Filled.SmartToy,
+                contentDescription = "Open AI assistant chat"
+            )
+        }
+    }
+}
+
+@Composable
 internal fun AiChatBottomSheet(
     state: InsightsUiState,
     onAskAi: (String, AttachedDocument?) -> Unit,
     onClearChat: () -> Unit,
     onDeleteTurn: (Long) -> Unit,
     onOpenAiSettings: () -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    onNewChat: () -> Unit = onClearChat,
+    onSelectThread: (String) -> Unit = {},
+    onDeleteThread: (String) -> Unit = {}
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -117,10 +181,27 @@ internal fun AiChatBottomSheet(
     var attachment by remember { mutableStateOf<AttachedDocument?>(null) }
     var attachError by remember { mutableStateOf<String?>(null) }
     var reading by remember { mutableStateOf(false) }
-    var confirmClear by remember { mutableStateOf(false) }
+    var deletingThread by remember { mutableStateOf<AiChatThread?>(null) }
+    var showHistoryDrawer by remember { mutableStateOf(false) }
+    var historySearchOpen by remember { mutableStateOf(false) }
+    var historyQuery by remember { mutableStateOf("") }
     var copiedMessage by remember { mutableStateOf<String?>(null) }
 
     val aiReady = state.prefs.aiEnabled && state.prefs.hasAiKey
+
+    fun startFreshChat() {
+        haptic(ExpressiveHaptic.Tap)
+        questionText = ""
+        attachment = null
+        attachError = null
+        onNewChat()
+        showHistoryDrawer = false
+        copiedMessage = "New chat started"
+    }
+
+    BackHandler(enabled = showHistoryDrawer) {
+        showHistoryDrawer = false
+    }
 
     val pickDocument = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocument()
@@ -176,77 +257,105 @@ internal fun AiChatBottomSheet(
         dragHandle = null,
         modifier = Modifier.testTag("ai_chat_sheet")
     ) {
-        Column(
+        Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .fillMaxHeight(0.92f)
                 .navigationBarsPadding()
                 .imePadding()
         ) {
-            // Sheet drag pill
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = 10.dp, bottom = 4.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                Surface(
-                    shape = CircleShape,
-                    color = MaterialTheme.colorScheme.outlineVariant,
-                    modifier = Modifier.size(width = 36.dp, height = 4.dp)
-                ) {}
-            }
-
-            // Chat header
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                ExpressiveShapeSeat(
-                    seed = "openfinance_bot",
-                    containerColor = MaterialTheme.colorScheme.primaryContainer,
-                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                    size = 40.dp
+            Column(modifier = Modifier.fillMaxSize()) {
+                // Sheet drag pill
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 10.dp, bottom = 4.dp),
+                    contentAlignment = Alignment.Center
                 ) {
-                    Icon(Icons.Filled.SmartToy, contentDescription = null, modifier = Modifier.size(20.dp))
+                    Surface(
+                        shape = CircleShape,
+                        color = MaterialTheme.colorScheme.outlineVariant,
+                        modifier = Modifier.size(width = 36.dp, height = 4.dp)
+                    ) {}
                 }
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        "OpenFinance Bot",
-                        style = MaterialTheme.typography.titleMediumEmphasized,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Text(
-                        text = when {
-                            copiedMessage != null -> copiedMessage!!
-                            state.aiLoading -> "Analyzing your numbers…"
-                            aiReady -> "Private chat · ${state.prefs.aiProvider.label}"
-                            else -> "API key needed · saved on device"
+
+                // Chat header
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 8.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    IconButton(
+                        onClick = {
+                            haptic(ExpressiveHaptic.Tap)
+                            showHistoryDrawer = true
                         },
-                        style = MaterialTheme.typography.labelSmall,
-                        color = if (copiedMessage != null) MaterialTheme.colorScheme.primary
-                        else MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-                if (state.aiChat.isNotEmpty()) {
-                    IconButton(onClick = { confirmClear = true }) {
-                        Icon(Icons.Filled.DeleteSweep, contentDescription = "Clear chat")
+                        modifier = Modifier.testTag("ai_chat_history_button")
+                    ) {
+                        if (state.aiThreads.isNotEmpty()) {
+                            BadgedBox(
+                                badge = {
+                                    Badge(containerColor = MaterialTheme.colorScheme.primary)
+                                }
+                            ) {
+                                Icon(Icons.Filled.Menu, contentDescription = "Previous chats")
+                            }
+                        } else {
+                            Icon(Icons.Filled.Menu, contentDescription = "Previous chats")
+                        }
+                    }
+                    ExpressiveShapeSeat(
+                        seed = "openfinance_bot",
+                        containerColor = MaterialTheme.colorScheme.primaryContainer,
+                        contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                        size = 38.dp
+                    ) {
+                        Icon(Icons.Filled.SmartToy, contentDescription = null, modifier = Modifier.size(19.dp))
+                    }
+                    Spacer(Modifier.width(4.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            "OpenFinance Bot",
+                            style = MaterialTheme.typography.titleMediumEmphasized,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = when {
+                                copiedMessage != null -> copiedMessage!!
+                                state.aiLoading -> "Analyzing your numbers…"
+                                state.aiChat.isEmpty() && aiReady -> "New chat · ${state.prefs.aiProvider.label}"
+                                aiReady -> "Private chat · ${state.prefs.aiProvider.label}"
+                                else -> "API key needed · saved on device"
+                            },
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (copiedMessage != null) MaterialTheme.colorScheme.primary
+                            else MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    if (state.aiChat.isNotEmpty() || questionText.isNotBlank() || attachment != null || attachError != null) {
+                        IconButton(
+                            enabled = !state.aiLoading,
+                            onClick = { startFreshChat() },
+                            modifier = Modifier.testTag("ai_new_chat_button")
+                        ) {
+                            Icon(Icons.Filled.AddComment, contentDescription = "Start new chat")
+                        }
+                    }
+                    IconButton(onClick = {
+                        onDismiss()
+                        onOpenAiSettings()
+                    }) {
+                        Icon(Icons.Filled.Settings, contentDescription = "AI settings")
+                    }
+                    IconButton(onClick = onDismiss) {
+                        Icon(Icons.Filled.Close, contentDescription = "Close chat")
                     }
                 }
-                IconButton(onClick = {
-                    onDismiss()
-                    onOpenAiSettings()
-                }) {
-                    Icon(Icons.Filled.Settings, contentDescription = "AI settings")
-                }
-                IconButton(onClick = onDismiss) {
-                    Icon(Icons.Filled.Close, contentDescription = "Close chat")
-                }
-            }
 
             if (!aiReady) {
                 Surface(
@@ -346,13 +455,21 @@ internal fun AiChatBottomSheet(
                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             UserChatMessageBubble(
                                 turn = turn,
+                                loading = state.aiLoading,
                                 onCopy = { copyText("Question", turn.question) },
+                                onEdit = {
+                                    questionText = turn.question
+                                    haptic(ExpressiveHaptic.Tap)
+                                },
+                                onRetry = { if (!state.aiLoading) send(turn.question) },
                                 onDelete = { onDeleteTurn(turn.atMillis) }
                             )
                             BotChatMessageBubble(
                                 turn = turn,
+                                loading = state.aiLoading,
                                 onCopy = { copyText("AI reply", turn.answer) },
-                                onRetry = { if (!state.aiLoading) send(turn.question) }
+                                onRetry = { if (!state.aiLoading) send(turn.question) },
+                                onDelete = { onDeleteTurn(turn.atMillis) }
                             )
                         }
                     }
@@ -499,58 +616,342 @@ internal fun AiChatBottomSheet(
                     )
                 }
             }
+            }
+
+            // Scrim behind the previous-chats drawer
+            androidx.compose.animation.AnimatedVisibility(
+                visible = showHistoryDrawer,
+                enter = fadeIn(),
+                exit = fadeOut()
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(MaterialTheme.colorScheme.scrim.copy(alpha = 0.36f))
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null
+                        ) { showHistoryDrawer = false }
+                )
+            }
+
+            // ChatGPT-style previous-chats drawer sliding in from the left
+            androidx.compose.animation.AnimatedVisibility(
+                visible = showHistoryDrawer,
+                enter = slideInHorizontally(initialOffsetX = { -it }) + fadeIn(),
+                exit = slideOutHorizontally(targetOffsetX = { -it }) + fadeOut(),
+                modifier = Modifier.align(Alignment.CenterStart)
+            ) {
+                AiChatHistoryDrawer(
+                    threads = state.aiThreads,
+                    activeThreadId = state.activeAiThreadId,
+                    searchOpen = historySearchOpen,
+                    query = historyQuery,
+                    onToggleSearch = {
+                        historySearchOpen = !historySearchOpen
+                        if (!historySearchOpen) historyQuery = ""
+                    },
+                    onQueryChange = { historyQuery = it },
+                    onSelectThread = { id ->
+                        haptic(ExpressiveHaptic.Tap)
+                        onSelectThread(id)
+                        showHistoryDrawer = false
+                    },
+                    onDeleteThread = { thread -> deletingThread = thread },
+                    onNewChat = { startFreshChat() },
+                    modifier = Modifier
+                        .fillMaxHeight()
+                        .fillMaxWidth(0.82f)
+                        .widthIn(max = 320.dp)
+                )
+            }
         }
     }
 
-    if (confirmClear) {
+    deletingThread?.let { thread ->
         ConfirmDestructiveDialog(
-            title = "Clear chat history?",
-            message = "This removes all ${state.aiChat.size} saved conversation turn(s) from this phone.",
+            title = "Delete chat?",
+            message = "This removes \"${thread.title}\" (${thread.turns.size} turn(s)) from this phone.",
+            confirmLabel = "Delete",
             onConfirm = {
-                confirmClear = false
-                onClearChat()
+                deletingThread = null
+                onDeleteThread(thread.id)
+                copiedMessage = "Chat deleted"
             },
-            onDismiss = { confirmClear = false }
+            onDismiss = { deletingThread = null }
         )
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun AiChatHistoryDrawer(
+    threads: List<AiChatThread>,
+    activeThreadId: String?,
+    searchOpen: Boolean,
+    query: String,
+    onToggleSearch: () -> Unit,
+    onQueryChange: (String) -> Unit,
+    onSelectThread: (String) -> Unit,
+    onDeleteThread: (AiChatThread) -> Unit,
+    onNewChat: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val haptic = rememberHaptics()
+    val filtered = remember(threads, query) {
+        val q = query.trim().lowercase(Locale.getDefault())
+        if (q.isEmpty()) threads
+        else threads.filter { t ->
+            t.title.lowercase(Locale.getDefault()).contains(q) ||
+                t.turns.any { it.question.lowercase(Locale.getDefault()).contains(q) }
+        }
+    }
+
+    Surface(
+        shape = RoundedCornerShape(topEnd = 28.dp, bottomEnd = 28.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        tonalElevation = 4.dp,
+        shadowElevation = 8.dp,
+        modifier = modifier.testTag("ai_chat_history_drawer")
+    ) {
+        Column(modifier = Modifier.fillMaxSize()) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 20.dp, end = 12.dp, top = 18.dp, bottom = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(
+                    "OpenFinance Bot",
+                    style = MaterialTheme.typography.titleLargeEmphasized,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+                IconButton(onClick = onToggleSearch) {
+                    Icon(
+                        if (searchOpen) Icons.Filled.Close else Icons.Filled.Search,
+                        contentDescription = if (searchOpen) "Close search" else "Search chats"
+                    )
+                }
+            }
+
+            if (searchOpen) {
+                OutlinedTextField(
+                    value = query,
+                    onValueChange = onQueryChange,
+                    placeholder = { Text("Search chats…", style = MaterialTheme.typography.bodySmall) },
+                    singleLine = true,
+                    shape = RoundedCornerShape(24.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 4.dp)
+                )
+            }
+
+            HorizontalDivider(
+                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
+                modifier = Modifier.padding(top = 6.dp)
+            )
+
+            if (filtered.isEmpty()) {
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                        .padding(24.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = if (threads.isEmpty()) "Previous chats will appear here." else "No matching chats.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.Center
+                    )
+                }
+            } else {
+                LazyColumn(
+                    modifier = Modifier.weight(1f),
+                    contentPadding = PaddingValues(vertical = 8.dp, horizontal = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    items(filtered, key = { it.id }) { thread ->
+                        val isActive = thread.id == activeThreadId
+                        var menuOpen by remember { mutableStateOf(false) }
+                        Box {
+                            Surface(
+                                shape = RoundedCornerShape(14.dp),
+                                color = if (isActive) MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.7f)
+                                else MaterialTheme.colorScheme.surfaceContainerLow,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .combinedClickable(
+                                        onClick = { onSelectThread(thread.id) },
+                                        onLongClick = {
+                                            haptic(ExpressiveHaptic.Tap)
+                                            menuOpen = true
+                                        }
+                                    )
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                        Text(
+                                            text = thread.title,
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            fontWeight = if (isActive) FontWeight.SemiBold else FontWeight.Normal,
+                                            color = if (isActive) MaterialTheme.colorScheme.onSecondaryContainer
+                                            else MaterialTheme.colorScheme.onSurface,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        Text(
+                                            text = "${thread.turns.size} ${if (thread.turns.size == 1) "turn" else "turns"} · ${formatChatDate(thread.updatedAtMillis)}",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 1
+                                        )
+                                    }
+                                    if (isActive) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(8.dp)
+                                                .background(MaterialTheme.colorScheme.primary, CircleShape)
+                                        )
+                                    }
+                                }
+                            }
+                            DropdownMenu(
+                                expanded = menuOpen,
+                                onDismissRequest = { menuOpen = false }
+                            ) {
+                                DropdownMenuItem(
+                                    text = { Text("Delete chat", color = MaterialTheme.colorScheme.error) },
+                                    leadingIcon = {
+                                        Icon(
+                                            Icons.Filled.DeleteOutline,
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.error
+                                        )
+                                    },
+                                    onClick = {
+                                        menuOpen = false
+                                        onDeleteThread(thread)
+                                    }
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 14.dp)
+            ) {
+                FilledTonalButton(
+                    onClick = onNewChat,
+                    shape = CircleShape,
+                    contentPadding = PaddingValues(horizontal = 20.dp, vertical = 12.dp),
+                    modifier = Modifier.testTag("ai_drawer_new_chat_button")
+                ) {
+                    Icon(Icons.Filled.AddComment, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text("New chat", style = MaterialTheme.typography.labelLarge)
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun UserChatMessageBubble(
     turn: AiChatTurn,
+    loading: Boolean,
     onCopy: () -> Unit,
+    onEdit: () -> Unit,
+    onRetry: () -> Unit,
     onDelete: () -> Unit
 ) {
+    val haptic = rememberHaptics()
+    var menuExpanded by remember { mutableStateOf(false) }
+
     Column(
         modifier = Modifier.fillMaxWidth(),
         horizontalAlignment = Alignment.End
     ) {
-        Surface(
-            shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp, bottomStart = 20.dp, bottomEnd = 6.dp),
-            color = MaterialTheme.colorScheme.primary,
-            contentColor = MaterialTheme.colorScheme.onPrimary,
-            modifier = Modifier.widthIn(max = 300.dp)
-        ) {
-            Column(
-                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
+        Box {
+            Surface(
+                shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp, bottomStart = 20.dp, bottomEnd = 6.dp),
+                color = MaterialTheme.colorScheme.primary,
+                contentColor = MaterialTheme.colorScheme.onPrimary,
+                modifier = Modifier
+                    .widthIn(max = 300.dp)
+                    .combinedClickable(
+                        onClick = {},
+                        onLongClick = {
+                            haptic(ExpressiveHaptic.Tap)
+                            menuExpanded = true
+                        }
+                    )
             ) {
-                if (turn.attachmentName.isNotBlank()) {
-                    Surface(
-                        shape = RoundedCornerShape(8.dp),
-                        color = MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.16f)
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                Column(
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    if (turn.attachmentName.isNotBlank()) {
+                        Surface(
+                            shape = RoundedCornerShape(8.dp),
+                            color = MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.16f)
                         ) {
-                            Icon(Icons.Filled.Description, contentDescription = null, modifier = Modifier.size(14.dp))
-                            Text(turn.attachmentName, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Row(
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Icon(Icons.Filled.Description, contentDescription = null, modifier = Modifier.size(14.dp))
+                                Text(turn.attachmentName, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
                         }
                     }
+                    Text(turn.question, style = MaterialTheme.typography.bodyMedium)
                 }
-                Text(turn.question, style = MaterialTheme.typography.bodyMedium)
+            }
+            DropdownMenu(
+                expanded = menuExpanded,
+                onDismissRequest = { menuExpanded = false }
+            ) {
+                DropdownMenuItem(
+                    text = { Text("Copy message") },
+                    leadingIcon = { Icon(Icons.Filled.ContentCopy, contentDescription = null) },
+                    onClick = { menuExpanded = false; onCopy() }
+                )
+                DropdownMenuItem(
+                    text = { Text("Edit & resend") },
+                    leadingIcon = { Icon(Icons.Filled.Edit, contentDescription = null) },
+                    onClick = { menuExpanded = false; onEdit() }
+                )
+                DropdownMenuItem(
+                    text = { Text("Retry") },
+                    enabled = !loading,
+                    leadingIcon = { Icon(Icons.Filled.Refresh, contentDescription = null) },
+                    onClick = { menuExpanded = false; onRetry() }
+                )
+                DropdownMenuItem(
+                    text = { Text("Delete turn", color = MaterialTheme.colorScheme.error) },
+                    leadingIcon = {
+                        Icon(Icons.Filled.DeleteOutline, contentDescription = null, tint = MaterialTheme.colorScheme.error)
+                    },
+                    onClick = { menuExpanded = false; onDelete() }
+                )
             }
         }
         Row(
@@ -575,12 +976,18 @@ private fun UserChatMessageBubble(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun BotChatMessageBubble(
     turn: AiChatTurn,
+    loading: Boolean,
     onCopy: () -> Unit,
-    onRetry: () -> Unit
+    onRetry: () -> Unit,
+    onDelete: () -> Unit
 ) {
+    val haptic = rememberHaptics()
+    var menuExpanded by remember { mutableStateOf(false) }
+
     Row(
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.Bottom,
@@ -602,12 +1009,20 @@ private fun BotChatMessageBubble(
                 modifier = Modifier.size(16.dp)
             )
         }
-        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Box(modifier = Modifier.weight(1f)) {
             Surface(
                 shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp, bottomStart = 6.dp, bottomEnd = 20.dp),
                 color = if (turn.isError) MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.surfaceContainerHigh,
                 contentColor = if (turn.isError) MaterialTheme.colorScheme.onErrorContainer else MaterialTheme.colorScheme.onSurface,
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .combinedClickable(
+                        onClick = {},
+                        onLongClick = {
+                            haptic(ExpressiveHaptic.Tap)
+                            menuExpanded = true
+                        }
+                    )
             ) {
                 Column(
                     modifier = Modifier.padding(14.dp),
@@ -653,10 +1068,37 @@ private fun BotChatMessageBubble(
                     }
                 }
             }
+            DropdownMenu(
+                expanded = menuExpanded,
+                onDismissRequest = { menuExpanded = false }
+            ) {
+                DropdownMenuItem(
+                    text = { Text("Copy reply") },
+                    leadingIcon = { Icon(Icons.Filled.ContentCopy, contentDescription = null) },
+                    onClick = { menuExpanded = false; onCopy() }
+                )
+                DropdownMenuItem(
+                    text = { Text("Retry") },
+                    enabled = !loading,
+                    leadingIcon = { Icon(Icons.Filled.Refresh, contentDescription = null) },
+                    onClick = { menuExpanded = false; onRetry() }
+                )
+                DropdownMenuItem(
+                    text = { Text("Delete turn", color = MaterialTheme.colorScheme.error) },
+                    leadingIcon = {
+                        Icon(Icons.Filled.DeleteOutline, contentDescription = null, tint = MaterialTheme.colorScheme.error)
+                    },
+                    onClick = { menuExpanded = false; onDelete() }
+                )
+            }
         }
     }
 }
 
 private fun formatChatTime(millis: Long): String = runCatching {
     SimpleDateFormat("h:mm a", Locale.getDefault()).format(Date(millis))
+}.getOrDefault("")
+
+private fun formatChatDate(millis: Long): String = runCatching {
+    if (millis <= 0L) "" else SimpleDateFormat("d MMM, h:mm a", Locale.getDefault()).format(Date(millis))
 }.getOrDefault("")

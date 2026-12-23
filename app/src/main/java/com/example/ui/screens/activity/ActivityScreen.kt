@@ -146,16 +146,22 @@ import com.example.ui.theme.rememberHaptics
 import java.util.Calendar
 
 @Composable
-fun ActivityScreen(viewModel: ActivityViewModel) {
+fun ActivityScreen(
+    viewModel: ActivityViewModel,
+    onFabMenuExpandedChange: (Boolean) -> Unit = {},
+    onFabIsMenuChange: (Boolean) -> Unit = {}
+) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val aiCategorizing by viewModel.aiCategorizing.collectAsStateWithLifecycle()
     val aiProgress by viewModel.aiProgress.collectAsStateWithLifecycle()
     val haptic = rememberHaptics()
     val finColors = LocalFinancialColors.current
 
-    var subTab by remember { mutableIntStateOf(0) } // 0=Transactions, 1=Review, 2=Categories
+    var subTab by remember { mutableIntStateOf(0) } // 0=Transactions, 1=Review, 2=Categories, 3=IOUs
     var filtersExpanded by remember { mutableStateOf(false) }
     var fabExpanded by remember { mutableStateOf(false) }
+    LaunchedEffect(fabExpanded) { onFabMenuExpandedChange(fabExpanded) }
+    LaunchedEffect(subTab) { onFabIsMenuChange(subTab != 3) }
     var showDatePicker by remember { mutableStateOf(false) }
 
     var editingTx by remember { mutableStateOf<TransactionEntity?>(null) }

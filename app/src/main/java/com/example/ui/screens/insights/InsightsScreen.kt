@@ -114,7 +114,8 @@ import kotlin.math.roundToInt
 fun InsightsScreen(
     viewModel: InsightsViewModel,
     onOpenAiSettings: () -> Unit,
-    onOpenSalarySettings: () -> Unit = {}
+    onOpenSalarySettings: () -> Unit = {},
+    showFloatingAiButton: Boolean = true
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
@@ -204,37 +205,15 @@ fun InsightsScreen(
         containerColor = MaterialTheme.colorScheme.background,
         snackbarHost = { SnackbarHost(snackbarHostState) },
         floatingActionButton = {
-            FloatingActionButton(
-                onClick = {
-                    haptic(ExpressiveHaptic.Tap)
-                    showAiChat = true
-                },
-                shape = RoundedCornerShape(18.dp),
-                containerColor = MaterialTheme.colorScheme.tertiaryContainer,
-                contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
-                elevation = FloatingActionButtonDefaults.elevation(defaultElevation = 4.dp),
-                modifier = Modifier.testTag("insights_ai_fab")
-            ) {
-                when {
-                    state.aiLoading -> ExpressiveLoadingIndicator(size = 24.dp, contained = false)
-                    state.aiChat.isNotEmpty() -> BadgedBox(
-                        badge = {
-                            Badge(
-                                containerColor = MaterialTheme.colorScheme.primary,
-                                contentColor = MaterialTheme.colorScheme.onPrimary
-                            )
-                        }
-                    ) {
-                        Icon(
-                            imageVector = Icons.Filled.SmartToy,
-                            contentDescription = "Open AI assistant chat"
-                        )
+            if (showFloatingAiButton) {
+                FloatingAiButton(
+                    loading = state.aiLoading,
+                    hasConversation = state.aiChat.isNotEmpty(),
+                    onClick = {
+                        haptic(ExpressiveHaptic.Tap)
+                        showAiChat = true
                     }
-                    else -> Icon(
-                        imageVector = Icons.Filled.SmartToy,
-                        contentDescription = "Open AI assistant chat"
-                    )
-                }
+                )
             }
         },
         topBar = {
@@ -334,12 +313,15 @@ fun InsightsScreen(
         }
     }
 
-    if (showAiChat) {
+    if (showFloatingAiButton && showAiChat) {
         AiChatBottomSheet(
             state = state,
             onAskAi = { q, doc -> viewModel.askAi(q, doc) },
             onClearChat = viewModel::clearAiChat,
             onDeleteTurn = viewModel::deleteAiTurn,
+            onNewChat = viewModel::startNewAiChat,
+            onSelectThread = viewModel::selectAiThread,
+            onDeleteThread = viewModel::deleteAiThread,
             onOpenAiSettings = onOpenAiSettings,
             onDismiss = { showAiChat = false }
         )

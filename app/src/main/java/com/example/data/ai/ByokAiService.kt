@@ -325,6 +325,7 @@ class ByokAiService {
                     )
                 )
             )
+            put("generationConfig", JSONObject().put("maxOutputTokens", 4096))
         }
         val request = Request.Builder()
             .url(url)
@@ -332,14 +333,7 @@ class ByokAiService {
             .post(bodyJson.toString().toRequestBody("application/json".toMediaType()))
             .build()
 
-        return executeAndParse(request) { json ->
-            json.optJSONArray("candidates")
-                ?.optJSONObject(0)
-                ?.optJSONObject("content")
-                ?.optJSONArray("parts")
-                ?.optJSONObject(0)
-                ?.optString("text")
-        }
+        return executeAndParse(request, ::extractGeminiAnswerText)
     }
 
     private suspend fun callOpenAiCompatible(
@@ -478,6 +472,23 @@ class ByokAiService {
             AiInsightResult.Failure("Network error reaching AI provider: ${e.localizedMessage ?: "Check connection"}")
         }
     }
+}
+
+/** Joins all non-thought text parts from a Gemini generateContent response so multi-part answers aren't truncated. */
+internal fun extractGeminiAnswerText(json: JSONObject): String? {
+    val parts = json.optJSONArray("candidates")
+        ?.optJSONObject(0)
+        ?.optJSONObject("content")
+        ?.optJSONArray("parts")
+        ?: return null
+    val out = StringBuilder()
+    for (i in 0 until parts.length()) {
+        val part = parts.optJSONObject(i) ?: continue
+        if (part.optBoolean("thought", false)) continue
+        val text = part.optString("text")
+        if (text.isNotEmpty()) out.append(text)
+    }
+    return out.toString().takeIf { it.isNotBlank() }
 }
 
 /** Pulls the {"payee": "category id"} object out of a model reply, keeping only known category ids. */

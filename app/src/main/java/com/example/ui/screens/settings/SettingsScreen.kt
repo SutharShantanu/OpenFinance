@@ -1178,7 +1178,6 @@ private fun SettingsDetailPane(
                                     }
                                     cs.card.id to (emis.size to emis.sumOf { com.example.domain.engine.LoanEmiCalculator.effectiveOutstandingPaise(it) })
                                 }
-                                val totalDuePaise = cards.sumOf { it.currentOutstandingPaise }
                                 val totalLimitPaise = cards.sumOf { it.card.creditLimitPaise.coerceAtLeast(0L) }
                                 val totalUsedPaise = cards.sumOf { it.currentOutstandingPaise + (emiByCard[it.card.id]?.second ?: 0L) }
                                 val totalPct = if (totalLimitPaise > 0L) ((totalUsedPaise * 100L) / totalLimitPaise).toInt() else 0
@@ -1195,12 +1194,12 @@ private fun SettingsDetailPane(
                                             verticalArrangement = Arrangement.spacedBy(8.dp)
                                         ) {
                                             Text(
-                                                "TOTAL CARD DUE · ${cards.size} CARD${if (cards.size == 1) "" else "S"}",
+                                                "TOTAL LIMIT USED · ${cards.size} CARD${if (cards.size == 1) "" else "S"}",
                                                 style = com.example.ui.theme.ExpressiveTextStyles.eyebrow,
                                                 color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f)
                                             )
                                             AmountText(
-                                                paise = totalDuePaise,
+                                                paise = totalUsedPaise,
                                                 masked = p.hideBalances,
                                                 style = MaterialTheme.typography.displaySmallEmphasized,
                                                 color = MaterialTheme.colorScheme.onPrimaryContainer
@@ -2223,7 +2222,7 @@ private fun CardSummaryRow(
                         overflow = TextOverflow.Ellipsis
                     )
                     AmountText(
-                        paise = cs.currentOutstandingPaise,
+                        paise = used,
                         masked = masked,
                         style = MaterialTheme.typography.titleLargeEmphasized
                     )

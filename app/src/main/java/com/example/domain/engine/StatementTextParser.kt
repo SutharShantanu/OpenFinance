@@ -66,6 +66,8 @@ object StatementTextParser {
         """(?i)\b[1-9][0-9]{3,5}(?:[ -]?[0-9]{2})?[ -]?(?:[xX*]{2,}[ -]?){1,4}[xX*0-9]{0,4}[ -]?([0-9]{4})\b|(?:[xX*]{4}\s){3}[xX*]{0,2}([0-9]{2,4})\b|card\s*(?:no|number)\.?\s*:?\s*[0-9xX* -]{4,}([0-9]{4})"""
     )
 
+    private val creditSuffix = Regex("""(?i)^cr(?:\b|\.)""")
+
     /**
      * Statement summaries are tables: a row of labels, then a row of values. A label ending its row
      * (e.g. HDFC "... = TOTAL AMOUNT DUE") takes the row's last value; otherwise the first.
@@ -79,15 +81,15 @@ object StatementTextParser {
             amountToken.find(rest)?.takeIf { rest.substring(0, it.range.first).none(Char::isLetter) }
                 ?.let { tok ->
                     val afterTok = rest.substring(tok.range.last + 1).trimStart()
-                    if (afterTok.startsWith("cr", ignoreCase = true)) return 0L
+                    if (creditSuffix.containsMatchIn(afterTok)) return 0L
                     return paise(tok.value.removePrefix("-"))?.let { if (tok.value.startsWith("-")) 0L else it }
                 }
             val labelEndsRow = strippedRest.none(Char::isLetter)
-            val row = lines.drop(i + 1).take(6).firstOrNull { amountToken.containsMatchIn(it) } ?: return null
+            val row = lines.drop(i + 1).take(6).firstOrNull { amountToken.containsMatchIn(it) } ?: continue
             val values = amountToken.findAll(row).toList()
             val chosen = if (labelEndsRow) values.last() else values.first()
             val afterVal = row.substring(chosen.range.last + 1).trimStart()
-            if (afterVal.startsWith("cr", ignoreCase = true)) return 0L
+            if (creditSuffix.containsMatchIn(afterVal)) return 0L
             val v = chosen.value
             return paise(v.removePrefix("-"))?.let { if (v.startsWith("-")) -it else it }
         }
@@ -100,11 +102,11 @@ object StatementTextParser {
             val m = label.find(line) ?: continue
             if (line.substring(0, m.range.first).any(Char::isLetter)) continue
             if (line.substring(m.range.last + 1).none(Char::isLetter)) continue
-            for (row in lines.drop(i + 1).take(3)) {
+            for (row in lines.drop(i + 1).take(5)) {
                 val match = amountToken.find(row) ?: continue
                 return paise(match.value)
             }
-            return null
+            continue
         }
         return null
     }
@@ -121,9 +123,40 @@ object StatementTextParser {
         return null
     }
 
+    // Some ICICI PDF summary fonts map ₹ → '`' and digits 1..9,0 → X,Y,Z,A..G in extracted text.
+    private val glyphEncodedAmount = Regex("""`[A-GXYZ0-9,]*[A-GXYZ][A-GXYZ0-9,]*\.[A-GXYZ0-9]{2}\b""")
+
+    /** Decodes rupee tokens emitted with ICICI's shifted summary-font glyph mapping (`X..Z,A..G` -> `1..9,0`). */
+    internal fun decodeRupeeGlyphAmounts(text: String): String =
+        glyphEncodedAmount.replace(text) { m ->
+            buildString(m.value.length) {
+                for (ch in m.value) {
+                    append(
+                        when (ch) {
+                            'X' -> '1'; 'Y' -> '2'; 'Z' -> '3'
+                            'A' -> '4'; 'B' -> '5'; 'C' -> '6'
+                            'D' -> '7'; 'E' -> '8'; 'F' -> '9'; 'G' -> '0'
+                            else -> ch
+                        }
+                    )
+                }
+            }
+        }
+
+    /** True when sender, subject, or PDF header identifies a credit-card statement (must never fall back to account parsing). */
+    fun isCreditCardStatement(from: String, subject: String, text: String): Boolean {
+        val localPart = from.lowercase(Locale.ROOT).substringBefore('@')
+        if (localPart.contains("credit_card") || localPart.contains("creditcard") || localPart.contains("ccstatement")) {
+            return true
+        }
+        if (from.lowercase(Locale.ROOT).contains("sbicard")) return true
+        if (subject.contains("credit card", ignoreCase = true)) return true
+        return Regex("""(?i)\bcredit\s+card\s+statement\b""").containsMatchIn(text.take(2500))
+    }
+
     /** Non-PII structural diagnostic for why a PDF failed to parse. */
     fun diagnose(text: String): String {
-        val lines = text.replace('\u00a0', ' ').lines().map { it.replace(Regex("""[ \t]+"""), " ") }
+        val lines = decodeRupeeGlyphAmounts(text).replace('\u00a0', ' ').lines().map { it.replace(Regex("""[ \t]+"""), " ") }
         val headLines = lines.take(120)
         val head = headLines.joinToString("\n")
         val hasTotalLabel = totalLabel.containsMatchIn(head)
@@ -135,7 +168,7 @@ object StatementTextParser {
     }
 
     fun parse(text: String): ParsedStatement? {
-        val lines = text.replace('\u00a0', ' ').lines().map { it.replace(Regex("""[ \t]+"""), " ") }.take(120)
+        val lines = decodeRupeeGlyphAmounts(text).replace('\u00a0', ' ').lines().map { it.replace(Regex("""[ \t]+"""), " ") }.take(120)
         val head = lines.joinToString("\n")
         val total = amountAfter(lines, totalLabel)?.coerceAtLeast(0L) ?: return null
         val card = maskedCardRegex.find(head)?.groupValues?.drop(1)?.firstOrNull { it.isNotBlank() } ?: return null

@@ -91,7 +91,9 @@ data class InsightsUiState(
     ),
     val healthReport: FinancialHealthReport = FinancialHealthReport(0, "Fair", emptyList()),
     val aiLoading: Boolean = false,
-    val aiChat: List<AiChatTurn> = emptyList()
+    val aiChat: List<AiChatTurn> = emptyList(),
+    val aiThreads: List<AiChatThread> = emptyList(),
+    val activeAiThreadId: String? = null
 )
 
 /** One question and its answer (or error) in the AI chat. */
@@ -100,6 +102,104 @@ data class AiChatTurn(
     /** Name of a document attached to this question, if any (its text isn't kept). */
     val attachmentName: String = ""
 )
+
+/** One saved AI conversation thread, newest activity first. */
+data class AiChatThread(
+    val id: String,
+    val title: String,
+    val updatedAtMillis: Long,
+    val turns: List<AiChatTurn>
+)
+
+internal data class AiChatStore(
+    val activeThreadId: String? = null,
+    val threads: List<AiChatThread> = emptyList()
+) {
+    val activeTurns: List<AiChatTurn>
+        get() = threads.firstOrNull { it.id == activeThreadId }?.turns.orEmpty()
+}
+
+private const val MAX_AI_THREADS = 25
+private const val MAX_TURNS_PER_THREAD = 40
+
+private fun chatTitleFrom(question: String): String {
+    val clean = question.trim().replace(Regex("""\s+"""), " ")
+    if (clean.isBlank()) return "New chat"
+    return if (clean.length <= 44) clean else clean.take(43).trimEnd() + "…"
+}
+
+internal fun decodeAiChatStore(raw: String): AiChatStore {
+    val trimmed = raw.trim()
+    if (trimmed.isBlank()) return AiChatStore()
+    return runCatching {
+        if (trimmed.startsWith("[")) {
+            val arr = org.json.JSONArray(trimmed)
+            val turns = (0 until arr.length()).map { i ->
+                arr.getJSONObject(i).let { o ->
+                    AiChatTurn(o.getString("q"), o.getString("a"), o.optBoolean("e"), o.optString("m"), o.optLong("t"), o.optString("f"))
+                }
+            }
+            if (turns.isEmpty()) return@runCatching AiChatStore()
+            val thread = AiChatThread(
+                id = "legacy",
+                title = chatTitleFrom(turns.first().question),
+                updatedAtMillis = turns.last().atMillis.takeIf { it > 0L } ?: System.currentTimeMillis(),
+                turns = turns.takeLast(MAX_TURNS_PER_THREAD)
+            )
+            AiChatStore(activeThreadId = thread.id, threads = listOf(thread))
+        } else {
+            val obj = org.json.JSONObject(trimmed)
+            val arr = obj.optJSONArray("threads") ?: org.json.JSONArray()
+            val threads = (0 until arr.length()).mapNotNull { i ->
+                val to = arr.optJSONObject(i) ?: return@mapNotNull null
+                val ta = to.optJSONArray("turns") ?: org.json.JSONArray()
+                val turns = (0 until ta.length()).mapNotNull { j ->
+                    val o = ta.optJSONObject(j) ?: return@mapNotNull null
+                    AiChatTurn(o.getString("q"), o.getString("a"), o.optBoolean("e"), o.optString("m"), o.optLong("t"), o.optString("f"))
+                }
+                if (turns.isEmpty()) return@mapNotNull null
+                AiChatThread(
+                    id = to.optString("id").ifBlank { "t-$i" },
+                    title = to.optString("title").ifBlank { chatTitleFrom(turns.first().question) },
+                    updatedAtMillis = to.optLong("updatedAt", turns.last().atMillis),
+                    turns = turns.takeLast(MAX_TURNS_PER_THREAD)
+                )
+            }.sortedByDescending { it.updatedAtMillis }.take(MAX_AI_THREADS)
+            val activeId = obj.optString("activeId").takeIf { id -> id.isNotBlank() && threads.any { it.id == id } }
+            AiChatStore(activeThreadId = activeId, threads = threads)
+        }
+    }.getOrDefault(AiChatStore())
+}
+
+internal fun encodeAiChatStore(store: AiChatStore): String {
+    val kept = store.threads.filter { it.turns.isNotEmpty() }
+        .sortedByDescending { it.updatedAtMillis }
+        .take(MAX_AI_THREADS)
+    if (kept.isEmpty()) return ""
+    val threadsArr = org.json.JSONArray()
+    kept.forEach { thread ->
+        val turnsArr = org.json.JSONArray()
+        thread.turns.takeLast(MAX_TURNS_PER_THREAD).forEach { t ->
+            turnsArr.put(
+                org.json.JSONObject()
+                    .put("q", t.question).put("a", t.answer).put("e", t.isError)
+                    .put("m", t.modelUsed).put("t", t.atMillis).put("f", t.attachmentName)
+            )
+        }
+        threadsArr.put(
+            org.json.JSONObject()
+                .put("id", thread.id)
+                .put("title", thread.title)
+                .put("updatedAt", thread.updatedAtMillis)
+                .put("turns", turnsArr)
+        )
+    }
+    val active = store.activeThreadId?.takeIf { id -> kept.any { it.id == id } }.orEmpty()
+    return org.json.JSONObject()
+        .put("activeId", active)
+        .put("threads", threadsArr)
+        .toString()
+}
 
 class InsightsViewModel(
     private val repo: FinanceRepository,
@@ -110,7 +210,7 @@ class InsightsViewModel(
 
     private val selectedMonth = MutableStateFlow(DateUtils.currentMonthKey())
     private val aiLoadingFlow = MutableStateFlow(false)
-    private val aiResultFlow = MutableStateFlow<List<AiChatTurn>>(emptyList())
+    private val aiStoreFlow = MutableStateFlow(AiChatStore())
     private val navRefreshingFlow = MutableStateFlow<String?>(null)
     private val statusMessageFlow = MutableStateFlow<String?>(null)
     private val pfSnapshotFlow = MutableStateFlow<PfSnapshot?>(null)
@@ -118,16 +218,9 @@ class InsightsViewModel(
     private val epfoPassbookFlow = MutableStateFlow<EpfoPassbookData?>(null)
 
     init {
-        // Restore the saved conversation so follow-ups keep their context across launches.
+        // Restore saved conversation threads (auto-migrating legacy single-thread JSON).
         viewModelScope.launch {
-            aiResultFlow.value = runCatching {
-                val arr = org.json.JSONArray(prefsRepo.loadAiChat().ifBlank { "[]" })
-                (0 until arr.length()).map { i ->
-                    arr.getJSONObject(i).let { o ->
-                        AiChatTurn(o.getString("q"), o.getString("a"), o.optBoolean("e"), o.optString("m"), o.optLong("t"), o.optString("f"))
-                    }
-                }
-            }.getOrDefault(emptyList())
+            aiStoreFlow.value = decodeAiChatStore(runCatching { prefsRepo.loadAiChat() }.getOrDefault(""))
         }
         viewModelScope.launch {
             pfSnapshotFlow.value = runCatching { readEpfo() }.getOrNull()
@@ -201,27 +294,61 @@ class InsightsViewModel(
         }
     }
 
-    private suspend fun persistChat(turns: List<AiChatTurn>) {
-        val arr = org.json.JSONArray()
-        turns.takeLast(40).forEach { t ->
-            arr.put(org.json.JSONObject().put("q", t.question).put("a", t.answer).put("e", t.isError).put("m", t.modelUsed).put("t", t.atMillis).put("f", t.attachmentName))
-        }
-        runCatching { prefsRepo.saveAiChat(arr.toString()) }
+    private suspend fun persistStore(store: AiChatStore) {
+        val encoded = encodeAiChatStore(store)
+        runCatching { prefsRepo.saveAiChat(encoded) }
             .onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
     }
 
-    fun clearAiChat() {
+    fun startNewAiChat() {
         viewModelScope.launch {
-            aiResultFlow.value = emptyList()
-            prefsRepo.saveAiChat("")
+            val updated = aiStoreFlow.value.copy(activeThreadId = null)
+            aiStoreFlow.value = updated
+            persistStore(updated)
         }
+    }
+
+    fun selectAiThread(threadId: String) {
+        viewModelScope.launch {
+            val cur = aiStoreFlow.value
+            if (cur.threads.none { it.id == threadId }) return@launch
+            val updated = cur.copy(activeThreadId = threadId)
+            aiStoreFlow.value = updated
+            persistStore(updated)
+        }
+    }
+
+    fun deleteAiThread(threadId: String) {
+        viewModelScope.launch {
+            val cur = aiStoreFlow.value
+            val remaining = cur.threads.filterNot { it.id == threadId }
+            val nextActive = if (cur.activeThreadId == threadId) remaining.firstOrNull()?.id else cur.activeThreadId
+            val updated = AiChatStore(activeThreadId = nextActive, threads = remaining)
+            aiStoreFlow.value = updated
+            persistStore(updated)
+        }
+    }
+
+    fun clearAiChat() {
+        val activeId = aiStoreFlow.value.activeThreadId ?: return
+        deleteAiThread(activeId)
     }
 
     fun deleteAiTurn(atMillis: Long) {
         viewModelScope.launch {
-            val updated = aiResultFlow.value.filterNot { it.atMillis == atMillis }
-            aiResultFlow.value = updated
-            persistChat(updated)
+            val cur = aiStoreFlow.value
+            val activeId = cur.activeThreadId ?: return@launch
+            val nextThreads = cur.threads.mapNotNull { thread ->
+                if (thread.id != activeId) thread
+                else {
+                    val turns = thread.turns.filterNot { it.atMillis == atMillis }
+                    if (turns.isEmpty()) null else thread.copy(turns = turns)
+                }
+            }
+            val nextActive = activeId.takeIf { id -> nextThreads.any { it.id == id } }
+            val updated = AiChatStore(activeThreadId = nextActive, threads = nextThreads)
+            aiStoreFlow.value = updated
+            persistStore(updated)
         }
     }
 
@@ -241,7 +368,7 @@ class InsightsViewModel(
         repo.personDebts,
         repo.savingsGoals,
         aiLoadingFlow,
-        aiResultFlow,
+        aiStoreFlow,
         navRefreshingFlow,
         statusMessageFlow,
         pfSnapshotFlow,
@@ -275,8 +402,7 @@ class InsightsViewModel(
         @Suppress("UNCHECKED_CAST")
         val goals = values[13] as List<SavingsGoalEntity>
         val aiLoading = values[14] as Boolean
-        @Suppress("UNCHECKED_CAST")
-        val aiChat = values[15] as List<AiChatTurn>
+        val aiStore = values[15] as AiChatStore
         val navRefreshingId = values[16] as String?
         val statusMsg = values[17] as String?
         val pfSnapshot = values[18] as PfSnapshot?
@@ -379,7 +505,9 @@ class InsightsViewModel(
                 recurringPayments = recurring
             ),
             aiLoading = aiLoading,
-            aiChat = aiChat
+            aiChat = aiStore.activeTurns,
+            aiThreads = aiStore.threads,
+            activeAiThreadId = aiStore.activeThreadId
         )
     }.stateIn(
         scope = viewModelScope,
@@ -482,7 +610,12 @@ class InsightsViewModel(
         viewModelScope.launch {
             aiLoadingFlow.value = true
             try {
-                val history = aiResultFlow.value.filter { !it.isError }.map { it.question to it.answer }
+                val curStore = aiStoreFlow.value
+                val targetThreadId = curStore.activeThreadId
+                val history = curStore.threads.firstOrNull { it.id == targetThreadId }
+                    ?.turns.orEmpty()
+                    .filter { !it.isError }
+                    .map { it.question to it.answer }
                 val prefs = prefsRepo.preferences.first()
                 val keys = prefsRepo.getAiKeys()
                 val result = aiService.askFinancialQuestion(
@@ -502,12 +635,32 @@ class InsightsViewModel(
                     history = history,
                     document = document?.let { it.name to it.text }
                 )
+                val now = System.currentTimeMillis()
                 val turn = when (result) {
-                    is AiInsightResult.Success -> AiChatTurn(question, result.answer, false, result.modelUsed, System.currentTimeMillis(), document?.name.orEmpty())
-                    is AiInsightResult.Failure -> AiChatTurn(question, result.message, true, "", System.currentTimeMillis(), document?.name.orEmpty())
+                    is AiInsightResult.Success -> AiChatTurn(question, result.answer, false, result.modelUsed, now, document?.name.orEmpty())
+                    is AiInsightResult.Failure -> AiChatTurn(question, result.message, true, "", now, document?.name.orEmpty())
                 }
-                aiResultFlow.value = (aiResultFlow.value + turn).takeLast(40)
-                persistChat(aiResultFlow.value)
+                val latest = aiStoreFlow.value
+                val existing = targetThreadId?.let { id -> latest.threads.firstOrNull { it.id == id } }
+                val nextThread = if (existing != null) {
+                    existing.copy(
+                        updatedAtMillis = now,
+                        turns = (existing.turns + turn).takeLast(MAX_TURNS_PER_THREAD)
+                    )
+                } else {
+                    AiChatThread(
+                        id = java.util.UUID.randomUUID().toString(),
+                        title = chatTitleFrom(question),
+                        updatedAtMillis = now,
+                        turns = listOf(turn)
+                    )
+                }
+                val nextThreads = (listOf(nextThread) + latest.threads.filterNot { it.id == nextThread.id })
+                    .sortedByDescending { it.updatedAtMillis }
+                    .take(MAX_AI_THREADS)
+                val updatedStore = AiChatStore(activeThreadId = nextThread.id, threads = nextThreads)
+                aiStoreFlow.value = updatedStore
+                persistStore(updatedStore)
             } finally {
                 aiLoadingFlow.value = false
             }

@@ -135,13 +135,19 @@ private enum class PlanningSection(val title: String, val addLabel: String) {
 }
 
 @Composable
-fun PlanningScreen(viewModel: PlanningViewModel) {
+fun PlanningScreen(
+    viewModel: PlanningViewModel,
+    onAddFabVisibleChange: (Boolean) -> Unit = {}
+) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val haptic = rememberHaptics()
     val scope = rememberCoroutineScope()
     val finColors = LocalFinancialColors.current
 
     var activeSection by remember { mutableIntStateOf(0) } // 0..6 matching PlanningSection
+    androidx.compose.runtime.LaunchedEffect(activeSection) {
+        onAddFabVisibleChange(PlanningSection.entries[activeSection] != PlanningSection.CALENDAR)
+    }
     var showCreateBudget by remember { mutableStateOf(false) }
     var showCreateCard by remember { mutableStateOf(false) }
     var showCreateLoan by remember { mutableStateOf(false) }

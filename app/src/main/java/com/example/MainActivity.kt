@@ -7,6 +7,12 @@ import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -17,6 +23,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.ui.Alignment
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.MenuOpen
 import androidx.compose.material.icons.filled.Menu
@@ -72,6 +79,8 @@ import com.example.ui.screens.activity.ActivityScreen
 import com.example.ui.screens.activity.ActivityViewModel
 import com.example.ui.screens.home.HomeScreen
 import com.example.ui.screens.home.HomeViewModel
+import com.example.ui.screens.insights.AiChatBottomSheet
+import com.example.ui.screens.insights.FloatingAiButton
 import com.example.ui.screens.insights.InsightsScreen
 import com.example.ui.screens.insights.InsightsViewModel
 import com.example.ui.screens.planning.PlanningScreen
@@ -260,6 +269,29 @@ private fun OpenFinanceMainShell(
     val currentDestination = backStackEntry?.destination
     var openAiInSettings by remember { mutableStateOf(false) }
     var openSalaryInSettings by remember { mutableStateOf(false) }
+    var showAiChat by remember { mutableStateOf(false) }
+    var activityFabExpanded by remember { mutableStateOf(false) }
+    var activityFabIsMenu by remember { mutableStateOf(true) }
+    var planningHasFab by remember { mutableStateOf(true) }
+    val sharedInsightsVm: InsightsViewModel = viewModel(factory = factory)
+    val aiState by sharedInsightsVm.uiState.collectAsStateWithLifecycle()
+    val isOnActivity = currentDestination?.hasRoute(OpenFinanceRoute.Activity::class) == true
+    val isOnPlanning = currentDestination?.hasRoute(OpenFinanceRoute.Planning::class) == true
+    LaunchedEffect(isOnActivity) {
+        if (!isOnActivity) activityFabExpanded = false
+    }
+    val aiFabBottomPadding by animateDpAsState(
+        targetValue = when {
+            isOnActivity && activityFabIsMenu -> 104.dp
+            isOnActivity || (isOnPlanning && planningHasFab) -> 88.dp
+            else -> 16.dp
+        },
+        label = "ai_fab_bottom_padding"
+    )
+    val aiFabEndPadding by animateDpAsState(
+        targetValue = if (isOnActivity && activityFabIsMenu) 32.dp else 16.dp,
+        label = "ai_fab_end_padding"
+    )
     val haptic = rememberHaptics()
     val railState = rememberWideNavigationRailState(WideNavigationRailValue.Collapsed)
     val railExpanded = railState.targetValue == WideNavigationRailValue.Expanded
@@ -426,12 +458,15 @@ private fun OpenFinanceMainShell(
                         }
                         composable<OpenFinanceRoute.Activity> {
                             val vm: ActivityViewModel = viewModel(factory = factory)
-                            ActivityScreen(viewModel = vm)
+                            ActivityScreen(
+                                viewModel = vm,
+                                onFabMenuExpandedChange = { activityFabExpanded = it },
+                                onFabIsMenuChange = { activityFabIsMenu = it }
+                            )
                         }
                         composable<OpenFinanceRoute.Insights> {
-                            val vm: InsightsViewModel = viewModel(factory = factory)
                             InsightsScreen(
-                                viewModel = vm,
+                                viewModel = sharedInsightsVm,
                                 onOpenAiSettings = {
                                     openAiInSettings = true
                                     navigateTopLevel(OpenFinanceRoute.Settings)
@@ -439,12 +474,16 @@ private fun OpenFinanceMainShell(
                                 onOpenSalarySettings = {
                                     openSalaryInSettings = true
                                     navigateTopLevel(OpenFinanceRoute.Settings)
-                                }
+                                },
+                                showFloatingAiButton = false
                             )
                         }
                         composable<OpenFinanceRoute.Planning> {
                             val vm: PlanningViewModel = viewModel(factory = factory)
-                            PlanningScreen(viewModel = vm)
+                            PlanningScreen(
+                                viewModel = vm,
+                                onAddFabVisibleChange = { planningHasFab = it }
+                            )
                         }
                         composable<OpenFinanceRoute.Settings> {
                             val vm: SettingsViewModel = viewModel(factory = factory)
@@ -457,8 +496,44 @@ private fun OpenFinanceMainShell(
                             )
                         }
                     }
+
+                    androidx.compose.animation.AnimatedVisibility(
+                        visible = !(isOnActivity && activityFabExpanded),
+                        enter = fadeIn() + scaleIn(initialScale = 0.85f),
+                        exit = fadeOut() + scaleOut(targetScale = 0.85f),
+                        modifier = Modifier
+                            .align(Alignment.BottomEnd)
+                            .padding(end = aiFabEndPadding, bottom = aiFabBottomPadding)
+                    ) {
+                        FloatingAiButton(
+                            loading = aiState.aiLoading,
+                            hasConversation = aiState.aiChat.isNotEmpty(),
+                            onClick = {
+                                haptic(ExpressiveHaptic.Tap)
+                                showAiChat = true
+                            }
+                        )
+                    }
                 }
             }
+        }
+
+        if (showAiChat) {
+            AiChatBottomSheet(
+                state = aiState,
+                onAskAi = { q, doc -> sharedInsightsVm.askAi(q, doc) },
+                onClearChat = sharedInsightsVm::clearAiChat,
+                onDeleteTurn = sharedInsightsVm::deleteAiTurn,
+                onNewChat = sharedInsightsVm::startNewAiChat,
+                onSelectThread = sharedInsightsVm::selectAiThread,
+                onDeleteThread = sharedInsightsVm::deleteAiThread,
+                onOpenAiSettings = {
+                    showAiChat = false
+                    openAiInSettings = true
+                    navigateTopLevel(OpenFinanceRoute.Settings)
+                },
+                onDismiss = { showAiChat = false }
+            )
         }
     }
 }

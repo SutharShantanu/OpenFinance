@@ -149,4 +149,87 @@ class StatementTextParserTest {
         assertEquals(Triple(20, 11, 2026), parsed.statementDate)
         assertEquals(Triple(10, 12, 2026), parsed.dueDate)
     }
+
+    @Test
+    fun parsesIciciGlyphEncodedSummaryAmountsAndFourLineLimitGap() {
+        val iciciDec = """
+            CREDIT CARD STATEMENT
+            STATEMENT DATE
+            December 21, 2026
+            PAYMENT DUE DATE
+            January 8, 2027
+            Total Amount due Previous Balance Purchases / Charges Cash Advances Payments / Credits
+            = + + -
+            `YG,CZB.DA `XD,XCY.YY `YG,CZB.DA `G.GG `XD,XCY.YY
+            Minimum Amount due CREDIT SUMMARY
+            `F,YAG.GG Credit Limit (Including Available Credit (Including
+            Credit Limit (Including cash) Available Credit (Including cash) Cash Limit Available Cash
+            cash) cash)
+            Interest will be charged if your
+            total amount due is not paid
+            `DG,GGG.GG `F,AZD.AX `D,GGG.GG `D,GGG.GG
+            6528XXXXXXXX9013
+            The standing instruction for auto debit is activated for total amount due in your account. Please maintain sufficient funds in your linked savings account XX3926.
+        """.trimIndent()
+
+        val parsed = StatementTextParser.parse(iciciDec)
+        assertNotNull(parsed)
+        assertEquals("9013", parsed!!.last4)
+        assertEquals(2_063_574L, parsed.totalDuePaise)
+        assertEquals(924_000L, parsed.minDuePaise)
+        assertEquals(7_000_000L, parsed.creditLimitPaise)
+        assertEquals(Triple(21, 12, 2026), parsed.statementDate)
+        assertEquals(Triple(8, 1, 2027), parsed.dueDate)
+    }
+
+    @Test
+    fun detectsCreditCardStatementToPreventAccountFallback() {
+        assertTrue(
+            StatementTextParser.isCreditCardStatement(
+                from = "ICICI Bank <credit_cards@icici.bank.in>",
+                subject = "Statement for period",
+                text = "linked savings account XX3926"
+            )
+        )
+        assertTrue(
+            StatementTextParser.isCreditCardStatement(
+                from = "statements@example.bank.in",
+                subject = "ICICI Bank Credit Card Statement for the period November 22 2026",
+                text = "some text"
+            )
+        )
+        assertTrue(
+            StatementTextParser.isCreditCardStatement(
+                from = "alerts@example.bank.in",
+                subject = "Monthly e-statement",
+                text = "CREDIT CARD STATEMENT\nCard XX9013"
+            )
+        )
+        org.junit.Assert.assertFalse(
+            StatementTextParser.isCreditCardStatement(
+                from = "estatements@icici.bank.in",
+                subject = "Savings Account Statement for November 2026",
+                text = "Account No : 000000003926\nClosing Balance 416.50"
+            )
+        )
+    }
+
+    @Test
+    fun amountAfterContinuesPastMatchingHeaderWithoutNearbyAmount() {
+        val textWithEarlyNotice = """
+            Note: Total Amount Due must be paid before expiry.
+            Line 2
+            Line 3
+            Line 4
+            Line 5
+            Line 6
+            Line 7
+            Card Number 6528XXXXXXXX9013
+            Total Amount due
+            ₹20,635.74
+        """.trimIndent()
+        val parsed = StatementTextParser.parse(textWithEarlyNotice)
+        assertNotNull(parsed)
+        assertEquals(2_063_574L, parsed!!.totalDuePaise)
+    }
 }

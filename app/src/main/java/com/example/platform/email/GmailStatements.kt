@@ -62,8 +62,10 @@ object GmailStatements {
     private const val API = "https://gmail.googleapis.com/gmail/v1/users/me"
     private const val LEGACY_CACHE = "email_statements_v7.json"
     private const val LEGACY_EMI_CACHE = "card_emis_v3.json"
-    internal const val CACHE_ENC = "email_statements_v8.enc" // Keystore AES-GCM encrypted
-    internal const val EMI_CACHE_ENC = "card_emis_v4.enc" // Keystore AES-GCM encrypted
+    internal const val CACHE_ENC = "email_statements_v9.enc" // Keystore AES-GCM encrypted
+    internal const val EMI_CACHE_ENC = "card_emis_v5.enc" // Keystore AES-GCM encrypted
+    private const val PREV_CACHE_ENC = "email_statements_v8.enc"
+    private const val PREV_EMI_CACHE_ENC = "card_emis_v4.enc"
 
     private val keystoreCipher = object : StatementCacheCipher {
         override fun encrypt(plainBytes: ByteArray): ByteArray = KeystoreCryptoManager.encryptBytes(plainBytes)
@@ -102,6 +104,8 @@ object GmailStatements {
         }
         File(context.filesDir, CACHE_ENC).delete()
         File(context.filesDir, EMI_CACHE_ENC).delete()
+        File(context.filesDir, PREV_CACHE_ENC).delete()
+        File(context.filesDir, PREV_EMI_CACHE_ENC).delete()
         File(context.filesDir, LEGACY_CACHE).delete()
         File(context.filesDir, LEGACY_EMI_CACHE).delete()
         File(context.filesDir, "debug_statements").deleteRecursively()
@@ -207,6 +211,7 @@ object GmailStatements {
             val msg = get(token, "$API/messages/$id?format=full")
             val received = msg.optString("internalDate").toLongOrNull() ?: continue
             val from = header(msg, "From")
+            val subject = header(msg, "Subject")
             val bankCode = StatementTextParser.headerForSender(from)?.split("-")?.get(1)
             if (bankCode == null) { // not a card issuer we know
                 Log.i(TAG, "Statement $id skipped: sender ${from.substringAfter('@').substringBefore('>')}")
@@ -229,12 +234,13 @@ object GmailStatements {
                     )
                 }
                 val parsedCard = StatementTextParser.parse(text)
-                val parsedAccount = if (parsedCard == null) StatementTextParser.parseAccount(text) else null
+                val isCardEmail = StatementTextParser.isCreditCardStatement(from, subject, text)
+                val parsedAccount = if (parsedCard == null && !isCardEmail) StatementTextParser.parseAccount(text) else null
                 val sms = parsedCard?.let { StatementTextParser.toSms(it, from, received) }
                     ?: parsedAccount?.let { StatementTextParser.toSms(it, from) }
                 if (sms == null) {
                     val diag = StatementTextParser.diagnose(text)
-                    Log.i(TAG, "Statement $id PDF unreadable: file=$filename chars=${text.length} $diag")
+                    Log.i(TAG, "Statement $id PDF unreadable: file=$filename chars=${text.length} isCard=$isCardEmail $diag")
                     outcome = "unreadable"
                     continue
                 }
@@ -251,8 +257,52 @@ object GmailStatements {
         }
         saveCache(context, cache)
         saveEmis(context, emis.filterKeys { it in cache })
+        File(context.filesDir, PREV_CACHE_ENC).delete()
+        File(context.filesDir, PREV_EMI_CACHE_ENC).delete()
         Log.i(TAG, "Gmail statement sync done: found=$found parsed=$parsed locked=$locked unreadable=$unreadable")
         return StatementFetchResult(found, parsed, locked, unreadable, lockedBanks, seenBanks)
+    }
+
+    private class DeduplicatingTextStripper : PDFTextStripper() {
+        private data class SeenGlyph(val x: Float, val y: Float)
+        private val seenByChar = HashMap<String, MutableList<SeenGlyph>>(64)
+
+        init {
+            sortByPosition = true
+        }
+
+        override fun startPage(page: com.tom_roush.pdfbox.pdmodel.PDPage?) {
+            seenByChar.clear()
+            super.startPage(page)
+        }
+
+        override fun processTextPosition(tp: com.tom_roush.pdfbox.text.TextPosition) {
+            val ch = tp.unicode
+            if (ch.isNotEmpty() && !ch.isBlank()) {
+                val x = tp.xDirAdj
+                val y = tp.yDirAdj
+                val w = tp.widthDirAdj
+                val h = tp.heightDir
+                val xTol = maxOf(w * 0.45f, 0.9f)
+                val yTol = maxOf(h * 0.45f, 0.9f)
+                val boldXMax = maxOf(w * 2.0f, 5.0f)
+                // Drop faux-bold duplicate glyphs: either directly overlapping, or a second pass slightly
+                // shifted off-baseline (e.g. ICICI layers VartaSet1_Bold,Bold over another weight at dy≈0.36pt, dx≈3.5–3.9pt).
+                val list = seenByChar.getOrPut(ch) { ArrayList(16) }
+                for (i in list.lastIndex downTo 0) {
+                    val prev = list[i]
+                    val dx = kotlin.math.abs(prev.x - x)
+                    val dy = kotlin.math.abs(prev.y - y)
+                    val isExactOverlap = dx < xTol && dy < yTol
+                    val isShiftedBoldPass = dy in 0.02f..1.0f && dx < boldXMax
+                    if (isExactOverlap || isShiftedBoldPass) {
+                        return
+                    }
+                }
+                list.add(SeenGlyph(x, y))
+            }
+            super.processTextPosition(tp)
+        }
     }
 
     private fun unlock(bytes: ByteArray, candidates: List<String>): String? {
@@ -260,7 +310,7 @@ object GmailStatements {
             try {
                 PDDocument.load(bytes, pw).use { doc ->
                     doc.isAllSecurityToBeRemoved = true
-                    return PDFTextStripper().apply { sortByPosition = true }.getText(doc)
+                    return DeduplicatingTextStripper().getText(doc)
                 }
             } catch (_: InvalidPasswordException) {
                 // try next candidate
