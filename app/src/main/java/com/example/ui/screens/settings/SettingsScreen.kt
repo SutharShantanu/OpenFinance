@@ -70,6 +70,7 @@ import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Email
 import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.Link
 import androidx.compose.material.icons.filled.LinkOff
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Notifications
@@ -185,6 +186,7 @@ private enum class SettingsSection(
     STATEMENTS("Gmail Statements", "Automated credit-card PDF parsing & passwords", Icons.Filled.Email),
     APPEARANCE("Appearance & Motion", "Theme, palettes, typography, AMOLED & haptics", Icons.Filled.Palette),
     DETECTION("AI Assistant", "Optional private AI with your own key", Icons.Filled.AutoAwesome),
+    CONNECTED_APPS("Connected apps (MCP)", "Splitup shared expenses, read only", Icons.Filled.Link),
     IMPORT_EXPORT("Import & Export", "CSV import, CSV / JSON export", Icons.Filled.ImportExport),
     SECURITY("Security & Backups", "App lock, fingerprint & Google Drive backup", Icons.Filled.Security),
     ALERTS("Reminders", "Bill, EMI, budget and goal alerts", Icons.Filled.Notifications),
@@ -910,6 +912,7 @@ private fun SettingsOverviewPane(
                             }
                             SettingsSection.APPEARANCE -> "${p.themeMode.label} · ${if (p.dynamicColorEnabled) "Wallpaper" else p.accentPalette.label}"
                             SettingsSection.DETECTION -> if (p.aiEnabled && p.hasAiKey) "${p.aiProvider.label} · on" else "Optional · bring your own key"
+                            SettingsSection.CONNECTED_APPS -> if (p.hasSplitupToken) "Splitup connected · read only" else "Connect Splitup shared expenses"
                             SettingsSection.IMPORT_EXPORT -> "Bring in CSVs or take your data out"
                             SettingsSection.SECURITY -> listOfNotNull(if (p.hasAppPin) "App lock on" else "App lock off", if (p.driveBackupEnabled) "Drive backup on" else null).joinToString(" · ")
                             SettingsSection.ALERTS -> listOf(p.notifyCardReminders, p.notifyEmiReminders, p.notifyRecurringReminders, p.notifyBudgetAlerts, p.notifySalaryReminders, p.notifyGoalMilestones).count { it }.let { "$it of 6 reminders on" }
@@ -1615,6 +1618,10 @@ private fun SettingsDetailPane(
                             )
                         }
                     }
+                }
+
+                SettingsSection.CONNECTED_APPS -> {
+                    item { ConnectedAppsSection(viewModel, connected = p.hasSplitupToken, hideBalances = p.hideBalances) }
                 }
 
                 SettingsSection.IMPORT_EXPORT -> {

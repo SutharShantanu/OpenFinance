@@ -34,6 +34,12 @@ data class SettingsUiState(
     val statusMessage: String? = null
 )
 
+data class SplitupUiState(
+    val loading: Boolean = false,
+    val data: com.example.data.network.SplitupSnapshot? = null,
+    val error: String? = null
+)
+
 class SettingsViewModel(
     private val repo: FinanceRepository,
     private val prefsRepo: UserPreferencesRepository,
@@ -43,6 +49,43 @@ class SettingsViewModel(
     private val onAppLockChanged: suspend () -> Unit = {},
     private val isDecoy: Boolean = false
 ) : ViewModel() {
+
+    private val splitupFlow = MutableStateFlow(SplitupUiState())
+    val splitup: StateFlow<SplitupUiState> = splitupFlow
+    private var splitupJob: kotlinx.coroutines.Job? = null
+
+    /** Saves the token only after Splitup accepts it. */
+    fun connectSplitup(token: String) = loadSplitup { token.trim().also { if (it.any { c -> c.code !in 33..126 }) throw com.example.data.network.SplitupException("That token has characters a token can't contain.") } }
+
+    fun refreshSplitup() = loadSplitup {
+        prefsRepo.getSplitupToken() ?: throw com.example.data.network.SplitupException("Saved token can't be read. Disconnect and connect again.")
+    }
+
+    private fun loadSplitup(token: suspend () -> String) {
+        if (isDecoy) { showStatusMessage("Not available in this profile."); return }
+        splitupJob?.cancel()
+        splitupJob = viewModelScope.launch {
+            splitupFlow.value = splitupFlow.value.copy(loading = true, error = null)
+            try {
+                val t = token()
+                val data = com.example.data.network.SplitupMcp.fetch(t)
+                if (prefsRepo.getSplitupToken() != t) prefsRepo.saveSplitupToken(t)
+                splitupFlow.value = SplitupUiState(data = data)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                splitupFlow.value = splitupFlow.value.copy(loading = false, error = e.message ?: "Could not read Splitup.")
+            }
+        }
+    }
+
+    fun disconnectSplitup() {
+        splitupJob?.cancel()
+        viewModelScope.launch {
+            prefsRepo.saveSplitupToken(null)
+            splitupFlow.value = SplitupUiState()
+        }
+    }
 
     fun onGmailAuthorized() {
         if (isDecoy) { showStatusMessage("Not available in this profile."); return }

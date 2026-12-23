@@ -121,6 +121,7 @@ data class UserPreferences(
     val biometricEnabled: Boolean = false,
     val driveBackupEnabled: Boolean = false,
     val hasDriveBackupPassphrase: Boolean = false,
+    val hasSplitupToken: Boolean = false,
     val lastDriveBackup: String = "",
     val amoledBlackEnabled: Boolean = false,
     val appFontChoice: String = "default",
@@ -193,6 +194,7 @@ class UserPreferencesRepository(
         val BIOMETRIC = booleanPreferencesKey("biometric_unlock")
         val DRIVE_BACKUP = booleanPreferencesKey("drive_backup_enabled")
         val DRIVE_BACKUP_PASSPHRASE_ENC = stringPreferencesKey("drive_backup_passphrase_enc")
+        val SPLITUP_TOKEN_ENC = stringPreferencesKey("splitup_token_enc")
         val LAST_DRIVE_BACKUP = stringPreferencesKey("last_drive_backup")
         val AMOLED_BLACK = booleanPreferencesKey("amoled_black")
         val APP_FONT_CHOICE = stringPreferencesKey("app_font_choice")
@@ -262,6 +264,7 @@ class UserPreferencesRepository(
             googlePhotoUrl = prefs[Keys.GOOGLE_PHOTO].orEmpty(),
             biometricEnabled = prefs[Keys.BIOMETRIC] ?: false,
             driveBackupEnabled = prefs[Keys.DRIVE_BACKUP] ?: false,
+            hasSplitupToken = !prefs[Keys.SPLITUP_TOKEN_ENC].isNullOrEmpty(),
             hasDriveBackupPassphrase = !prefs[Keys.DRIVE_BACKUP_PASSPHRASE_ENC].isNullOrEmpty(),
             lastDriveBackup = prefs[Keys.LAST_DRIVE_BACKUP].orEmpty(),
             amoledBlackEnabled = false, // removed from UI; always standard dark
@@ -719,6 +722,16 @@ class UserPreferencesRepository(
         if (enc.isEmpty()) return null
         return runCatching { KeystoreCryptoManager.decrypt(enc) }.getOrNull()?.takeIf { it.length >= 6 }
     }
+
+    /** Stores the Splitup access token Keystore-encrypted; null forgets it. */
+    suspend fun saveSplitupToken(token: String?) {
+        val encrypted = token?.let(KeystoreCryptoManager::encrypt)
+        check(encrypted == null || encrypted.isNotEmpty()) { "Android Keystore unavailable; cannot store the token." }
+        dataStore.edit { if (encrypted == null) it.remove(Keys.SPLITUP_TOKEN_ENC) else it[Keys.SPLITUP_TOKEN_ENC] = encrypted }
+    }
+
+    suspend fun getSplitupToken(): String? = dataStore.data.first()[Keys.SPLITUP_TOKEN_ENC]
+        ?.let { runCatching { KeystoreCryptoManager.decrypt(it) }.getOrNull() }?.takeIf { it.isNotEmpty() }
 
     suspend fun setSyncOutboxEnabled(enabled: Boolean) {
         dataStore.edit { it[Keys.SYNC_OUTBOX_ENABLED] = enabled }
