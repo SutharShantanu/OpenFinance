@@ -5,6 +5,7 @@ import android.content.Context
 import androidx.compose.foundation.layout.width
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
@@ -263,6 +264,11 @@ class ExampleRobolectricTest {
         composeTestRule.onNodeWithTag("home_screen").assertIsDisplayed()
     }
 
+    /** Rows come from Room on a background thread, which waitForIdle() does not track. */
+    private fun waitForTag(tag: String) = composeTestRule.waitUntil(timeoutMillis = 15_000) {
+        composeTestRule.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty()
+    }
+
     @Test
     fun `activity screen switches transactions review and categories tabs`(): Unit = runBlocking {
         repo.ensureDefaultCategories()
@@ -283,6 +289,7 @@ class ExampleRobolectricTest {
         }
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("activity_screen").assertIsDisplayed()
+        waitForTag("activity_ai_categorize")
         composeTestRule.onNodeWithTag("activity_ai_categorize").assertIsDisplayed()
         composeTestRule.onNodeWithTag("activity_tab_review").performClick()
         composeTestRule.onNodeWithTag("activity_tab_categories").performClick()
@@ -315,6 +322,7 @@ class ExampleRobolectricTest {
         }
         composeTestRule.waitForIdle()
 
+        waitForTag("activity_year_header_2025")
         composeTestRule.onNodeWithTag("activity_year_header_2025").assertIsDisplayed()
         composeTestRule.onNodeWithTag("activity_transaction_list")
             .performScrollToNode(hasTestTag("activity_year_header_2024"))
