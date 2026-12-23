@@ -62,6 +62,8 @@ android {
       signingConfig = signingConfigs.getByName(if (hasReleaseKey) "release" else "debugConfig")
     }
     debug {
+      // Installs beside the released app (own data, red icon from src/debug) instead of replacing it.
+      applicationIdSuffix = ".debug"
       // Use custom debugConfig only if present, otherwise default to Android standard debug keystore
       if (file("${rootDir}/debug.keystore").exists()) {
         signingConfig = signingConfigs.getByName("debugConfig")
