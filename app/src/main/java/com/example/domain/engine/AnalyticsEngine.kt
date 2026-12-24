@@ -268,7 +268,8 @@ object AnalyticsEngine {
         loans: List<LoanEntity>,
         budgets: List<BudgetEntity>,
         salaryRecords: List<SalaryRecordEntity> = emptyList(),
-        recurringPayments: List<RecurringPaymentEntity> = emptyList()
+        recurringPayments: List<RecurringPaymentEntity> = emptyList(),
+        splitup: SplitupTotals = SplitupTotals()
     ): FinancialHealthReport {
         val cashFlow = AccountingEngine.computeMonthlyCashFlow(monthKey, transactions)
         val totalLiquidAssets = accounts.filter { !it.isDeleted && !it.isArchived }
@@ -419,7 +420,7 @@ object AnalyticsEngine {
         }
 
         // 6. Savings vs Debt: bank + cash + money lent out, against card debt, loans left and money borrowed.
-        val position = AccountingEngine.debtPosition(accounts, cards, loans, transactions)
+        val position = AccountingEngine.debtPosition(accounts, cards, loans, transactions, splitup)
         val coverage = position.coveragePercent
         val savingsVsDebtScore = when {
             position.debtPaise == 0L -> 100

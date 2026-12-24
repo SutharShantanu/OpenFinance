@@ -9,6 +9,7 @@ import com.example.ui.screens.home.HomeViewModel
 import com.example.ui.screens.insights.InsightsViewModel
 import com.example.ui.screens.planning.PlanningViewModel
 import com.example.ui.screens.settings.SettingsViewModel
+import kotlinx.coroutines.launch
 
 class OpenFinanceViewModelFactory(
     private val container: AppContainer
@@ -21,7 +22,12 @@ class OpenFinanceViewModelFactory(
                 repo = container.financeRepository,
                 prefsRepo = container.preferencesRepository,
                 smsSyncStatus = container.smsSyncStatus,
-                syncSms = container::syncSmsNow
+                syncSms = {
+                    kotlinx.coroutines.coroutineScope {
+                        launch { container.refreshSplitup() }
+                        container.syncSmsNow()
+                    }
+                }
             ) as T
             modelClass.isAssignableFrom(ActivityViewModel::class.java) -> ActivityViewModel(
                 repo = container.financeRepository,
@@ -58,7 +64,7 @@ class OpenFinanceViewModelFactory(
                         }
                     }
                 },
-                onAppLockChanged = {
+                refreshWidgets = {
                     if (!container.isDecoy) {
                         com.example.platform.widgets.OpenFinanceWidgets.updateAll(container.appContext)
                     }

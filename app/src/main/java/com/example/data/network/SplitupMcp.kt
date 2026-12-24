@@ -1,5 +1,6 @@
 package com.example.data.network
 
+import com.example.domain.engine.SplitupTotals
 import java.io.IOException
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.Dispatchers
@@ -23,7 +24,23 @@ data class SplitupSnapshot(
     val youOwe: List<SplitupMoney>,
     val people: List<SplitupBalance>,
     val groups: List<SplitupBalance>
-)
+) {
+    /** Plain-text balances for a question the user asks the AI about them. */
+    fun describe(): String = buildString {
+        fun section(title: String, rows: List<SplitupBalance>) {
+            appendLine("$title (positive = owed to me, negative = I owe):")
+            rows.forEach { row -> appendLine("- ${row.name}: ${row.net.filter { it.minor != 0L }.joinToString { it.formatted }.ifEmpty { "settled" }}") }
+        }
+        section("People", people)
+        section("Groups", groups)
+    }
+
+    /** Rupee totals only: other currencies have no exchange rate here, so they stay out of app totals. */
+    fun inrTotals(nowMillis: Long = System.currentTimeMillis()): SplitupTotals {
+        fun List<SplitupMoney>.inr() = filter { it.currency == "INR" }.sumOf { kotlin.math.abs(it.minor) }
+        return SplitupTotals(owedToYou.inr(), youOwe.inr(), nowMillis)
+    }
+}
 
 class SplitupException(message: String) : Exception(message)
 

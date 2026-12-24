@@ -46,7 +46,7 @@ class SettingsViewModel(
     private val syncSms: suspend () -> com.example.data.repository.SmsSyncResult? = { null },
     private val syncEmail: suspend () -> String = { "" },
     private val disconnectEmail: suspend () -> Unit = {},
-    private val onAppLockChanged: suspend () -> Unit = {},
+    private val refreshWidgets: suspend () -> Unit = {},
     private val isDecoy: Boolean = false
 ) : ViewModel() {
 
@@ -70,7 +70,9 @@ class SettingsViewModel(
                 val t = token()
                 val data = com.example.data.network.SplitupMcp.fetch(t)
                 if (prefsRepo.getSplitupToken() != t) prefsRepo.saveSplitupToken(t)
+                prefsRepo.saveSplitupTotals(data.inrTotals())
                 splitupFlow.value = SplitupUiState(data = data)
+                refreshWidgets()
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -84,6 +86,7 @@ class SettingsViewModel(
         viewModelScope.launch {
             prefsRepo.saveSplitupToken(null)
             splitupFlow.value = SplitupUiState()
+            refreshWidgets()
         }
     }
 
@@ -554,7 +557,7 @@ class SettingsViewModel(
     fun setAppPin(pin: String?) {
         viewModelScope.launch {
             prefsRepo.setAppLockPin(pin)
-            onAppLockChanged()
+            refreshWidgets()
             messageFlow.value = if (pin == null) "App Lock disabled." else "App Lock PIN enabled."
         }
     }

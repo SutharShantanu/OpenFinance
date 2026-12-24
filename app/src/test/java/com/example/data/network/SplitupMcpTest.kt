@@ -1,6 +1,11 @@
 package com.example.data.network
 
 import android.app.Application
+import androidx.test.core.app.ApplicationProvider
+import com.example.data.preferences.UserPreferencesRepository
+import com.example.domain.engine.SplitupTotals
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertThrows
@@ -32,6 +37,30 @@ class SplitupMcpTest {
         assertTrue(s.youOwe.isEmpty())
         assertEquals(listOf(5000L, -200L), s.people.single().net.map { it.minor })
         assertEquals("X Trip", s.groups.single().name)
+    }
+
+    @Test
+    fun appTotalsUseRupeesOnly() {
+        val s = SplitupSnapshot(
+            owedToYou = listOf(SplitupMoney("INR", 5000, ""), SplitupMoney("USD", 900, "")),
+            youOwe = listOf(SplitupMoney("INR", 200, "")), people = emptyList(), groups = emptyList()
+        )
+        assertEquals(SplitupTotals(5000, 200, 7), s.inrTotals(nowMillis = 7))
+    }
+
+    @Test
+    fun balancesAreIgnoredWithoutAToken() = runBlocking {
+        val prefs = UserPreferencesRepository(ApplicationProvider.getApplicationContext())
+        prefs.saveSplitupTotals(SplitupTotals(5000, 200, 7)) // no token saved: must be ignored
+        assertEquals(SplitupTotals(), prefs.preferences.first().splitup)
+    }
+
+    @Test
+    fun eachAlertIsShownOnce() = runBlocking {
+        val prefs = UserPreferencesRepository(ApplicationProvider.getApplicationContext())
+        assertEquals(setOf("a", "b"), prefs.recordShownAlerts(setOf("a", "b")))
+        assertEquals(setOf("c"), prefs.recordShownAlerts(setOf("a", "c")))
+        assertEquals(emptySet<String>(), prefs.recordShownAlerts(setOf("a", "c")))
     }
 
     @Test

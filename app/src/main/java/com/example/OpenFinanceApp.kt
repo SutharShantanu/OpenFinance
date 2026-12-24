@@ -5,6 +5,8 @@ import android.content.Context
 import com.example.core.security.ReceiptCryptoManager
 import com.example.data.ai.ByokAiService
 import com.example.data.local.OpenFinanceDatabase
+import com.example.data.network.SplitupException
+import com.example.data.network.SplitupMcp
 import com.example.data.preferences.UserPreferencesRepository
 import com.example.data.repository.FinanceRepository
 import com.example.data.repository.SmsSyncResult
@@ -15,6 +17,7 @@ import com.example.platform.email.GmailStatementWorker
 import com.example.platform.email.GmailStatements
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -62,6 +65,22 @@ class AppContainer(
 
     /** Reads bank SMS and mirrors accounts, cards, bills, EMIs and recent transactions. No-op without READ_SMS or in decoy mode. */
     suspend fun syncSmsNow(): SmsSyncResult? = syncSmsMessages(emptyList())
+
+    /** Re-reads Splitup balances if connected. On failure the last balances stay; Settings shows the reason. */
+    suspend fun refreshSplitup(minAgeMillis: Long = 0L) {
+        if (isDecoy) return
+        val last = preferencesRepository.preferences.first().splitup.updatedMillis
+        if (System.currentTimeMillis() - last in 0 until minAgeMillis) return
+        val token = preferencesRepository.getSplitupToken() ?: return
+        try {
+            val totals = SplitupMcp.fetch(token).inrTotals()
+            if (preferencesRepository.getSplitupToken() != token) return
+            preferencesRepository.saveSplitupTotals(totals)
+            com.example.platform.widgets.OpenFinanceWidgets.updateAll(appContext)
+        } catch (e: SplitupException) {
+            android.util.Log.w("OpenFinance", "Splitup refresh failed: ${e.message}")
+        }
+    }
 
     /**
      * Serializes SMS + Gmail statement sync under [smsMutex] so background broadcasts, workers, and UI

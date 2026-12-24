@@ -156,7 +156,8 @@ class HomeViewModel(
             transactions = transactions,
             investments = investments,
             personDebts = personDebts,
-            nowMillis = now
+            nowMillis = now,
+            splitup = prefs.splitup
         )
         val netWorth = nwBreakdown.netWorthPaise
         val cashFlow = AccountingEngine.computeMonthlyCashFlow(monthKey, transactions)
@@ -326,7 +327,7 @@ class HomeViewModel(
             netWorthPaise = netWorth,
             monthlyCashFlow = cashFlow,
             totalCardDebtPaise = totalCardDebt,
-            debtPosition = AccountingEngine.debtPosition(accounts, cards, loans, transactions),
+            debtPosition = AccountingEngine.debtPosition(accounts, cards, loans, transactions, prefs.splitup),
             upcomingEmiTotalPaise = upcomingEmiTotal,
             accountSummaries = accountSummaries,
             creditCards = cards,

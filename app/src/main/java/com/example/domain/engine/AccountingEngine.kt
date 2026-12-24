@@ -25,6 +25,9 @@ data class CreditCardSummary(
     val statementDuePaise: Long = currentOutstandingPaise
 )
 
+/** Latest INR balances read from Splitup, kept so totals work offline. [updatedMillis] 0 = never read. */
+data class SplitupTotals(val owedPaise: Long = 0L, val owePaise: Long = 0L, val updatedMillis: Long = 0L)
+
 data class DebtPosition(
     val cashPaise: Long,
     val lentPaise: Long,
@@ -260,16 +263,17 @@ object AccountingEngine {
      * categories: a debit in Money Lent is lent out, a credit in Money Lent or Settlement is it
      * coming back; a credit in Money Borrowed is borrowed, a debit in Money Borrowed or Settlement
      * repays it.
+     * Splitup balances are added on top: the user confirmed Money Lent entries are separate from Splitup.
      * ponytail: Settlement credits reduce lent first; per-person matching needs a counterparty field.
      */
-    fun lendingPositions(transactions: List<TransactionEntity>): Pair<Long, Long> {
+    fun lendingPositions(transactions: List<TransactionEntity>, splitup: SplitupTotals = SplitupTotals()): Pair<Long, Long> {
         val live = transactions.filter { !it.isDeleted && it.status != TransactionStatus.REVERSED.name }
         fun sum(cats: Set<String>, income: Boolean) = live.filter {
             it.categoryId in cats && (it.type == TransactionType.INCOME.name) == income
         }.sumOf { it.amountPaise }
         val lent = (sum(setOf("cat_lent"), income = false) - sum(setOf("cat_lent", "cat_settlement"), income = true)).coerceAtLeast(0L)
         val borrowed = (sum(setOf("cat_borrowed"), income = true) - sum(setOf("cat_borrowed", "cat_settlement"), income = false)).coerceAtLeast(0L)
-        return lent to borrowed
+        return (lent + splitup.owedPaise) to (borrowed + splitup.owePaise)
     }
 
     /** What you have (bank + cash, plus money lent out) against what you owe (cards, loans, money borrowed). */
@@ -277,12 +281,13 @@ object AccountingEngine {
         accounts: List<AccountEntity>,
         cards: List<CreditCardEntity>,
         loans: List<LoanEntity>,
-        transactions: List<TransactionEntity>
+        transactions: List<TransactionEntity>,
+        splitup: SplitupTotals = SplitupTotals()
     ): DebtPosition {
         val cash = accounts.filter { !it.isDeleted && !it.isArchived }.sumOf { computeAccountBalancePaise(it, transactions) }.coerceAtLeast(0L)
         val card = cards.filter { !it.isDeleted }.sumOf { computeCreditCardSummary(it, transactions).currentOutstandingPaise }
         val loanLeft = loans.filter { !it.isDeleted && it.paidInstallments < it.tenureMonths }.sumOf { LoanEmiCalculator.effectiveOutstandingPaise(it) }
-        val (lent, borrowed) = lendingPositions(transactions)
+        val (lent, borrowed) = lendingPositions(transactions, splitup)
         return DebtPosition(cash, lent, card, loanLeft, borrowed)
     }
 

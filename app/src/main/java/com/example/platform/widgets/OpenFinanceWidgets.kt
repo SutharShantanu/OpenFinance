@@ -78,7 +78,7 @@ internal suspend fun loadWidgetData(
     return WidgetData(
         masked = shouldMaskWidgetData(prefs),
         cashPaise = accounts.filter { !it.isDeleted && !it.isArchived }.sumOf { AccountingEngine.computeAccountBalancePaise(it, txs) },
-        position = AccountingEngine.debtPosition(accounts, cards, loans, txs),
+        position = AccountingEngine.debtPosition(accounts, cards, loans, txs, prefs.splitup),
         incomePaise = flow.incomePaise,
         spentPaise = flow.expensePaise,
         bills = bills.take(4).map { Triple(it.title, it.amountPaise, it.dueMillis) },

@@ -61,7 +61,8 @@ object ReportEngine {
         categories: List<CategoryEntity>,
         splits: List<TransactionSplitEntity>,
         investments: List<InvestmentEntity>,
-        personDebts: List<PersonDebtEntity>
+        personDebts: List<PersonDebtEntity>,
+        splitup: SplitupTotals = SplitupTotals()
     ): MonthlyReportData {
         val (start, end) = DateUtils.monthBounds(monthKey)
         val monthTxs = transactions.filter {
@@ -80,7 +81,7 @@ object ReportEngine {
             topCategories = AnalyticsEngine.categoryBreakdown(monthKey, transactions, categories, splits),
             topMerchants = topMerchants,
             netWorth = InvestmentEngine.computeNetWorthBreakdown(
-                accounts, cards, loans, transactions, investments, personDebts
+                accounts, cards, loans, transactions, investments, personDebts, splitup = splitup
             ),
             transactionCount = monthTxs.size
         )
@@ -96,7 +97,8 @@ object ReportEngine {
         splits: List<TransactionSplitEntity>,
         goals: List<SavingsGoalEntity>,
         investments: List<InvestmentEntity>,
-        personDebts: List<PersonDebtEntity>
+        personDebts: List<PersonDebtEntity>,
+        splitup: SplitupTotals = SplitupTotals()
     ): YearInReviewReport {
         val monthSummaries = (1..12).map { m ->
             val key = "%04d-%02d".format(year, m)
@@ -156,7 +158,7 @@ object ReportEngine {
                 (it.completedAtMillis == null || it.completedAtMillis in calStart..calEnd)
         }
         val nw = InvestmentEngine.computeNetWorthBreakdown(
-            accounts, cards, loans, transactions, investments, personDebts
+            accounts, cards, loans, transactions, investments, personDebts, splitup = splitup
         )
 
         return YearInReviewReport(

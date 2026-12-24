@@ -422,7 +422,8 @@ class InsightsViewModel(
             transactions = txs,
             investments = investments,
             personDebts = personDebts,
-            nowMillis = now
+            nowMillis = now,
+            splitup = prefs.splitup
         )
         val valuations = investments.filter { !it.isDeleted }
             .map { InvestmentEngine.evaluateInvestment(it, now) }
@@ -502,7 +503,8 @@ class InsightsViewModel(
                 loans = loans,
                 budgets = budgets,
                 salaryRecords = salaryRecords,
-                recurringPayments = recurring
+                recurringPayments = recurring,
+                splitup = prefs.splitup
             ),
             aiLoading = aiLoading,
             aiChat = aiStore.activeTurns,
@@ -675,7 +677,8 @@ class InsightsViewModel(
             val data = uiState.value.monthlyReport ?: ReportEngine.buildMonthlyReport(
                 selectedMonth.value, repo.accounts.first(), repo.creditCards.first(),
                 repo.loans.first(), repo.transactions.first(), repo.categories.first(),
-                repo.transactionSplits.first(), repo.investments.first(), repo.personDebts.first()
+                repo.transactionSplits.first(), repo.investments.first(), repo.personDebts.first(),
+                splitup = prefsRepo.preferences.first().splitup
             )
             PdfReportGenerator.generateMonthlyPdfBytes(context, data)
         }
@@ -688,7 +691,8 @@ class InsightsViewModel(
                 yearInt, repo.accounts.first(), repo.creditCards.first(),
                 repo.loans.first(), repo.transactions.first(), repo.categories.first(),
                 repo.transactionSplits.first(), repo.savingsGoals.first(),
-                repo.investments.first(), repo.personDebts.first()
+                repo.investments.first(), repo.personDebts.first(),
+                splitup = prefsRepo.preferences.first().splitup
             )
             PdfReportGenerator.generateAnnualPdfBytes(context, review)
         }

@@ -265,6 +265,7 @@ fun HomeScreen(
                         HeroBalanceCard(
                             availablePaise = state.totalAvailableBalancePaise,
                             position = state.debtPosition,
+                            splitup = state.prefs.splitup,
                             emiTotalPaise = state.upcomingEmiTotalPaise,
                             masked = state.prefs.hideBalances,
                             onNetWorthClick = onNavigateToInsights,
@@ -785,6 +786,7 @@ fun HomeScreen(
 private fun HeroBalanceCard(
     availablePaise: Long,
     position: com.example.domain.engine.DebtPosition,
+    splitup: com.example.domain.engine.SplitupTotals,
     emiTotalPaise: Long,
     masked: Boolean,
     onNetWorthClick: () -> Unit,
@@ -877,14 +879,25 @@ private fun HeroBalanceCard(
             ) {
                 HeroTile("Card debt", position.cardDebtPaise, masked, Modifier.weight(1f)) { haptic(ExpressiveHaptic.Tap); onObligationsClick() }
                 HeroTile("Loans left", position.loansLeftPaise, masked, Modifier.weight(1f)) { haptic(ExpressiveHaptic.Tap); onObligationsClick() }
-                HeroTile(if (position.borrowedPaise > 0L) "Lent / owed" else "Lent out", position.lentPaise, masked, Modifier.weight(1f)) { haptic(ExpressiveHaptic.Tap); onObligationsClick() }
+                HeroTile("Lent out", position.lentPaise, masked, Modifier.weight(1f)) { haptic(ExpressiveHaptic.Tap); onObligationsClick() }
             }
             Text(
                 if (masked) "EMIs •••• a month" else "EMIs ${MoneyFormatter.formatCompactPaise(emiTotalPaise)} a month" +
-                    (if (position.borrowedPaise > 0L) " · borrowed ${MoneyFormatter.formatCompactPaise(position.borrowedPaise)}" else ""),
+                    (if (position.borrowedPaise > 0L) " · you owe people ${MoneyFormatter.formatCompactPaise(position.borrowedPaise)}" else ""),
                 style = MaterialTheme.typography.labelSmall,
                 fontFamily = com.example.ui.theme.MoneyFontFamily
             )
+            if (splitup.owedPaise > 0L || splitup.owePaise > 0L) {
+                val stale = System.currentTimeMillis() - splitup.updatedMillis > 86_400_000L
+                Text(
+                    (if (masked) "Includes Splitup" else "Includes Splitup: ${MoneyFormatter.formatCompactPaise(splitup.owedPaise)} owed to you, " +
+                        "${MoneyFormatter.formatCompactPaise(splitup.owePaise)} you owe") +
+                        (if (stale) " (${DateUtils.formatShortDate(splitup.updatedMillis)})" else ""),
+                    style = MaterialTheme.typography.labelSmall,
+                    fontFamily = com.example.ui.theme.MoneyFontFamily,
+                    modifier = Modifier.testTag("home_splitup")
+                )
+            }
         }
     }
 }

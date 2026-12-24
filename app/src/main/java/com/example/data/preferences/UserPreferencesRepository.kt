@@ -1,5 +1,6 @@
 package com.example.data.preferences
 
+import com.example.domain.engine.SplitupTotals
 import android.content.Context
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
@@ -122,6 +123,7 @@ data class UserPreferences(
     val driveBackupEnabled: Boolean = false,
     val hasDriveBackupPassphrase: Boolean = false,
     val hasSplitupToken: Boolean = false,
+    val splitup: SplitupTotals = SplitupTotals(),
     val lastDriveBackup: String = "",
     val amoledBlackEnabled: Boolean = false,
     val appFontChoice: String = "default",
@@ -195,6 +197,9 @@ class UserPreferencesRepository(
         val DRIVE_BACKUP = booleanPreferencesKey("drive_backup_enabled")
         val DRIVE_BACKUP_PASSPHRASE_ENC = stringPreferencesKey("drive_backup_passphrase_enc")
         val SPLITUP_TOKEN_ENC = stringPreferencesKey("splitup_token_enc")
+        val SPLITUP_OWED = longPreferencesKey("splitup_owed_paise")
+        val SPLITUP_OWE = longPreferencesKey("splitup_owe_paise")
+        val SPLITUP_UPDATED = longPreferencesKey("splitup_updated_millis")
         val LAST_DRIVE_BACKUP = stringPreferencesKey("last_drive_backup")
         val AMOLED_BLACK = booleanPreferencesKey("amoled_black")
         val APP_FONT_CHOICE = stringPreferencesKey("app_font_choice")
@@ -266,6 +271,7 @@ class UserPreferencesRepository(
             biometricEnabled = prefs[Keys.BIOMETRIC] ?: false,
             driveBackupEnabled = prefs[Keys.DRIVE_BACKUP] ?: false,
             hasSplitupToken = !prefs[Keys.SPLITUP_TOKEN_ENC].isNullOrEmpty(),
+            splitup = SplitupTotals(prefs[Keys.SPLITUP_OWED] ?: 0L, prefs[Keys.SPLITUP_OWE] ?: 0L, prefs[Keys.SPLITUP_UPDATED] ?: 0L),
             hasDriveBackupPassphrase = !prefs[Keys.DRIVE_BACKUP_PASSPHRASE_ENC].isNullOrEmpty(),
             lastDriveBackup = prefs[Keys.LAST_DRIVE_BACKUP].orEmpty(),
             amoledBlackEnabled = false, // removed from UI; always standard dark
@@ -734,11 +740,30 @@ class UserPreferencesRepository(
         return runCatching { KeystoreCryptoManager.decrypt(enc) }.getOrNull()?.takeIf { it.length >= 6 }
     }
 
-    /** Stores the Splitup access token Keystore-encrypted; null forgets it. */
+    /** Stores the Splitup access token Keystore-encrypted; null forgets it and the balances read with it. */
     suspend fun saveSplitupToken(token: String?) {
         val encrypted = token?.let(KeystoreCryptoManager::encrypt)
         check(encrypted == null || encrypted.isNotEmpty()) { "Android Keystore unavailable; cannot store the token." }
-        dataStore.edit { if (encrypted == null) it.remove(Keys.SPLITUP_TOKEN_ENC) else it[Keys.SPLITUP_TOKEN_ENC] = encrypted }
+        dataStore.edit {
+            if (encrypted == null) {
+                it.remove(Keys.SPLITUP_TOKEN_ENC)
+                it.remove(Keys.SPLITUP_OWED)
+                it.remove(Keys.SPLITUP_OWE)
+                it.remove(Keys.SPLITUP_UPDATED)
+            } else {
+                it[Keys.SPLITUP_TOKEN_ENC] = encrypted
+            }
+        }
+    }
+
+    /** Ignored once disconnected, so a late reply can't bring old balances back. */
+    suspend fun saveSplitupTotals(totals: SplitupTotals) {
+        dataStore.edit {
+            if (it[Keys.SPLITUP_TOKEN_ENC].isNullOrEmpty()) return@edit
+            it[Keys.SPLITUP_OWED] = totals.owedPaise
+            it[Keys.SPLITUP_OWE] = totals.owePaise
+            it[Keys.SPLITUP_UPDATED] = totals.updatedMillis
+        }
     }
 
     suspend fun getSplitupToken(): String? = dataStore.data.first()[Keys.SPLITUP_TOKEN_ENC]

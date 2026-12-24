@@ -214,7 +214,7 @@ class ByokAiService {
         investments: List<InvestmentEntity> = emptyList()
     ): String {
         val cashFlow = AccountingEngine.computeMonthlyCashFlow(monthKey, transactions)
-        val (lentOut, borrowedIn) = AccountingEngine.lendingPositions(transactions)
+        val (lentOut, borrowedIn) = AccountingEngine.lendingPositions(transactions, prefs.splitup)
         val activeSalaries = salaryRecords.filter { !it.isDeleted }.sortedBy { it.effectiveDateMillis }
         val latestSalary = activeSalaries.lastOrNull()
         val sb = StringBuilder()

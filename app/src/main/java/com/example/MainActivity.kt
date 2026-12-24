@@ -110,6 +110,7 @@ class MainActivity : ComponentActivity() {
     override fun onStart() {
         super.onStart()
         val container = (application as OpenFinanceApp).container
+        lifecycleScope.launch { container.refreshSplitup(minAgeMillis = 10 * 60_000L) }
         if (com.example.platform.detection.SmsInbox.hasPermission(this)) {
             lifecycleScope.launch { container.syncSmsNow() }
         } else {

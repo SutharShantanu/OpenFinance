@@ -4,6 +4,8 @@ import com.example.data.local.entity.TransactionEntity
 import com.example.data.local.entity.TransactionType
 import com.example.domain.engine.AccountingEngine
 import com.example.domain.engine.DebtPosition
+import com.example.domain.engine.InvestmentEngine
+import com.example.domain.engine.SplitupTotals
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
@@ -24,6 +26,18 @@ class DebtPositionTest {
         )
         assertEquals(250_000L, lent)
         assertEquals(200_000L, borrowed)
+    }
+
+    @Test
+    fun splitupBalancesAddToMoneyLentAndOwed() {
+        val txs = listOf(tx("cat_lent", TransactionType.EXPENSE, 5000))
+        val splitup = SplitupTotals(owedPaise = 869_040, owePaise = 477_670, updatedMillis = 1)
+        val p = AccountingEngine.debtPosition(emptyList(), emptyList(), emptyList(), txs, splitup)
+        assertEquals(500_000L + 869_040L, p.lentPaise)
+        assertEquals(477_670L, p.borrowedPaise)
+        val nw = InvestmentEngine.computeNetWorthBreakdown(emptyList(), emptyList(), emptyList(), txs, emptyList(), emptyList(), splitup = splitup)
+        assertEquals(p.lentPaise, nw.lentReceivablesPaise)
+        assertEquals(p.borrowedPaise, nw.borrowedPayablesPaise)
     }
 
     @Test

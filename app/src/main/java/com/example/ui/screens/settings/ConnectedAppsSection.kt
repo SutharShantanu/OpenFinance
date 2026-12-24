@@ -59,7 +59,7 @@ internal fun ConnectedAppsSection(viewModel: SettingsViewModel, connected: Boole
             Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text("Splitup", style = MaterialTheme.typography.titleMedium)
                 Text(
-                    "Shows your shared-expense balances over MCP. Read only: OpenFinance never adds or changes anything in Splitup.",
+                    "Adds your rupee balances to Lent out and what you owe on Home. Don't also mark the same payments as Money Lent, or they count twice. Read only: OpenFinance never changes anything in Splitup.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )

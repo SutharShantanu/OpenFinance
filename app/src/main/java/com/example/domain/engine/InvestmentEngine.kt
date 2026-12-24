@@ -275,7 +275,8 @@ object InvestmentEngine {
         transactions: List<TransactionEntity>,
         investments: List<InvestmentEntity>,
         personDebts: List<PersonDebtEntity>,
-        nowMillis: Long = System.currentTimeMillis()
+        nowMillis: Long = System.currentTimeMillis(),
+        splitup: SplitupTotals = SplitupTotals()
     ): NetWorthBreakdown {
         val liveAccounts = accounts.filter { !it.isDeleted && !it.isArchived }
         var bankCash = 0L
@@ -312,7 +313,7 @@ object InvestmentEngine {
         // Avoid double-counting if PersonDebt records point to transactions already in cat_lent/cat_borrowed.
         val linkedIds = personDebts.filter { !it.isDeleted }.mapNotNull { it.linkedTransactionId }.toSet()
         val unlinkedTxs = transactions.filter { it.id !in linkedIds }
-        val (txLent, txBorrowed) = AccountingEngine.lendingPositions(unlinkedTxs)
+        val (txLent, txBorrowed) = AccountingEngine.lendingPositions(unlinkedTxs, splitup)
         val personLent = personDebts.filter { !it.isDeleted && it.direction == DebtDirection.LENT.name }
             .sumOf { it.remainingPaise }
         val personBorrowed = personDebts.filter { !it.isDeleted && it.direction == DebtDirection.BORROWED.name }
