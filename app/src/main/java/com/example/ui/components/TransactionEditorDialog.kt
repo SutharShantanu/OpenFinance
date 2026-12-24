@@ -531,10 +531,44 @@ fun TransactionEditorSheet(
                 }
             }
 
-            // Linked transaction picker for Refunds / Reversals
+            // Linked transaction picker for Refunds / Reversals + smart matching chips
             if ((selectedType == TransactionType.REFUND || selectedType == TransactionType.REVERSAL) &&
                 recentTransactions.isNotEmpty()
             ) {
+                val ts = initialTransaction?.timestampMillis ?: System.currentTimeMillis()
+                val previewTx = remember(merchant, amountText, ts, initialTransaction?.id) {
+                    TransactionEntity(
+                        id = initialTransaction?.id ?: "draft",
+                        type = selectedType.name,
+                        amountPaise = MoneyFormatter.parsePositiveRupeesToPaise(amountText) ?: 0L,
+                        merchant = merchant,
+                        timestampMillis = ts
+                    )
+                }
+                val suggestions = remember(previewTx.merchant, previewTx.amountPaise, recentTransactions) {
+                    com.example.domain.engine.RefundMatcher.suggestOriginalExpenses(previewTx, recentTransactions)
+                }
+                if (suggestions.isNotEmpty() && linkedTxId == null) {
+                    Text(
+                        "Suggested original spends",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Row(
+                        modifier = Modifier.horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        suggestions.forEach { s ->
+                            FilterChip(
+                                selected = linkedTxId == s.expense.id,
+                                onClick = { linkedTxId = s.expense.id; errorMsg = null },
+                                label = {
+                                    Text("${s.expense.merchant} · ${MoneyFormatter.formatCompactPaise(s.expense.amountPaise)} (${s.reason})")
+                                }
+                            )
+                        }
+                    }
+                }
                 LinkedTxDropdown(
                     transactions = recentTransactions.take(20),
                     selectedId = linkedTxId,
@@ -546,6 +580,29 @@ fun TransactionEditorSheet(
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
+                }
+            }
+
+            // Net cost summary when an expense has linked refunds / friend repayments
+            if (selectedType == TransactionType.EXPENSE && initialTransaction != null) {
+                val (linkedCount, linkedPaise) = remember(initialTransaction.id, recentTransactions) {
+                    com.example.domain.engine.RefundMatcher.totalLinkedAgainst(initialTransaction.id, recentTransactions)
+                }
+                if (linkedCount > 0) {
+                    val gross = MoneyFormatter.parsePositiveRupeesToPaise(amountText) ?: initialTransaction.amountPaise
+                    val net = (gross - linkedPaise).coerceAtLeast(0L)
+                    androidx.compose.material3.Surface(
+                        shape = ExpressiveShapes.CardCompact,
+                        color = MaterialTheme.colorScheme.secondaryContainer,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            "Gross ${MoneyFormatter.formatPaise(gross)} − $linkedCount linked refund/repayment(s) ${MoneyFormatter.formatPaise(linkedPaise)} = Net ${MoneyFormatter.formatPaise(net)}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSecondaryContainer,
+                            modifier = Modifier.padding(12.dp)
+                        )
+                    }
                 }
             }
 

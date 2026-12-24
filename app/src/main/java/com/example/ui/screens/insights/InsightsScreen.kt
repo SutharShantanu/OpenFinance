@@ -322,6 +322,8 @@ fun InsightsScreen(
             onNewChat = viewModel::startNewAiChat,
             onSelectThread = viewModel::selectAiThread,
             onDeleteThread = viewModel::deleteAiThread,
+            onApplyAction = viewModel::applyAiAction,
+            onDismissAction = viewModel::dismissAiAction,
             onOpenAiSettings = onOpenAiSettings,
             onDismiss = { showAiChat = false }
         )

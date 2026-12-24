@@ -284,6 +284,28 @@ class PlanningViewModel(
         viewModelScope.launch { repo.saveCreditCard(card) }
     }
 
+    fun setCardBillUpiId(cardId: String, upiId: String) {
+        viewModelScope.launch { prefsRepo.setCardBillUpiId(cardId, upiId) }
+    }
+
+    fun addCreditScoreEntry(entry: com.example.domain.engine.CreditScoreEntry) {
+        viewModelScope.launch {
+            val current = com.example.domain.engine.CreditScoreEngine.decodeEntries(uiState.value.prefs.creditScoreJson)
+            prefsRepo.setCreditScoreJson(
+                com.example.domain.engine.CreditScoreEngine.encodeEntries(listOf(entry) + current)
+            )
+        }
+    }
+
+    fun deleteCreditScoreEntry(id: String) {
+        viewModelScope.launch {
+            val current = com.example.domain.engine.CreditScoreEngine.decodeEntries(uiState.value.prefs.creditScoreJson)
+            prefsRepo.setCreditScoreJson(
+                com.example.domain.engine.CreditScoreEngine.encodeEntries(current.filterNot { it.id == id })
+            )
+        }
+    }
+
     /** All transactions, for a loan's payment history. */
     val transactions: StateFlow<List<TransactionEntity>> = repo.transactions
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
@@ -353,16 +375,26 @@ class PlanningViewModel(
         viewModelScope.launch { repo.saveRecurringPayment(payment.copy(isConfirmed = true)) }
     }
 
-    suspend fun markRecurringPaid(payment: RecurringPaymentEntity, paidWith: TransactionEntity): Boolean {
+    fun toggleRecurringActive(payment: RecurringPaymentEntity) {
+        viewModelScope.launch { repo.saveRecurringPayment(payment.copy(isActive = !payment.isActive)) }
+    }
+
+    private fun nextOccurrence(payment: RecurringPaymentEntity): Long {
         val freq = runCatching { RecurrenceFrequency.valueOf(payment.frequency) }
             .getOrDefault(RecurrenceFrequency.MONTHLY)
-        val nextMillis = if (freq == RecurrenceFrequency.WEEKLY) {
+        return if (freq == RecurrenceFrequency.WEEKLY) {
             payment.nextDueDateMillis + 7L * 24L * 60L * 60L * 1000L
         } else {
             DateUtils.addMonths(payment.nextDueDateMillis, freq.monthsInterval)
         }
-        return repo.linkRecurringPayment(payment, nextMillis, paidWith)
     }
+
+    fun skipRecurringCycle(payment: RecurringPaymentEntity) {
+        viewModelScope.launch { repo.saveRecurringPayment(payment.copy(nextDueDateMillis = nextOccurrence(payment))) }
+    }
+
+    suspend fun markRecurringPaid(payment: RecurringPaymentEntity, paidWith: TransactionEntity): Boolean =
+        repo.linkRecurringPayment(payment, nextOccurrence(payment), paidWith)
 
     fun deleteRecurring(payment: RecurringPaymentEntity) {
         viewModelScope.launch { repo.deleteRecurringSoft(payment) }

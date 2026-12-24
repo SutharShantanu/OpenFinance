@@ -84,6 +84,15 @@ class AlertWorker(
                         "${MoneyFormatter.formatPaise(summary.currentOutstandingPaise)} due on ${DateUtils.formatDayMonth(summary.nextDueDateMillis)}."
                     )
                 }
+                if (card.creditLimitPaise > 0L && summary.utilizationPercent >= 50) {
+                    val band = if (summary.utilizationPercent >= 80) 80 else 50
+                    alerts += Alert(
+                        "card_util_${card.id}_$monthKey",
+                        band.toString(),
+                        "High Card Usage: ${card.nickname} (${summary.utilizationPercent}%)",
+                        "${MoneyFormatter.formatPaise(summary.currentOutstandingPaise)} used of ${MoneyFormatter.formatPaise(card.creditLimitPaise)} limit."
+                    )
+                }
             }
         }
 
@@ -167,6 +176,81 @@ class AlertWorker(
                         )
                     }
                 }
+        }
+
+        if (prefs.notifyLowBalanceAlerts) {
+            val accounts = repo.accounts.first().filter { !it.isArchived }
+            val bankAccounts = accounts.filter {
+                it.type == com.example.data.local.entity.AccountType.SAVINGS.name ||
+                    it.type == com.example.data.local.entity.AccountType.CURRENT.name ||
+                    it.type == com.example.data.local.entity.AccountType.CASH.name ||
+                    it.type == com.example.data.local.entity.AccountType.DIGITAL_WALLET.name
+            }
+            var liquidPaise = 0L
+            bankAccounts.forEach { acct ->
+                val balance = AccountingEngine.computeAccountBalancePaise(acct, transactions)
+                liquidPaise += balance.coerceAtLeast(0L)
+                val floor = prefs.lowBalanceFloorFor(acct.id)
+                val isBank = acct.type == com.example.data.local.entity.AccountType.SAVINGS.name ||
+                    acct.type == com.example.data.local.entity.AccountType.CURRENT.name
+                if (isBank && floor > 0L && balance < floor) {
+                    alerts += Alert(
+                        "low_bal_${acct.id}",
+                        "below_${floor / 100L}",
+                        "Low Balance: ${acct.name}",
+                        "Balance is ${MoneyFormatter.formatPaise(balance)}, below your ${MoneyFormatter.formatCompactPaise(floor)} floor."
+                    )
+                }
+            }
+            val dueSoonCards = repo.creditCards.first().filter { !it.isDeleted }
+                .map { it to AccountingEngine.computeCreditCardSummary(it, transactions, now) }
+                .filter { (_, s) -> DateUtils.daysUntil(s.nextDueDateMillis, now) in 0..7 && s.currentOutstandingPaise > 0L }
+            val dueSoonLoans = repo.loans.first().filter { !it.isDeleted && it.paidInstallments < it.tenureMonths }
+                .filter { loan ->
+                    val nextNum = if (loan.installmentPayments == null) loan.paidInstallments + 1
+                        else loan.upcomingInstallments(now).firstOrNull() ?: return@filter false
+                    val due = if (loan.installmentPayments == null) DateUtils.nextOccurrenceForDayOfMonth(loan.paymentDayOfMonth, now)
+                        else loan.installmentDate(nextNum)
+                    DateUtils.daysUntil(due, now) in 0..7
+                }
+            val dueSoonBills = repo.recurringPayments.first()
+                .filter { !it.isDeleted && it.isActive && it.isConfirmed && DateUtils.daysUntil(it.nextDueDateMillis, now) in 0..7 }
+            val upcomingTotal = dueSoonCards.sumOf { it.second.currentOutstandingPaise } +
+                dueSoonLoans.sumOf { it.emiAmountPaise } +
+                dueSoonBills.sumOf { it.amountPaise }
+            if (upcomingTotal > liquidPaise && upcomingTotal > 0L) {
+                val shortfall = upcomingTotal - liquidPaise
+                val items = buildList {
+                    dueSoonCards.forEach { (c, _) -> add("${c.nickname} card") }
+                    dueSoonLoans.forEach { add("${it.name} EMI") }
+                    dueSoonBills.forEach { add(it.title) }
+                }
+                val label = items.take(2).joinToString(" + ").let { if (items.size > 2) "$it + ${items.size - 2} more" else it }
+                alerts += Alert(
+                    "shortfall_7d",
+                    DateUtils.formatShortDate(now),
+                    "Short for upcoming bills (${MoneyFormatter.formatCompactPaise(shortfall)})",
+                    "Need ${MoneyFormatter.formatCompactPaise(upcomingTotal)} for $label in the next 7 days (available: ${MoneyFormatter.formatCompactPaise(liquidPaise)})."
+                )
+            }
+        }
+
+        if (prefs.notifyInsuranceReminders) {
+            val policies = com.example.domain.engine.InsuranceEngine.decodePolicies(prefs.insurancePoliciesJson)
+            com.example.domain.engine.InsuranceEngine.upcomingRenewals(policies, now, withinDays = 30).forEach { (policy, daysLeft) ->
+                val band = when {
+                    daysLeft == 0 -> "today"
+                    daysLeft <= 7 -> "7d"
+                    else -> "30d"
+                }
+                val whenText = if (daysLeft == 0) "renews today" else "renews in $daysLeft day(s)"
+                alerts += Alert(
+                    "insurance_${policy.id}",
+                    band,
+                    "Insurance Renewal: ${policy.policyName}",
+                    "${policy.insurerName} $whenText${if (policy.annualPremiumPaise > 0L) " (${MoneyFormatter.formatCompactPaise(policy.annualPremiumPaise)})" else ""}."
+                )
+            }
         }
 
         if (prefs.notifyPriceAlerts) {

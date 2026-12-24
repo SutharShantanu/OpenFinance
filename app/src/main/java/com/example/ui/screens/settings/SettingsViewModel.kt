@@ -22,6 +22,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -58,7 +59,8 @@ class SettingsViewModel(
     private val disconnectEmail: suspend () -> Unit = {},
     private val refreshWidgets: suspend () -> Unit = {},
     private val isDecoy: Boolean = false,
-    private val scheduler: com.example.platform.schedule.TaskScheduler? = null
+    private val scheduler: com.example.platform.schedule.TaskScheduler? = null,
+    private val localMcpServer: com.example.platform.mcp.LocalMcpServerController? = null
 ) : ViewModel() {
 
     val taskStatuses: StateFlow<List<com.example.platform.schedule.TaskStatus>> =
@@ -576,6 +578,18 @@ class SettingsViewModel(
         }
     }
 
+    fun setLowBalanceAlerts(enabled: Boolean) {
+        viewModelScope.launch { prefsRepo.setNotifyLowBalanceAlerts(enabled) }
+    }
+
+    fun setLowBalanceThresholdPaise(paise: Long) {
+        viewModelScope.launch { prefsRepo.setLowBalanceThresholdPaise(paise) }
+    }
+
+    fun setGmailCardAlertsEnabled(enabled: Boolean) {
+        viewModelScope.launch { prefsRepo.setGmailCardAlertsEnabled(enabled) }
+    }
+
     fun saveAccount(account: AccountEntity) {
         viewModelScope.launch {
             repo.saveAccount(account)
@@ -719,6 +733,127 @@ class SettingsViewModel(
 
     fun showStatusMessage(msg: String) {
         messageFlow.value = msg
+    }
+
+    val localMcpStatus: StateFlow<com.example.platform.mcp.LocalMcpStatus> =
+        localMcpServer?.status ?: MutableStateFlow(com.example.platform.mcp.LocalMcpStatus())
+    private val localMcpTokenFlow = MutableStateFlow("")
+    val localMcpToken: StateFlow<String> = localMcpTokenFlow
+
+    fun loadLocalMcpToken() {
+        if (isDecoy) return
+        viewModelScope.launch {
+            localMcpTokenFlow.value = runCatching { prefsRepo.getLocalMcpToken().orEmpty() }.getOrDefault("")
+        }
+    }
+
+    fun startLocalMcp() {
+        val srv = localMcpServer ?: run { showStatusMessage("Not available in this profile."); return }
+        viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            srv.start().onSuccess { st ->
+                localMcpTokenFlow.value = runCatching { prefsRepo.getLocalMcpToken().orEmpty() }.getOrDefault("")
+                showStatusMessage("Local MCP server listening at ${st.endpointUrl}")
+            }.onFailure { e ->
+                showStatusMessage(e.message ?: "Could not start local MCP server.")
+            }
+        }
+    }
+
+    fun stopLocalMcp() {
+        localMcpServer?.stop()
+        showStatusMessage("Local MCP server stopped.")
+    }
+
+    fun rotateLocalMcpToken() {
+        if (isDecoy) return
+        viewModelScope.launch {
+            runCatching { prefsRepo.rotateLocalMcpToken() }
+                .onSuccess {
+                    localMcpTokenFlow.value = it
+                    showStatusMessage("Bearer token rotated.")
+                }
+                .onFailure { showStatusMessage(it.message ?: "Could not rotate token.") }
+        }
+    }
+
+    fun setLocalMcpScopes(allowBalances: Boolean, allowTransactions: Boolean, allowBills: Boolean) {
+        viewModelScope.launch { prefsRepo.setLocalMcpScopes(allowBalances, allowTransactions, allowBills) }
+    }
+
+    fun saveInsurancePolicy(policy: com.example.domain.engine.InsurancePolicy) {
+        viewModelScope.launch {
+            val current = com.example.domain.engine.InsuranceEngine.decodePolicies(uiState.value.prefs.insurancePoliciesJson)
+            val updated = (current.filterNot { it.id == policy.id } + policy)
+                .sortedWith(compareBy<com.example.domain.engine.InsurancePolicy> { it.renewalDateMillis ?: Long.MAX_VALUE }.thenBy { it.insurerName })
+            prefsRepo.setInsurancePoliciesJson(com.example.domain.engine.InsuranceEngine.encodePolicies(updated))
+            showStatusMessage("Policy saved on this device.")
+        }
+    }
+
+    fun deleteInsurancePolicy(id: String) {
+        viewModelScope.launch {
+            val current = com.example.domain.engine.InsuranceEngine.decodePolicies(uiState.value.prefs.insurancePoliciesJson)
+            val updated = current.filterNot { it.id == id }
+            prefsRepo.setInsurancePoliciesJson(com.example.domain.engine.InsuranceEngine.encodePolicies(updated))
+            showStatusMessage("Policy removed.")
+        }
+    }
+
+    fun setNotifyInsuranceReminders(enabled: Boolean) {
+        viewModelScope.launch { prefsRepo.setNotifyInsuranceReminders(enabled) }
+    }
+
+    fun setFamilyDisplayName(name: String) {
+        viewModelScope.launch { prefsRepo.setFamilyDisplayName(name) }
+    }
+
+    suspend fun buildMyFamilySnapshot(
+        includeInvestments: Boolean = true,
+        includeInsurance: Boolean = true
+    ): com.example.domain.engine.FamilySnapshot {
+        val now = System.currentTimeMillis()
+        val monthKey = com.example.core.util.DateUtils.currentMonthKey(now)
+        val prefs = uiState.value.prefs
+        val accounts = repo.accounts.first().filter { !it.isDeleted && !it.isArchived }
+        val cards = repo.creditCards.first().filter { !it.isDeleted }
+        val loans = repo.loans.first().filter { !it.isDeleted }
+        val txs = repo.transactions.first().filter { !it.isDeleted }
+        val investments = if (includeInvestments) repo.investments.first().filter { !it.isDeleted } else emptyList()
+        val debt = AccountingEngine.debtPosition(accounts, cards, loans, txs, prefs.splitup)
+        val cashFlow = AccountingEngine.computeMonthlyCashFlow(monthKey, txs)
+        val policies = if (includeInsurance) com.example.domain.engine.InsuranceEngine.decodePolicies(prefs.insurancePoliciesJson) else emptyList()
+        return com.example.domain.engine.FamilySnapshot(
+            displayName = prefs.familyDisplayName,
+            monthKey = monthKey,
+            generatedAtMillis = now,
+            liquidCashPaise = debt.cashPaise,
+            cardDebtPaise = debt.cardDebtPaise,
+            loansLeftPaise = debt.loansLeftPaise,
+            monthlyIncomePaise = cashFlow.incomePaise,
+            monthlySpentPaise = cashFlow.expensePaise,
+            monthlyNetPaise = cashFlow.savingsPaise,
+            investmentsPaise = investments.sumOf { it.currentValuePaise.coerceAtLeast(0L) },
+            insuranceCoverPaise = com.example.domain.engine.InsuranceEngine.totalCoverPaise(policies),
+            includeInvestments = includeInvestments,
+            includeInsurance = includeInsurance
+        )
+    }
+
+    fun saveImportedFamilySnapshot(snapshot: com.example.domain.engine.FamilySnapshot) {
+        viewModelScope.launch {
+            val current = com.example.domain.engine.FamilySnapshotEngine.decodeSavedMembers(uiState.value.prefs.familySnapshotsJson)
+            val updated = current.filterNot { it.id == snapshot.id || it.displayName.equals(snapshot.displayName, ignoreCase = true) } + snapshot
+            prefsRepo.setFamilySnapshotsJson(com.example.domain.engine.FamilySnapshotEngine.encodeSavedMembers(updated))
+            showStatusMessage("Imported ${snapshot.displayName}'s totals-only snapshot.")
+        }
+    }
+
+    fun removeFamilySnapshot(id: String) {
+        viewModelScope.launch {
+            val current = com.example.domain.engine.FamilySnapshotEngine.decodeSavedMembers(uiState.value.prefs.familySnapshotsJson)
+            prefsRepo.setFamilySnapshotsJson(com.example.domain.engine.FamilySnapshotEngine.encodeSavedMembers(current.filterNot { it.id == id }))
+            showStatusMessage("Family member removed.")
+        }
     }
 
     fun clearMessage() {

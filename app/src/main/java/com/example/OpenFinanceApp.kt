@@ -57,6 +57,7 @@ class AppContainer(
         database = database
     )
     val byokAiService: ByokAiService = ByokAiService()
+    val localMcpServer = com.example.platform.mcp.LocalMcpServerController(financeRepository, preferencesRepository)
 
     suspend fun ensureDecoySeeded() {
         if (isDecoy) financeRepository.seedDecoyWorkspace()
@@ -103,8 +104,17 @@ class AppContainer(
                 } else {
                     emptyList()
                 }
+                val prefs = preferencesRepository.preferences.first()
+                val emailAlerts = if (prefs.gmailCardAlertsEnabled) {
+                    GmailStatements.deduplicateCardAlerts(
+                        GmailStatements.cachedCardAlerts(appContext),
+                        inboxMessages + extraMessages
+                    )
+                } else {
+                    emptyList()
+                }
                 val result = financeRepository.syncFromSms(
-                    inboxMessages + GmailStatements.cachedMessages(appContext) + extraMessages
+                    inboxMessages + GmailStatements.cachedMessages(appContext) + emailAlerts + extraMessages
                 )
                 runCatching { financeRepository.syncCardEmis(GmailStatements.cardEmis(appContext)) }
                     .onFailure { android.util.Log.w("OpenFinance", "Card EMI sync failed", it) }
@@ -140,9 +150,14 @@ suspend fun AppContainer.syncEmailStatementsNow(context: Context): String = with
                     .groupBy({ it.key.substringBefore('_') }, { it.value })
                 // One at a time: each fetch rewrites the statement cache.
                 val r = gmailMutex.withLock {
-                    GmailStatements.fetch(
+                    val stmtResult = GmailStatements.fetch(
                         context, token, identity?.first.orEmpty(), identity?.second.orEmpty(), cards, accounts, templates
                     )
+                    if (prefs.preferences.first().gmailCardAlertsEnabled) {
+                        runCatching { GmailStatements.fetchCardAlertMessages(context, token) }
+                            .onFailure { android.util.Log.w("OpenFinance", "Card alert email sync failed", it) }
+                    }
+                    stmtResult
                 }
                 prefs.setLockedStatementBanks(r.lockedBanks)
                 prefs.setStatementBanksSeen(r.seenBanks)

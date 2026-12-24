@@ -93,7 +93,8 @@ data class InsightsUiState(
     val aiLoading: Boolean = false,
     val aiChat: List<AiChatTurn> = emptyList(),
     val aiThreads: List<AiChatThread> = emptyList(),
-    val activeAiThreadId: String? = null
+    val activeAiThreadId: String? = null,
+    val pendingAiActions: Map<Long, List<com.example.data.ai.AiProposedAction>> = emptyMap()
 )
 
 /** One question and its answer (or error) in the AI chat. */
@@ -211,6 +212,7 @@ class InsightsViewModel(
     private val selectedMonth = MutableStateFlow(DateUtils.currentMonthKey())
     private val aiLoadingFlow = MutableStateFlow(false)
     private val aiStoreFlow = MutableStateFlow(AiChatStore())
+    private val pendingAiActionsFlow = MutableStateFlow<Map<Long, List<com.example.data.ai.AiProposedAction>>>(emptyMap())
     private val navRefreshingFlow = MutableStateFlow<String?>(null)
     private val statusMessageFlow = MutableStateFlow<String?>(null)
     private val pfSnapshotFlow = MutableStateFlow<PfSnapshot?>(null)
@@ -509,7 +511,8 @@ class InsightsViewModel(
             aiLoading = aiLoading,
             aiChat = aiStore.activeTurns,
             aiThreads = aiStore.threads,
-            activeAiThreadId = aiStore.activeThreadId
+            activeAiThreadId = aiStore.activeThreadId,
+            pendingAiActions = pendingAiActionsFlow.value
         )
     }.stateIn(
         scope = viewModelScope,
@@ -645,8 +648,17 @@ class InsightsViewModel(
                     imageJpeg = document?.imageJpeg
                 )
                 val now = System.currentTimeMillis()
+                val cats = repo.categories.first().filter { !it.isDeleted }
+                val catIds = cats.map { it.id }.toSet()
+                val catNames = cats.associate { it.id to it.name }
                 val turn = when (result) {
-                    is AiInsightResult.Success -> AiChatTurn(question, result.answer, false, result.modelUsed, now, document?.name.orEmpty())
+                    is AiInsightResult.Success -> {
+                        val parsed = com.example.data.ai.parseAiReplyWithActions(result.answer, catIds, catNames)
+                        if (parsed.actions.isNotEmpty()) {
+                            pendingAiActionsFlow.value = pendingAiActionsFlow.value + (now to parsed.actions)
+                        }
+                        AiChatTurn(question, parsed.cleanMarkdown, false, result.modelUsed, now, document?.name.orEmpty())
+                    }
                     is AiInsightResult.Failure -> AiChatTurn(question, result.message, true, "", now, document?.name.orEmpty())
                 }
                 val latest = aiStoreFlow.value
@@ -673,6 +685,68 @@ class InsightsViewModel(
             } finally {
                 aiLoadingFlow.value = false
             }
+        }
+    }
+
+    fun dismissAiAction(turnAtMillis: Long, action: com.example.data.ai.AiProposedAction) {
+        val current = pendingAiActionsFlow.value[turnAtMillis].orEmpty()
+        val remaining = current.filterNot { it == action }
+        pendingAiActionsFlow.value = if (remaining.isEmpty()) pendingAiActionsFlow.value - turnAtMillis
+        else pendingAiActionsFlow.value + (turnAtMillis to remaining)
+    }
+
+    fun applyAiAction(turnAtMillis: Long, action: com.example.data.ai.AiProposedAction) {
+        viewModelScope.launch {
+            when (action) {
+                is com.example.data.ai.AiProposedAction.CategorizeMerchant -> {
+                    val q = action.merchantQuery.lowercase()
+                    val matches = repo.transactions.first().filter {
+                        !it.isDeleted && it.merchant.lowercase().contains(q)
+                    }
+                    matches.forEach { repo.saveTransaction(it.copy(categoryId = action.categoryId)) }
+                    statusMessageFlow.value = "Updated ${matches.size} transaction(s) to ${action.categoryName}."
+                }
+                is com.example.data.ai.AiProposedAction.CreateOrUpdateBudget -> {
+                    val monthKey = selectedMonth.value
+                    val existing = repo.budgets.first().firstOrNull {
+                        !it.isDeleted && it.monthKey == monthKey &&
+                            (it.categoryId == action.categoryId || it.name.equals(action.name, ignoreCase = true))
+                    }
+                    val budget = existing?.copy(limitPaise = action.limitPaise) ?: BudgetEntity(
+                        name = action.name,
+                        monthKey = monthKey,
+                        limitPaise = action.limitPaise,
+                        categoryId = action.categoryId
+                    )
+                    repo.saveBudget(budget)
+                    statusMessageFlow.value = "Budget \"${budget.name}\" set."
+                }
+                is com.example.data.ai.AiProposedAction.AddExpense -> {
+                    repo.saveTransaction(
+                        TransactionEntity(
+                            type = com.example.data.local.entity.TransactionType.EXPENSE.name,
+                            amountPaise = action.amountPaise,
+                            merchant = action.merchant,
+                            categoryId = action.categoryId,
+                            notes = action.note,
+                            source = com.example.data.local.entity.TransactionSource.MANUAL.name
+                        )
+                    )
+                    statusMessageFlow.value = "Added expense at ${action.merchant}."
+                }
+                is com.example.data.ai.AiProposedAction.PauseBill -> {
+                    val target = repo.recurringPayments.first().firstOrNull {
+                        !it.isDeleted && it.isActive && it.title.contains(action.billTitle, ignoreCase = true)
+                    }
+                    if (target != null) {
+                        repo.saveRecurringPayment(target.copy(isActive = false))
+                        statusMessageFlow.value = "Paused bill \"${target.title}\"."
+                    } else {
+                        statusMessageFlow.value = "Couldn't find an active bill matching \"${action.billTitle}\"."
+                    }
+                }
+            }
+            dismissAiAction(turnAtMillis, action)
         }
     }
 

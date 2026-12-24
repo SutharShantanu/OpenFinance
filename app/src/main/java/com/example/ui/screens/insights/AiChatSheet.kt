@@ -185,7 +185,9 @@ internal fun AiChatBottomSheet(
     onDismiss: () -> Unit,
     onNewChat: () -> Unit = onClearChat,
     onSelectThread: (String) -> Unit = {},
-    onDeleteThread: (String) -> Unit = {}
+    onDeleteThread: (String) -> Unit = {},
+    onApplyAction: (Long, com.example.data.ai.AiProposedAction) -> Unit = { _, _ -> },
+    onDismissAction: (Long, com.example.data.ai.AiProposedAction) -> Unit = { _, _ -> }
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -522,9 +524,16 @@ internal fun AiChatBottomSheet(
                             BotChatMessageBubble(
                                 turn = turn,
                                 loading = state.aiLoading,
+                                proposedActions = state.pendingAiActions[turn.atMillis].orEmpty(),
                                 onCopy = { copyText("AI reply", turn.answer) },
                                 onRetry = { retry(turn) },
-                                onDelete = { onDeleteTurn(turn.atMillis) }
+                                onDelete = { onDeleteTurn(turn.atMillis) },
+                                onApplyAction = { act ->
+                                    haptic(ExpressiveHaptic.Confirm)
+                                    onApplyAction(turn.atMillis, act)
+                                    copiedMessage = "Action applied"
+                                },
+                                onDismissAction = { act -> onDismissAction(turn.atMillis, act) }
                             )
                         }
                     }
@@ -1083,9 +1092,12 @@ private fun UserChatMessageBubble(
 private fun BotChatMessageBubble(
     turn: AiChatTurn,
     loading: Boolean,
+    proposedActions: List<com.example.data.ai.AiProposedAction> = emptyList(),
     onCopy: () -> Unit,
     onRetry: () -> Unit,
-    onDelete: () -> Unit
+    onDelete: () -> Unit,
+    onApplyAction: (com.example.data.ai.AiProposedAction) -> Unit = {},
+    onDismissAction: (com.example.data.ai.AiProposedAction) -> Unit = {}
 ) {
     val haptic = rememberHaptics()
     var menuExpanded by remember { mutableStateOf(false) }
@@ -1131,6 +1143,36 @@ private fun BotChatMessageBubble(
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     MarkdownText(turn.answer)
+                    proposedActions.forEach { action ->
+                        Surface(
+                            shape = ExpressiveShapes.CardCompact,
+                            color = MaterialTheme.colorScheme.secondaryContainer,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(12.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Text(
+                                    action.label,
+                                    style = MaterialTheme.typography.titleSmallEmphasized,
+                                    color = MaterialTheme.colorScheme.onSecondaryContainer
+                                )
+                                Text(
+                                    action.summary,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.8f)
+                                )
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    FilledTonalButton(
+                                        onClick = { onApplyAction(action) },
+                                        shapes = appButtonShapes()
+                                    ) { Text("Apply") }
+                                    TextButton(onClick = { onDismissAction(action) }) { Text("Dismiss") }
+                                }
+                            }
+                        }
+                    }
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,

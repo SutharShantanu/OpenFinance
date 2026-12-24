@@ -41,6 +41,8 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.PauseCircleOutline
 import androidx.compose.material.icons.filled.Payments
 import androidx.compose.material.icons.filled.Savings
 import androidx.compose.material.icons.filled.Schedule
@@ -162,6 +164,9 @@ fun PlanningScreen(
     var pendingDeleteBudget by remember { mutableStateOf<BudgetEntity?>(null) }
     var pendingDeleteCard by remember { mutableStateOf<CreditCardEntity?>(null) }
     var limitCard by remember { mutableStateOf<CreditCardEntity?>(null) }
+    var smartPayCard by remember { mutableStateOf<com.example.domain.engine.CreditCardSummary?>(null) }
+    var historyRecurring by remember { mutableStateOf<RecurringPaymentEntity?>(null) }
+    var showCreditScoreSheet by remember { mutableStateOf(false) }
     var renamingLoan by remember { mutableStateOf<LoanEntity?>(null) }
     var pendingDeleteLoan by remember { mutableStateOf<LoanEntity?>(null) }
     // What the user is marking paid; resolved only after they pick the paying transaction.
@@ -229,31 +234,14 @@ fun PlanningScreen(
                 onToggleHideBalances = { viewModel.toggleHideBalances() }
             )
 
-            // Six sections within one page: tabs, not a connected button group.
-            // M3 primary tabs: active label and short rounded indicator in primary, inactive labels onSurfaceVariant.
-            androidx.compose.material3.PrimaryScrollableTabRow(
-                selectedTabIndex = activeSection,
-                containerColor = MaterialTheme.colorScheme.background,
-                contentColor = MaterialTheme.colorScheme.primary,
-                edgePadding = 0.dp,
-                indicator = {
-                    androidx.compose.material3.TabRowDefaults.PrimaryIndicator(
-                        modifier = Modifier.tabIndicatorOffset(activeSection, matchContentSize = true),
-                        width = androidx.compose.ui.unit.Dp.Unspecified,
-                        color = MaterialTheme.colorScheme.primary
-                    )
-                }
-            ) {
-                PlanningSection.entries.forEachIndexed { idx, section ->
-                    androidx.compose.material3.Tab(
-                        selected = activeSection == idx,
-                        onClick = { activeSection = idx },
-                        selectedContentColor = MaterialTheme.colorScheme.primary,
-                        unselectedContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                        text = { Text(section.title, style = MaterialTheme.typography.titleSmall) }
-                    )
-                }
-            }
+            ExpressiveConnectedButtonGroup(
+                options = PlanningSection.entries.mapIndexed { idx, section ->
+                    ConnectedGroupOption(idx, section.title)
+                },
+                selected = activeSection,
+                scrollable = true,
+                onSelect = { activeSection = it }
+            )
 
             SlidingTabContent(
                 targetState = activeSection,
@@ -270,14 +258,10 @@ fun PlanningScreen(
                     PlanningSection.CARDS -> CardsTab(
                         state = state,
                         onAddCard = { showCreateCard = true },
-                        onPayCard = { cs ->
-                            payTarget = com.example.domain.engine.BillItem(
-                                "c-${cs.card.id}", "${cs.card.bankName} ••${cs.card.lastFourDigits}",
-                                com.example.domain.engine.BillKind.CARD, cs.currentOutstandingPaise, cs.nextDueDateMillis, card = cs
-                            )
-                        },
+                        onPayCard = { cs -> smartPayCard = cs },
                         onDeleteCard = { pendingDeleteCard = it },
-                        onSetLimit = { limitCard = it }
+                        onSetLimit = { limitCard = it },
+                        onOpenCreditScore = { showCreditScoreSheet = true }
                     )
 
                     PlanningSection.LOANS -> LoansTab(
@@ -310,6 +294,9 @@ fun PlanningScreen(
                         onAddRecurring = { showCreateRecurring = true },
                         onConfirm = { viewModel.confirmRecurring(it) },
                         onMarkPaid = { payTarget = it },
+                        onTogglePause = { viewModel.toggleRecurringActive(it) },
+                        onSkipCycle = { viewModel.skipRecurringCycle(it) },
+                        onShowHistory = { historyRecurring = it },
                         onDelete = { pendingDeleteRecurring = it },
                         onAcceptCandidate = viewModel::acceptDetectedRecurring,
                         onDismissCandidate = viewModel::dismissDetectedRecurring,
@@ -395,6 +382,60 @@ fun PlanningScreen(
             accounts = state.accounts,
             onSave = { viewModel.saveLoan(it); showCreateLoan = false },
             onDismiss = { showCreateLoan = false }
+        )
+    }
+    if (showCreditScoreSheet) {
+        val txs by viewModel.transactions.collectAsStateWithLifecycle()
+        val entries = remember(state.prefs.creditScoreJson) {
+            com.example.domain.engine.CreditScoreEngine.decodeEntries(state.prefs.creditScoreJson)
+        }
+        val snapshot = remember(state.cardSummaries, state.loans, txs) {
+            com.example.domain.engine.CreditScoreEngine.evaluateFactors(
+                cards = state.cardSummaries.map { it.card },
+                loans = state.loans,
+                transactions = txs
+            )
+        }
+        CreditScoreDetailSheet(
+            entries = entries,
+            snapshot = snapshot,
+            onAddEntry = viewModel::addCreditScoreEntry,
+            onDeleteEntry = viewModel::deleteCreditScoreEntry,
+            onDismiss = { showCreditScoreSheet = false }
+        )
+    }
+    smartPayCard?.let { cs ->
+        SmartPayCardSheet(
+            summary = cs,
+            savedUpiId = state.prefs.cardBillUpiIds[cs.card.id].orEmpty(),
+            onSaveUpiId = { upi -> viewModel.setCardBillUpiId(cs.card.id, upi) },
+            onLinkExistingPayment = {
+                smartPayCard = null
+                payTarget = com.example.domain.engine.BillItem(
+                    "c-${cs.card.id}", "${cs.card.bankName} ••${cs.card.lastFourDigits}",
+                    com.example.domain.engine.BillKind.CARD, cs.currentOutstandingPaise, cs.nextDueDateMillis, card = cs
+                )
+            },
+            onDismiss = { smartPayCard = null }
+        )
+    }
+    historyRecurring?.let { rec ->
+        val txs by viewModel.transactions.collectAsStateWithLifecycle()
+        val matching = remember(txs, rec.id, rec.title) {
+            txs.filter {
+                !it.isDeleted && (
+                    it.paymentTarget == "bill:${rec.id}" ||
+                        (rec.title.length >= 3 && it.merchant.contains(rec.title, ignoreCase = true))
+                    )
+            }.sortedByDescending { it.timestampMillis }.take(8)
+        }
+        RecurringHistorySheet(
+            bill = rec,
+            payments = matching,
+            masked = state.prefs.hideBalances,
+            onTogglePause = { viewModel.toggleRecurringActive(rec); historyRecurring = null },
+            onSkipCycle = { viewModel.skipRecurringCycle(rec); historyRecurring = null },
+            onDismiss = { historyRecurring = null }
         )
     }
     limitCard?.let { card ->
@@ -605,14 +646,37 @@ private fun CardsTab(
     onAddCard: () -> Unit,
     onPayCard: (CreditCardSummary) -> Unit,
     onDeleteCard: (CreditCardEntity) -> Unit,
-    onSetLimit: (CreditCardEntity) -> Unit
+    onSetLimit: (CreditCardEntity) -> Unit,
+    onOpenCreditScore: () -> Unit
 ) {
     val finColors = LocalFinancialColors.current
+    val scoreEntries = remember(state.prefs.creditScoreJson) {
+        com.example.domain.engine.CreditScoreEngine.decodeEntries(state.prefs.creditScoreJson)
+    }
+    val creditSnapshot = remember(state.cardSummaries, state.loans) {
+        val totalLimit = state.cardSummaries.sumOf { it.card.creditLimitPaise.coerceAtLeast(0L) }
+        val totalUsed = state.cardSummaries.sumOf { cs ->
+            val emi = state.loans.filter {
+                !it.isDeleted && it.loanType == com.example.data.local.entity.LoanType.CREDIT_CARD_EMI.name &&
+                    it.lender.endsWith("••${cs.card.lastFourDigits}") && it.paidInstallments < it.tenureMonths
+            }.sumOf { com.example.domain.engine.LoanEmiCalculator.effectiveOutstandingPaise(it) }
+            cs.currentOutstandingPaise + emi
+        }
+        val util = if (totalLimit > 0L) ((totalUsed * 100L) / totalLimit).toInt() else 0
+        com.example.domain.engine.CreditHealthSnapshot(util, totalUsed, totalLimit, state.cardSummaries.size, state.loans.count { !it.isDeleted && it.paidInstallments < it.tenureMonths }, emptyList())
+    }
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(bottom = 96.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
+        item(key = "credit-score-card") {
+            CreditScoreSummaryCard(
+                latest = scoreEntries.firstOrNull(),
+                snapshot = creditSnapshot,
+                onClick = onOpenCreditScore
+            )
+        }
         if (state.cardSummaries.isEmpty()) {
             item {
                 EmptyStateCard(
@@ -1158,6 +1222,9 @@ private fun RecurringTab(
     onAddRecurring: () -> Unit,
     onConfirm: (RecurringPaymentEntity) -> Unit,
     onMarkPaid: (com.example.domain.engine.BillItem) -> Unit,
+    onTogglePause: (RecurringPaymentEntity) -> Unit,
+    onSkipCycle: (RecurringPaymentEntity) -> Unit,
+    onShowHistory: (RecurringPaymentEntity) -> Unit,
     onDelete: (RecurringPaymentEntity) -> Unit,
     onAcceptCandidate: (com.example.domain.engine.DetectedRecurringCandidate) -> Unit,
     onDismissCandidate: (String) -> Unit,
@@ -1165,6 +1232,9 @@ private fun RecurringTab(
 ) {
     val months = remember(state.recurringPayments, state.cardSummaries, state.loans) {
         com.example.domain.engine.BillPlanner.group(state.recurringPayments, state.cardSummaries, state.loans)
+    }
+    val pausedBills = remember(state.recurringPayments) {
+        state.recurringPayments.filter { !it.isDeleted && !it.isActive }.sortedBy { it.title }
     }
     val now = System.currentTimeMillis()
     LazyColumn(
@@ -1184,7 +1254,7 @@ private fun RecurringTab(
                 )
             }
         }
-        if (months.thisMonth.isEmpty() && months.nextMonth.isEmpty() &&
+        if (months.thisMonth.isEmpty() && months.nextMonth.isEmpty() && pausedBills.isEmpty() &&
             state.detectedRecurring.isEmpty() && state.subscriptionPriceAlerts.isEmpty()
         ) {
             item {
@@ -1224,23 +1294,76 @@ private fun RecurringTab(
                     bills.forEachIndexed { i, bill ->
                         val overdue = bill.dueMillis < now
                         val isUpcomingCopy = bill.key.endsWith("-n") || bill.key.contains("-w")
+                        val rec = bill.recurring
                         com.example.ui.components.ExpressiveSegmentedItem(
                             index = i,
                             count = bills.size,
                             overline = bill.kind.label + if (bill.estimated) " · estimate" else "",
                             headline = bill.title,
                             supporting = (if (overdue) "Overdue · was due " else "Due ") + DateUtils.formatDayMonth(bill.dueMillis) +
-                                if (bill.recurring?.isConfirmed == false) " · tap to confirm" else "",
+                                if (rec?.isConfirmed == false) " · tap to confirm" else "",
                             containerColor = if (overdue) MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.surfaceContainerLow,
-                            onClick = bill.recurring?.takeIf { !it.isConfirmed }?.let { r -> { onConfirm(r) } },
-                            onLongClick = bill.recurring?.let { r -> { onDelete(r) } },
+                            onClick = rec?.let { r ->
+                                { if (!r.isConfirmed) onConfirm(r) else onShowHistory(r) }
+                            },
+                            onLongClick = rec?.let { r -> { onDelete(r) } },
                             trailing = {
-                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
                                     AmountText(paise = bill.amountPaise, masked = state.prefs.hideBalances, style = MaterialTheme.typography.titleSmallEmphasized)
                                     // Only the next real occurrence can be paid; projections can't.
                                     if (!isUpcomingCopy && !bill.estimated) {
                                         FilledTonalButton(onClick = { onMarkPaid(bill) }, shapes = appButtonShapes()) { Text("Link") }
                                     }
+                                    if (rec != null && !isUpcomingCopy) {
+                                        MoreActionsButton(
+                                            "Actions for ${rec.title}",
+                                            listOf(
+                                                RowAction("History", Icons.Filled.History) { onShowHistory(rec) },
+                                                RowAction("Skip this cycle", Icons.Filled.Autorenew) { onSkipCycle(rec) },
+                                                RowAction("Pause bill", Icons.Filled.PauseCircleOutline) { onTogglePause(rec) },
+                                                RowAction("Remove", Icons.Filled.Delete, destructive = true) { onDelete(rec) }
+                                            )
+                                        )
+                                    }
+                                }
+                            }
+                        )
+                    }
+                }
+            }
+        }
+        if (pausedBills.isNotEmpty()) {
+            item(key = "hdr-paused") {
+                Text(
+                    "Paused (${pausedBills.size})",
+                    style = MaterialTheme.typography.titleMediumEmphasized,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 4.dp)
+                )
+            }
+            item(key = "list-paused") {
+                Column(verticalArrangement = Arrangement.spacedBy(ListStyle.Segmented.gap)) {
+                    pausedBills.forEachIndexed { i, rec ->
+                        com.example.ui.components.ExpressiveSegmentedItem(
+                            index = i,
+                            count = pausedBills.size,
+                            overline = "Paused · history kept",
+                            headline = rec.title,
+                            supporting = "Was ${com.example.core.util.MoneyFormatter.formatCompactPaise(rec.amountPaise)} · tap Resume to track again",
+                            containerColor = MaterialTheme.colorScheme.surfaceContainer,
+                            onClick = { onShowHistory(rec) },
+                            trailing = {
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    FilledTonalButton(onClick = { onTogglePause(rec) }, shapes = appButtonShapes()) {
+                                        Text("Resume")
+                                    }
+                                    MoreActionsButton(
+                                        "Actions for ${rec.title}",
+                                        listOf(
+                                            RowAction("History", Icons.Filled.History) { onShowHistory(rec) },
+                                            RowAction("Remove", Icons.Filled.Delete, destructive = true) { onDelete(rec) }
+                                        )
+                                    )
                                 }
                             }
                         )

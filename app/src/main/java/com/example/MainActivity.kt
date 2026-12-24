@@ -530,6 +530,8 @@ private fun OpenFinanceMainShell(
                 onNewChat = sharedInsightsVm::startNewAiChat,
                 onSelectThread = sharedInsightsVm::selectAiThread,
                 onDeleteThread = sharedInsightsVm::deleteAiThread,
+                onApplyAction = sharedInsightsVm::applyAiAction,
+                onDismissAction = sharedInsightsVm::dismissAiAction,
                 onOpenAiSettings = {
                     showAiChat = false
                     openAiInSettings = true

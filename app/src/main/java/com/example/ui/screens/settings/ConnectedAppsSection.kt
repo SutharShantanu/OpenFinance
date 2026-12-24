@@ -85,11 +85,13 @@ private val SplitupBalance.direction: Int get() = net.firstOrNull { it.minor != 
 
 @Composable
 internal fun ConnectedAppsSection(viewModel: SettingsViewModel, connected: Boolean, hideBalances: Boolean, syncedMillis: Long, addOpen: Boolean, onAddClose: () -> Unit) {
+    val prefs by viewModel.uiState.collectAsStateWithLifecycle()
     val servers by viewModel.mcpServers.collectAsStateWithLifecycle()
     LaunchedEffect(Unit) { viewModel.loadMcpServers() }
     val state by viewModel.splitup.collectAsStateWithLifecycle()
     LaunchedEffect(connected) { if (connected && state.data == null) viewModel.refreshSplitup() }
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        LocalMcpServerCard(viewModel = viewModel, prefs = prefs.prefs)
         SplitupCard(state, connected, hideBalances, syncedMillis, viewModel::connectSplitup, viewModel::refreshSplitup, viewModel::disconnectSplitup)
         servers.forEach { s ->
             key(s.server.id) {

@@ -144,9 +144,25 @@ data class UserPreferences(
     val notifyPriceAlerts: Boolean = true,
     val whatsappBalanceImportEnabled: Boolean = true,
     val pendingWhatsAppBalances: List<PendingWhatsAppBalance> = emptyList(),
-    val whatsappBalanceTimestamps: Map<String, Long> = emptyMap()
+    val whatsappBalanceTimestamps: Map<String, Long> = emptyMap(),
+    val notifyLowBalanceAlerts: Boolean = true,
+    val lowBalanceThresholdPaise: Long = 500_000L, // ₹5,000 default floor
+    val lowBalanceAccountOverrides: Map<String, Long> = emptyMap(),
+    val gmailCardAlertsEnabled: Boolean = false,
+    val cardBillUpiIds: Map<String, String> = emptyMap(),
+    val creditScoreJson: String = "",
+    val insurancePoliciesJson: String = "",
+    val notifyInsuranceReminders: Boolean = true,
+    val familySnapshotsJson: String = "",
+    val familyDisplayName: String = "You",
+    val localMcpPort: Int = 8765,
+    val localMcpAllowBalances: Boolean = true,
+    val localMcpAllowTransactions: Boolean = true,
+    val localMcpAllowBills: Boolean = true,
+    val hasLocalMcpToken: Boolean = false
 ) {
     fun minutesFor(task: ScheduledTask): Int = taskMinutes[task.name] ?: task.defaultMinutes
+    fun lowBalanceFloorFor(accountId: String): Long = lowBalanceAccountOverrides[accountId] ?: lowBalanceThresholdPaise
 }
 
 class UserPreferencesRepository(
@@ -229,6 +245,21 @@ class UserPreferencesRepository(
         val WHATSAPP_BALANCE_IMPORT = booleanPreferencesKey("whatsapp_balance_import")
         val WHATSAPP_PENDING_BALANCES = stringPreferencesKey("whatsapp_pending_balances")
         val WHATSAPP_BALANCE_TIMESTAMPS = stringPreferencesKey("whatsapp_balance_timestamps")
+        val NOTIFY_LOW_BALANCE = booleanPreferencesKey("notify_low_balance")
+        val LOW_BALANCE_THRESHOLD = longPreferencesKey("low_balance_threshold_paise")
+        val LOW_BALANCE_OVERRIDES = stringPreferencesKey("low_balance_account_overrides")
+        val GMAIL_CARD_ALERTS = booleanPreferencesKey("gmail_card_alerts_enabled")
+        val CARD_BILL_UPI_IDS = stringPreferencesKey("card_bill_upi_ids")
+        val CREDIT_SCORES_ENC = stringPreferencesKey("credit_scores_json")
+        val INSURANCE_POLICIES_JSON = stringPreferencesKey("insurance_policies_json")
+        val NOTIFY_INSURANCE = booleanPreferencesKey("notify_insurance")
+        val FAMILY_SNAPSHOTS_JSON = stringPreferencesKey("family_snapshots_json")
+        val FAMILY_DISPLAY_NAME = stringPreferencesKey("family_display_name")
+        val LOCAL_MCP_PORT = intPreferencesKey("local_mcp_port")
+        val LOCAL_MCP_ALLOW_BALANCES = booleanPreferencesKey("local_mcp_allow_balances")
+        val LOCAL_MCP_ALLOW_TX = booleanPreferencesKey("local_mcp_allow_transactions")
+        val LOCAL_MCP_ALLOW_BILLS = booleanPreferencesKey("local_mcp_allow_bills")
+        val LOCAL_MCP_TOKEN_ENC = stringPreferencesKey("local_mcp_token_enc")
         const val STATEMENT_TPL_PREFIX = "statement_tpl_"
     }
 
@@ -310,7 +341,28 @@ class UserPreferencesRepository(
             whatsappBalanceTimestamps = prefs[Keys.WHATSAPP_BALANCE_TIMESTAMPS]
                 ?.takeIf { it.isNotBlank() }
                 ?.let { raw -> runCatching { pendingBalanceJson.decodeFromString<Map<String, Long>>(raw) }.getOrNull() }
-                .orEmpty()
+                .orEmpty(),
+            notifyLowBalanceAlerts = prefs[Keys.NOTIFY_LOW_BALANCE] ?: true,
+            lowBalanceThresholdPaise = (prefs[Keys.LOW_BALANCE_THRESHOLD] ?: 500_000L).coerceAtLeast(0L),
+            lowBalanceAccountOverrides = prefs[Keys.LOW_BALANCE_OVERRIDES]
+                ?.takeIf { it.isNotBlank() }
+                ?.let { raw -> runCatching { pendingBalanceJson.decodeFromString<Map<String, Long>>(raw) }.getOrNull() }
+                .orEmpty(),
+            gmailCardAlertsEnabled = prefs[Keys.GMAIL_CARD_ALERTS] ?: false,
+            cardBillUpiIds = prefs[Keys.CARD_BILL_UPI_IDS]
+                ?.takeIf { it.isNotBlank() }
+                ?.let { raw -> runCatching { pendingBalanceJson.decodeFromString<Map<String, String>>(raw) }.getOrNull() }
+                .orEmpty(),
+            creditScoreJson = prefs[Keys.CREDIT_SCORES_ENC].orEmpty(),
+            insurancePoliciesJson = prefs[Keys.INSURANCE_POLICIES_JSON].orEmpty(),
+            notifyInsuranceReminders = prefs[Keys.NOTIFY_INSURANCE] ?: true,
+            familySnapshotsJson = prefs[Keys.FAMILY_SNAPSHOTS_JSON].orEmpty(),
+            familyDisplayName = prefs[Keys.FAMILY_DISPLAY_NAME]?.takeIf { it.isNotBlank() } ?: "You",
+            localMcpPort = (prefs[Keys.LOCAL_MCP_PORT] ?: 8765).coerceIn(1024, 65535),
+            localMcpAllowBalances = prefs[Keys.LOCAL_MCP_ALLOW_BALANCES] ?: true,
+            localMcpAllowTransactions = prefs[Keys.LOCAL_MCP_ALLOW_TX] ?: true,
+            localMcpAllowBills = prefs[Keys.LOCAL_MCP_ALLOW_BILLS] ?: true,
+            hasLocalMcpToken = !prefs[Keys.LOCAL_MCP_TOKEN_ENC].isNullOrEmpty()
         )
     }
 
@@ -346,6 +398,93 @@ class UserPreferencesRepository(
 
     suspend fun setNotifyPriceAlerts(enabled: Boolean) {
         dataStore.edit { it[Keys.NOTIFY_PRICE_ALERTS] = enabled }
+    }
+
+    suspend fun setNotifyLowBalanceAlerts(enabled: Boolean) {
+        dataStore.edit { it[Keys.NOTIFY_LOW_BALANCE] = enabled }
+    }
+
+    suspend fun setLowBalanceThresholdPaise(paise: Long) {
+        dataStore.edit { it[Keys.LOW_BALANCE_THRESHOLD] = paise.coerceAtLeast(0L) }
+    }
+
+    suspend fun setLowBalanceAccountOverride(accountId: String, thresholdPaise: Long?) {
+        dataStore.edit { prefs ->
+            val current = prefs[Keys.LOW_BALANCE_OVERRIDES]
+                ?.takeIf { it.isNotBlank() }
+                ?.let { raw -> runCatching { pendingBalanceJson.decodeFromString<Map<String, Long>>(raw) }.getOrNull() }
+                .orEmpty()
+                .toMutableMap()
+            if (thresholdPaise == null) current.remove(accountId) else current[accountId] = thresholdPaise.coerceAtLeast(0L)
+            prefs[Keys.LOW_BALANCE_OVERRIDES] = pendingBalanceJson.encodeToString(current)
+        }
+    }
+
+    suspend fun setGmailCardAlertsEnabled(enabled: Boolean) {
+        dataStore.edit { it[Keys.GMAIL_CARD_ALERTS] = enabled }
+    }
+
+    suspend fun setCardBillUpiId(cardId: String, upiId: String) {
+        dataStore.edit { prefs ->
+            val current = prefs[Keys.CARD_BILL_UPI_IDS]
+                ?.takeIf { it.isNotBlank() }
+                ?.let { raw -> runCatching { pendingBalanceJson.decodeFromString<Map<String, String>>(raw) }.getOrNull() }
+                .orEmpty()
+                .toMutableMap()
+            val cleaned = upiId.trim()
+            if (cleaned.isBlank()) current.remove(cardId) else current[cardId] = cleaned
+            prefs[Keys.CARD_BILL_UPI_IDS] = pendingBalanceJson.encodeToString(current)
+        }
+    }
+
+    suspend fun setCreditScoreJson(json: String) {
+        dataStore.edit { it[Keys.CREDIT_SCORES_ENC] = json }
+    }
+
+    suspend fun setInsurancePoliciesJson(json: String) {
+        dataStore.edit { it[Keys.INSURANCE_POLICIES_JSON] = json }
+    }
+
+    suspend fun setNotifyInsuranceReminders(enabled: Boolean) {
+        dataStore.edit { it[Keys.NOTIFY_INSURANCE] = enabled }
+    }
+
+    suspend fun setFamilySnapshotsJson(json: String) {
+        dataStore.edit { it[Keys.FAMILY_SNAPSHOTS_JSON] = json }
+    }
+
+    suspend fun setFamilyDisplayName(name: String) {
+        val cleaned = name.trim().take(40).ifBlank { "You" }
+        dataStore.edit { it[Keys.FAMILY_DISPLAY_NAME] = cleaned }
+    }
+
+    suspend fun setLocalMcpScopes(allowBalances: Boolean, allowTransactions: Boolean, allowBills: Boolean) {
+        dataStore.edit {
+            it[Keys.LOCAL_MCP_ALLOW_BALANCES] = allowBalances
+            it[Keys.LOCAL_MCP_ALLOW_TX] = allowTransactions
+            it[Keys.LOCAL_MCP_ALLOW_BILLS] = allowBills
+        }
+    }
+
+    suspend fun setLocalMcpPort(port: Int) {
+        dataStore.edit { it[Keys.LOCAL_MCP_PORT] = port.coerceIn(1024, 65535) }
+    }
+
+    suspend fun getLocalMcpToken(): String? = dataStore.data.first()[Keys.LOCAL_MCP_TOKEN_ENC]
+        ?.let { runCatching { KeystoreCryptoManager.decrypt(it) }.getOrNull() }?.takeIf { it.length >= 16 }
+
+    suspend fun getOrCreateLocalMcpToken(): String = getLocalMcpToken() ?: rotateLocalMcpToken()
+
+    suspend fun rotateLocalMcpToken(): String {
+        val bytes = ByteArray(24).also { java.security.SecureRandom().nextBytes(it) }
+        val token = "ofm_" + android.util.Base64.encodeToString(
+            bytes,
+            android.util.Base64.URL_SAFE or android.util.Base64.NO_PADDING or android.util.Base64.NO_WRAP
+        )
+        val encrypted = KeystoreCryptoManager.encrypt(token)
+        check(encrypted.isNotEmpty()) { "Android Keystore unavailable; cannot store MCP server token." }
+        dataStore.edit { it[Keys.LOCAL_MCP_TOKEN_ENC] = encrypted }
+        return token
     }
 
     suspend fun setWhatsAppBalanceImportEnabled(enabled: Boolean) {

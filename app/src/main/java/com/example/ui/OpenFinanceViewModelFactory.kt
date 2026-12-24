@@ -71,7 +71,8 @@ class OpenFinanceViewModelFactory(
                     }
                 },
                 isDecoy = container.isDecoy,
-                scheduler = if (container.isDecoy) null else com.example.platform.schedule.TaskScheduler(container.appContext, container.preferencesRepository)
+                scheduler = if (container.isDecoy) null else com.example.platform.schedule.TaskScheduler(container.appContext, container.preferencesRepository),
+                localMcpServer = if (container.isDecoy) null else container.localMcpServer
             ) as T
             else -> throw IllegalArgumentException("Unknown ViewModel class: ${modelClass.name}")
         }

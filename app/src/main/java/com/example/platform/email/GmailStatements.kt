@@ -64,6 +64,10 @@ object GmailStatements {
     private const val LEGACY_EMI_CACHE = "card_emis_v3.json"
     internal const val CACHE_ENC = "email_statements_v9.enc" // Keystore AES-GCM encrypted
     internal const val EMI_CACHE_ENC = "card_emis_v5.enc" // Keystore AES-GCM encrypted
+    private const val CARD_ALERTS_CACHE_ENC = "email_card_alerts_v1.enc"
+    private const val CARD_ALERTS_QUERY =
+        "(from:alerts OR from:credit_cards OR from:hdfcbank OR from:icici OR from:sbicard OR from:axisbank OR from:kotak) " +
+            "(spent OR debited OR transaction OR purchase OR \"alert\" OR \"used at\") -subject:statement -has:attachment newer_than:7d"
     private const val PREV_CACHE_ENC = "email_statements_v8.enc"
     private const val PREV_EMI_CACHE_ENC = "card_emis_v4.enc"
 
@@ -104,6 +108,7 @@ object GmailStatements {
         }
         File(context.filesDir, CACHE_ENC).delete()
         File(context.filesDir, EMI_CACHE_ENC).delete()
+        File(context.filesDir, CARD_ALERTS_CACHE_ENC).delete()
         File(context.filesDir, PREV_CACHE_ENC).delete()
         File(context.filesDir, PREV_EMI_CACHE_ENC).delete()
         File(context.filesDir, LEGACY_CACHE).delete()
@@ -416,6 +421,102 @@ object GmailStatements {
         val arr = JSONArray()
         cache.forEach { (id, m) -> arr.put(JSONObject().put("id", id).put("a", m.sender).put("b", m.body).put("d", m.timestampMillis)) }
         writeEncryptedCacheText(context, CACHE_ENC, LEGACY_CACHE, arr.toString(), cipher)
+    }
+
+    /** Cached card-spend alert emails as messages; merged into SMS sync when enabled. */
+    fun cachedCardAlerts(context: Context): List<SmsMessage> =
+        loadEncryptedSmsMap(context, CARD_ALERTS_CACHE_ENC, keystoreCipher).values.toList()
+
+    /**
+     * Fetches recent credit-card transaction alert emails (no PDFs/statements) as synthetic SMS messages.
+     * Blocking network work; call from Dispatchers.IO.
+     */
+    fun fetchCardAlertMessages(context: Context, token: String): Int {
+        val cache = loadEncryptedSmsMap(context, CARD_ALERTS_CACHE_ENC, keystoreCipher).toMutableMap()
+        val list = get(token, "$API/messages?maxResults=30&q=" + URLEncoder.encode(CARD_ALERTS_QUERY, "UTF-8"))
+        val ids = list.optJSONArray("messages") ?: JSONArray()
+        var added = 0
+        for (i in 0 until ids.length()) {
+            val id = ids.getJSONObject(i).getString("id")
+            if (id in cache) continue
+            val msg = get(token, "$API/messages/$id?format=full")
+            val from = header(msg, "From")
+            val sender = StatementTextParser.headerForSender(from) ?: continue
+            val received = msg.optString("internalDate").toLongOrNull() ?: continue
+            val body = extractPlainBody(msg.optJSONObject("payload"))
+                .replace(Regex("""\s+"""), " ")
+                .trim()
+                .take(800)
+            if (body.isBlank()) continue
+            val looksLikeCardAlert = Regex("""(?i)\b(?:card|credit)\b""").containsMatchIn(body) &&
+                Regex("""(?i)\b(?:rs\.?|inr|₹)\s*[0-9]""").containsMatchIn(body) &&
+                Regex("""(?i)\b(?:spent|debited|used|transaction|purchase|charged)\b""").containsMatchIn(body)
+            if (!looksLikeCardAlert) continue
+            cache[id] = SmsMessage(sender, body, received)
+            added++
+        }
+        // Keep only the latest 100 email alerts so the cache stays tiny.
+        val trimmed = cache.entries.sortedByDescending { it.value.timestampMillis }.take(100).associate { it.key to it.value }
+        saveEncryptedSmsMap(context, CARD_ALERTS_CACHE_ENC, trimmed, keystoreCipher)
+        Log.i(TAG, "Gmail card alerts sync done: added=$added total=${trimmed.size}")
+        return added
+    }
+
+    /** Drops email alerts matching an existing SMS with the same amount & card last 4 within ±10 minutes. */
+    internal fun deduplicateCardAlerts(emailAlerts: List<SmsMessage>, existingSms: List<SmsMessage>): List<SmsMessage> {
+        if (emailAlerts.isEmpty() || existingSms.isEmpty()) return emailAlerts
+        val amtRe = Regex("""(?i)(?:rs\.?|inr|₹)\s*([0-9][0-9,]*(?:\.[0-9]{1,2})?)""")
+        val last4Re = Regex("""(?i)(?:xx+|ending\s*(?:in)?\s*|card\s*(?:no\.?)?\s*[\dxX*]*?)([0-9]{4})\b""")
+        fun sig(m: SmsMessage): Pair<String, String>? {
+            val a = amtRe.find(m.body)?.groupValues?.get(1)?.replace(",", "") ?: return null
+            val normA = a.toDoubleOrNull()?.let { "%.2f".format(java.util.Locale.US, it) } ?: return null
+            val d = last4Re.find(m.body)?.groupValues?.get(1) ?: return null
+            return normA to d
+        }
+        val existingSigs = existingSms.mapNotNull { m -> sig(m)?.let { it to m.timestampMillis } }
+        return emailAlerts.filter { em ->
+            val es = sig(em) ?: return@filter true
+            existingSigs.none { (s, ts) -> s == es && kotlin.math.abs(ts - em.timestampMillis) <= 10 * 60_000L }
+        }
+    }
+
+    private fun extractPlainBody(part: JSONObject?): String {
+        if (part == null) return ""
+        val mime = part.optString("mimeType")
+        val data = part.optJSONObject("body")?.optString("data").orEmpty()
+        if (mime.equals("text/plain", ignoreCase = true) && data.isNotEmpty()) {
+            return runCatching { String(Base64.decode(data, Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING), Charsets.UTF_8) }.getOrDefault("")
+        }
+        val parts = part.optJSONArray("parts")
+        if (parts != null) {
+            val plain = (0 until parts.length()).map { extractPlainBody(parts.getJSONObject(it)) }.firstOrNull { it.isNotBlank() }
+            if (!plain.isNullOrBlank()) return plain
+        }
+        if (mime.equals("text/html", ignoreCase = true) && data.isNotEmpty()) {
+            val html = runCatching { String(Base64.decode(data, Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING), Charsets.UTF_8) }.getOrDefault("")
+            return html.replace(Regex("""(?is)<style.*?</style>|<script.*?</script>"""), " ")
+                .replace(Regex("""<[^>]+>"""), " ")
+                .replace("&nbsp;", " ")
+                .replace("&amp;", "&")
+        }
+        return ""
+    }
+
+    private fun loadEncryptedSmsMap(context: Context, encName: String, cipher: StatementCacheCipher): Map<String, SmsMessage> {
+        val raw = readEncryptedCacheText(context, encName, encName + ".none", cipher) ?: return emptyMap()
+        return runCatching {
+            val arr = JSONArray(raw)
+            (0 until arr.length()).associate { i ->
+                val o = arr.getJSONObject(i)
+                o.getString("id") to SmsMessage(o.getString("a"), o.getString("b"), o.getLong("d"))
+            }
+        }.getOrDefault(emptyMap())
+    }
+
+    private fun saveEncryptedSmsMap(context: Context, encName: String, map: Map<String, SmsMessage>, cipher: StatementCacheCipher) {
+        val arr = JSONArray()
+        map.forEach { (id, m) -> arr.put(JSONObject().put("id", id).put("a", m.sender).put("b", m.body).put("d", m.timestampMillis)) }
+        writeEncryptedCacheText(context, encName, encName + ".none", arr.toString(), cipher)
     }
 
     private fun readEncryptedCacheText(

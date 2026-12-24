@@ -79,6 +79,7 @@ import androidx.compose.material.icons.filled.Science
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Security
+import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.Sms
 import androidx.compose.material.icons.filled.Sync
@@ -184,10 +185,12 @@ private enum class SettingsSection(
 ) {
     ACCOUNTS("Accounts & Cards", "Bank accounts and credit cards found from SMS", Icons.Filled.AccountBalance),
     SALARY("Salary & Income", "CTC, fixed/variable split & PF: the base for Health", Icons.Filled.Work),
+    INSURANCE("Insurance Vault", "Health, life & motor policies with renewal alerts", Icons.Filled.Shield),
     STATEMENTS("Gmail Statements", "Automated credit-card PDF parsing & passwords", Icons.Filled.Email),
     APPEARANCE("Appearance & Motion", "Theme, palettes, typography, AMOLED & haptics", Icons.Filled.Palette),
     DETECTION("AI Assistant", "Optional private AI with your own key", Icons.Filled.AutoAwesome),
-    CONNECTED_APPS("Connected apps (MCP)", "Splitup and other MCP apps, read only", Icons.Filled.Link),
+    CONNECTED_APPS("Connected apps (MCP)", "Splitup, MCP apps & local read-only server", Icons.Filled.Link),
+    FAMILY("Family View", "Encrypted totals-only household snapshots", Icons.Filled.Groups),
     IMPORT_EXPORT("Import & Export", "CSV import, CSV / JSON export", Icons.Filled.ImportExport),
     SECURITY("Security & Backups", "App lock, fingerprint & Google Drive backup", Icons.Filled.Security),
     ALERTS("Reminders", "Bill, EMI, budget and goal alerts", Icons.Filled.Notifications),
@@ -907,6 +910,11 @@ private fun SettingsOverviewPane(
                             SettingsSection.SALARY -> salaryRecords.firstOrNull()?.let {
                                 "In-hand ${com.example.core.util.MoneyFormatter.formatCompactPaise(it.actualInHandPaise, p.hideBalances)}/mo · CTC ${com.example.core.util.MoneyFormatter.formatCompactPaise(it.annualCtcPaise, p.hideBalances)}"
                             } ?: "Add your CTC so Health uses salary, not all credits"
+                            SettingsSection.INSURANCE -> {
+                                val policies = com.example.domain.engine.InsuranceEngine.decodePolicies(p.insurancePoliciesJson)
+                                if (policies.isEmpty()) "Add health, life & motor policies"
+                                else "${policies.size} polic${if (policies.size == 1) "y" else "ies"} · ${com.example.core.util.MoneyFormatter.formatCompactPaise(com.example.domain.engine.InsuranceEngine.totalHealthCoverPaise(policies))} health cover"
+                            }
                             SettingsSection.STATEMENTS -> if (p.gmailConnected) {
                                 p.gmailStatus.ifBlank { "Gmail connected · ${p.lockedStatementBanks.size} locked PDFs" }
                             } else {
@@ -914,10 +922,15 @@ private fun SettingsOverviewPane(
                             }
                             SettingsSection.APPEARANCE -> "${p.themeMode.label} · ${if (p.dynamicColorEnabled) "Wallpaper" else p.accentPalette.label}"
                             SettingsSection.DETECTION -> if (p.aiEnabled && p.hasAiKey) "${p.aiProvider.label} · on" else "Optional · bring your own key"
-                            SettingsSection.CONNECTED_APPS -> if (p.hasSplitupToken) "Splitup connected · read only" else "Splitup and other MCP apps, read only"
+                            SettingsSection.CONNECTED_APPS -> if (p.hasSplitupToken) "Splitup connected · local MCP server" else "Splitup, MCP apps & local read-only server"
+                            SettingsSection.FAMILY -> {
+                                val members = com.example.domain.engine.FamilySnapshotEngine.decodeSavedMembers(p.familySnapshotsJson)
+                                if (members.isEmpty()) "Totals-only encrypted snapshot sharing"
+                                else "${members.size + 1} household members · totals only"
+                            }
                             SettingsSection.IMPORT_EXPORT -> "Bring in CSVs or take your data out"
                             SettingsSection.SECURITY -> listOfNotNull(if (p.hasAppPin) "App lock on" else "App lock off", if (p.driveBackupEnabled) "Drive backup on" else null).joinToString(" · ")
-                            SettingsSection.ALERTS -> listOf(p.notifyCardReminders, p.notifyEmiReminders, p.notifyRecurringReminders, p.notifyBudgetAlerts, p.notifySalaryReminders, p.notifyGoalMilestones).count { it }.let { "$it of 6 reminders on" }
+                            SettingsSection.ALERTS -> listOf(p.notifyCardReminders, p.notifyEmiReminders, p.notifyRecurringReminders, p.notifyBudgetAlerts, p.notifySalaryReminders, p.notifyGoalMilestones, p.notifyLowBalanceAlerts, p.notifyInsuranceReminders).count { it }.let { "$it of 8 reminders on" }
                             SettingsSection.BACKGROUND -> com.example.platform.schedule.ScheduledTask.entries.count { it.name !in p.tasksOff && it.ready(p) }.let { "$it daily task${if (it == 1) "" else "s"} on" }
                             SettingsSection.PERMISSIONS -> "Check what OpenFinance can read"
                             SettingsSection.ABOUT -> "OpenFinance · on-device"
@@ -1485,7 +1498,7 @@ private fun SettingsDetailPane(
                         Column(verticalArrangement = Arrangement.spacedBy(ListStyle.Segmented.gap)) {
                             val bankCodes = (p.statementBanksSeen + p.lockedStatementBanks +
                                 p.statementTemplateKeys.map { it.substringBefore('_') }).sorted()
-                            val totalRows = 1 + bankCodes.size
+                            val totalRows = 2 + bankCodes.size
                             ExpressiveSegmentedItem(
                                 index = 0,
                                 count = totalRows,
@@ -1495,11 +1508,23 @@ private fun SettingsDetailPane(
                                 leading = { Icon(Icons.Filled.Lock, contentDescription = null) },
                                 trailing = { ProvenanceBadge(if (p.hasStatementIdentity) "Saved" else "Add") }
                             )
+                            ExpressiveSegmentedItem(
+                                index = 1,
+                                count = totalRows,
+                                headline = "Card spend alerts from Gmail",
+                                supporting = "Catch card spends missed by SMS (last 7 days, deduplicated)",
+                                trailing = {
+                                    ExpressiveSwitch(
+                                        checked = p.gmailCardAlertsEnabled,
+                                        onCheckedChange = viewModel::setGmailCardAlertsEnabled
+                                    )
+                                }
+                            )
                             bankCodes.forEachIndexed { i, code ->
                                 val bank = SmsInsightEngine.bankForSender("AD-$code-S") ?: code
                                 val locked = code in p.lockedStatementBanks
                                 ExpressiveSegmentedItem(
-                                    index = i + 1,
+                                    index = i + 2,
                                     count = totalRows,
                                     headline = "$bank Statement Recipe",
                                     supporting = if (locked) "Password required for PDFs" else "Configured",
@@ -1637,6 +1662,28 @@ private fun SettingsDetailPane(
 
                 SettingsSection.CONNECTED_APPS -> {
                     item { ConnectedAppsSection(viewModel, connected = p.hasSplitupToken, hideBalances = p.hideBalances, syncedMillis = p.splitup.updatedMillis, addOpen = addMcpOpen, onAddClose = { addMcpOpen = false }) }
+                }
+
+                SettingsSection.INSURANCE -> {
+                    item {
+                        InsuranceVaultSection(
+                            prefs = p,
+                            onSavePolicy = viewModel::saveInsurancePolicy,
+                            onDeletePolicy = viewModel::deleteInsurancePolicy
+                        )
+                    }
+                }
+
+                SettingsSection.FAMILY -> {
+                    item {
+                        FamilyViewSection(
+                            prefs = p,
+                            onUpdateDisplayName = viewModel::setFamilyDisplayName,
+                            buildMySnapshot = viewModel::buildMyFamilySnapshot,
+                            onSaveImported = viewModel::saveImportedFamilySnapshot,
+                            onRemoveMember = viewModel::removeFamilySnapshot
+                        )
+                    }
                 }
 
                 SettingsSection.BACKGROUND -> {
@@ -2053,8 +2100,14 @@ private fun SettingsDetailPane(
                             Rem("Recurring bills", "Rent, subscriptions and other bills", p.notifyRecurringReminders) { viewModel.updateNotificationCategory(recurring = it) },
                             Rem("Budget limits", "At 50%, 75%, 90% and 100% of a budget", p.notifyBudgetAlerts) { viewModel.updateNotificationCategory(budget = it) },
                             Rem("Salary credit", "When salary is expected but not seen yet", p.notifySalaryReminders) { viewModel.updateNotificationCategory(salary = it) },
-                            Rem("Goal milestones", "When a savings goal crosses 25 / 50 / 75 / 100%", p.notifyGoalMilestones) { viewModel.updateNotificationCategory(goal = it) }
+                            Rem("Goal milestones", "When a savings goal crosses 25 / 50 / 75 / 100%", p.notifyGoalMilestones) { viewModel.updateNotificationCategory(goal = it) },
+                            Rem("Low balance & shortfall", "Alert below ${com.example.core.util.MoneyFormatter.formatCompactPaise(p.lowBalanceThresholdPaise)} or short for 7-day bills", p.notifyLowBalanceAlerts) { viewModel.setLowBalanceAlerts(it) },
+                            Rem("Insurance renewals", "30 days, 7 days and day of renewal", p.notifyInsuranceReminders) { viewModel.setNotifyInsuranceReminders(it) }
                         )
+                        var showFloorDialog by remember { mutableStateOf(false) }
+                        var floorText by remember(p.lowBalanceThresholdPaise) {
+                            mutableStateOf(com.example.core.util.MoneyFormatter.paiseToEditableString(p.lowBalanceThresholdPaise))
+                        }
                         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                             if (!notifAllowed) {
                                 Surface(shape = ExpressiveShapes.CardCompact, color = MaterialTheme.colorScheme.errorContainer) {
@@ -2074,6 +2127,53 @@ private fun SettingsDetailPane(
                                         trailing = { ExpressiveSwitch(checked = r.on, onCheckedChange = r.set, enabled = notifAllowed) }
                                     )
                                 }
+                            }
+                            if (p.notifyLowBalanceAlerts) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    listOf(2_000_00L to "₹2K", 5_000_00L to "₹5K", 10_000_00L to "₹10K").forEach { (paise, label) ->
+                                        FilterChip(
+                                            selected = p.lowBalanceThresholdPaise == paise,
+                                            onClick = { viewModel.setLowBalanceThresholdPaise(paise) },
+                                            label = { Text(label) }
+                                        )
+                                    }
+                                    FilterChip(
+                                        selected = p.lowBalanceThresholdPaise !in setOf(2_000_00L, 5_000_00L, 10_000_00L),
+                                        onClick = { showFloorDialog = true },
+                                        label = { Text("Custom") }
+                                    )
+                                }
+                            }
+                            if (showFloorDialog) {
+                                AlertDialog(
+                                    onDismissRequest = { showFloorDialog = false },
+                                    title = { Text("Low balance floor") },
+                                    text = {
+                                        OutlinedTextField(
+                                            value = floorText,
+                                            onValueChange = { floorText = it },
+                                            label = { Text("Minimum balance (INR)") },
+                                            prefix = { Text("₹ ") },
+                                            singleLine = true,
+                                            keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
+                                                keyboardType = androidx.compose.ui.text.input.KeyboardType.Decimal
+                                            )
+                                        )
+                                    },
+                                    confirmButton = {
+                                        Button(onClick = {
+                                            com.example.core.util.MoneyFormatter.parseNonNegativeRupeesToPaise(floorText)?.let {
+                                                viewModel.setLowBalanceThresholdPaise(it)
+                                            }
+                                            showFloorDialog = false
+                                        }) { Text("Save") }
+                                    },
+                                    dismissButton = { TextButton(onClick = { showFloorDialog = false }) { Text("Cancel") } }
+                                )
                             }
                             OutlinedButton(
                                 onClick = {

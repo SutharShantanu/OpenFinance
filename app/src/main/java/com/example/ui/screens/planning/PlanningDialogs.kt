@@ -89,7 +89,7 @@ import com.example.ui.theme.ExpressiveTextStyles
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun PlanningModalSheet(
+internal fun PlanningModalSheet(
     title: String,
     onDismiss: () -> Unit,
     scrollableContent: Boolean = true,
@@ -127,7 +127,7 @@ private fun PlanningModalSheet(
 }
 
 @Composable
-private fun SheetErrorText(errorMsg: String?, testTag: String = "sheet_error_text") {
+internal fun SheetErrorText(errorMsg: String?, testTag: String = "sheet_error_text") {
     if (errorMsg != null) {
         Text(
             text = errorMsg,
