@@ -44,6 +44,21 @@ class ByokAiServiceTest {
     }
 
     @Test
+    fun photoReachesBothProviderFormats() {
+        val gemini = geminiBody("gemini-2.5-flash", "sys", "ask", "QUJD")
+        val parts = gemini.getJSONArray("contents").getJSONObject(0).getJSONArray("parts")
+        assertEquals("QUJD", parts.getJSONObject(0).getJSONObject("inlineData").getString("data"))
+        assertEquals("ask", parts.getJSONObject(1).getString("text"))
+
+        val openAi = openAiBody("m", "sys", "ask", "QUJD")
+        val content = openAi.getJSONArray("messages").getJSONObject(1).getJSONArray("content")
+        assertEquals("data:image/jpeg;base64,QUJD", content.getJSONObject(1).getJSONObject("image_url").getString("url"))
+
+        val plain = openAiBody("m", "sys", "ask", null)
+        assertEquals("ask", plain.getJSONArray("messages").getJSONObject(1).getString("content"))
+    }
+
+    @Test
     fun extractGeminiAnswerTextReturnsNullWhenOnlyThoughts() {
         val json = JSONObject().put(
             "candidates",

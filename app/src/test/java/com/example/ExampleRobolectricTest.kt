@@ -396,6 +396,10 @@ class ExampleRobolectricTest {
         composeTestRule.onNodeWithTag("insights_ai_fab").assertIsDisplayed().performClick()
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("ai_chat_sheet").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("ai_attach_button").performClick()
+        listOf("Camera", "Photos", "Files").forEach { composeTestRule.onNodeWithText(it).assertIsDisplayed() }
+        composeTestRule.onNodeWithText("Splitup balances").assertDoesNotExist() // not connected
+        composeTestRule.onNodeWithText("Think harder").assertDoesNotExist()
     }
 
     @Test

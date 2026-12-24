@@ -522,7 +522,8 @@ private fun OpenFinanceMainShell(
         if (showAiChat) {
             AiChatBottomSheet(
                 state = aiState,
-                onAskAi = { q, doc -> sharedInsightsVm.askAi(q, doc) },
+                onAskAi = sharedInsightsVm::askAi,
+                readSplitup = sharedInsightsVm::splitupAttachment,
                 onClearChat = sharedInsightsVm::clearAiChat,
                 onDeleteTurn = sharedInsightsVm::deleteAiTurn,
                 onNewChat = sharedInsightsVm::startNewAiChat,

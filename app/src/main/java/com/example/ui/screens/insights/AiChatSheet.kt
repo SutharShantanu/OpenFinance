@@ -5,11 +5,14 @@
 
 package com.example.ui.screens.insights
 
+import android.content.ActivityNotFoundException
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
@@ -47,6 +50,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AddComment
 import androidx.compose.material.icons.filled.AttachFile
 import androidx.compose.material.icons.filled.Close
@@ -54,7 +58,10 @@ import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Group
+import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.Menu
+import androidx.compose.material.icons.filled.PhotoCamera
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
@@ -97,18 +104,22 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.platform.files.AttachedDocument
+import com.example.platform.files.AttachedPhoto
 import com.example.platform.files.DocumentText
 import com.example.ui.components.ConfirmDestructiveDialog
 import com.example.ui.components.ExpressiveLoadingIndicator
 import com.example.ui.components.ExpressiveShapeSeat
 import com.example.R
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.core.content.FileProvider
 import androidx.compose.ui.res.painterResource
 import com.example.ui.components.MarkdownText
 import com.example.ui.theme.ExpressiveHaptic
 import com.example.ui.theme.ExpressiveShapes
 import com.example.ui.theme.appButtonShapes
 import com.example.ui.theme.rememberHaptics
+import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -167,6 +178,7 @@ internal fun FloatingAiButton(
 internal fun AiChatBottomSheet(
     state: InsightsUiState,
     onAskAi: (String, AttachedDocument?) -> Unit,
+    readSplitup: suspend () -> AttachedDocument,
     onClearChat: () -> Unit,
     onDeleteTurn: (Long) -> Unit,
     onOpenAiSettings: () -> Unit,
@@ -185,6 +197,7 @@ internal fun AiChatBottomSheet(
     var attachment by remember { mutableStateOf<AttachedDocument?>(null) }
     var attachError by remember { mutableStateOf<String?>(null) }
     var reading by remember { mutableStateOf(false) }
+    var showAttachMenu by remember { mutableStateOf(false) }
     var deletingThread by remember { mutableStateOf<AiChatThread?>(null) }
     var showHistoryDrawer by remember { mutableStateOf(false) }
     var historySearchOpen by remember { mutableStateOf(false) }
@@ -207,20 +220,47 @@ internal fun AiChatBottomSheet(
         showHistoryDrawer = false
     }
 
-    val pickDocument = rememberLauncherForActivityResult(
-        ActivityResultContracts.OpenDocument()
-    ) { uri ->
-        if (uri != null) {
-            reading = true
-            attachError = null
-            scope.launch {
-                val res = withContext(Dispatchers.IO) {
-                    runCatching { DocumentText.read(context, uri) }
-                }
-                res.onSuccess { attachment = it }
-                    .onFailure { attachError = it.message ?: "Couldn't read that file" }
+    fun attach(read: suspend () -> AttachedDocument) {
+        reading = true
+        attachError = null
+        scope.launch {
+            try {
+                attachment = withContext(Dispatchers.IO) { read() }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                attachError = e.message ?: "Couldn't read that"
+            } finally {
                 reading = false
             }
+        }
+    }
+
+    val pickDocument = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) attach { DocumentText.read(context, uri) }
+    }
+    val pickPhoto = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        if (uri != null) attach { AttachedPhoto.read(context, uri) }
+    }
+    // The camera app writes here. The folder is also wiped at app start, so no photo is left behind.
+    val cameraFile = remember { File(context.cacheDir, "receipt_preview/ai_camera.jpg") }
+    val takePhoto = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { saved ->
+        if (saved) attach {
+            try {
+                AttachedPhoto.read(context, Uri.fromFile(cameraFile), "Camera photo")
+            } finally {
+                cameraFile.delete()
+            }
+        } else cameraFile.delete()
+    }
+
+    fun openPicker(launch: () -> Unit) {
+        showAttachMenu = false
+        haptic(ExpressiveHaptic.Tap)
+        try {
+            launch()
+        } catch (_: ActivityNotFoundException) {
+            attachError = "No app on this phone can do that"
         }
     }
 
@@ -232,12 +272,23 @@ internal fun AiChatBottomSheet(
     }
 
     fun send(text: String, doc: AttachedDocument? = null) {
-        val cleaned = text.trim()
+        val cleaned = text.trim().ifEmpty { if (doc != null) "What does this show?" else "" }
         if (cleaned.isEmpty() || state.aiLoading) return
         haptic(ExpressiveHaptic.Tap)
         onAskAi(cleaned, doc)
         questionText = ""
         attachment = null
+    }
+
+    /** Attachments aren't kept after sending, so a question that had one needs it attached again. */
+    fun retry(turn: AiChatTurn) {
+        if (state.aiLoading) return
+        if (turn.attachmentName.isBlank()) {
+            send(turn.question)
+        } else {
+            questionText = turn.question
+            attachError = "Attach ${turn.attachmentName} again, then send"
+        }
     }
 
     LaunchedEffect(state.aiChat.size, state.aiLoading) {
@@ -427,7 +478,7 @@ internal fun AiChatBottomSheet(
                                 textAlign = TextAlign.Center
                             )
                             Text(
-                                "Only sanitized summaries leave your phone. Attach a PDF statement or ask follow-ups — this chat stays saved on-device.",
+                                "Only summaries, and anything you attach, go to your AI provider. Add a photo, a PDF or a file with +. This chat stays saved on this phone.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 textAlign = TextAlign.Center,
@@ -465,14 +516,14 @@ internal fun AiChatBottomSheet(
                                     questionText = turn.question
                                     haptic(ExpressiveHaptic.Tap)
                                 },
-                                onRetry = { if (!state.aiLoading) send(turn.question) },
+                                onRetry = { retry(turn) },
                                 onDelete = { onDeleteTurn(turn.atMillis) }
                             )
                             BotChatMessageBubble(
                                 turn = turn,
                                 loading = state.aiLoading,
                                 onCopy = { copyText("AI reply", turn.answer) },
-                                onRetry = { if (!state.aiLoading) send(turn.question) },
+                                onRetry = { retry(turn) },
                                 onDelete = { onDeleteTurn(turn.atMillis) }
                             )
                         }
@@ -550,12 +601,12 @@ internal fun AiChatBottomSheet(
                             onClick = { attachment = null },
                             label = {
                                 Text(
-                                    "${doc.name} · ${doc.text.length / 1000}k chars",
+                                    if (doc.text.length < 1000) doc.name else "${doc.name} · ${doc.text.length / 1000}k chars",
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
                             },
-                            leadingIcon = { Icon(Icons.Filled.Description, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                            leadingIcon = { Icon(if (doc.imageJpeg != null) Icons.Filled.Image else Icons.Filled.Description, contentDescription = null, modifier = Modifier.size(18.dp)) },
                             trailingIcon = { Icon(Icons.Filled.Close, contentDescription = "Remove ${doc.name}", modifier = Modifier.size(18.dp)) }
                         )
                     }
@@ -566,7 +617,7 @@ internal fun AiChatBottomSheet(
                             modifier = Modifier.padding(horizontal = 6.dp)
                         ) {
                             ExpressiveLoadingIndicator(size = 18.dp, contained = false)
-                            Text("Reading document…", style = MaterialTheme.typography.bodySmall)
+                            Text("Reading…", style = MaterialTheme.typography.bodySmall)
                         }
                     }
                     attachError?.let {
@@ -583,24 +634,53 @@ internal fun AiChatBottomSheet(
                         placeholder = {
                             Text(
                                 when {
-                                    attachment != null -> "Ask about this document…"
+                                    attachment?.imageJpeg != null -> "Ask about this photo…"
+                                    attachment != null -> "Ask about this…"
                                     state.aiChat.isEmpty() -> "Message OpenFinance Bot…"
                                     else -> "Ask a follow-up…"
                                 }
                             )
                         },
                         leadingIcon = {
-                            IconButton(
-                                onClick = { pickDocument.launch(arrayOf("application/pdf", "text/*")) },
-                                enabled = !state.aiLoading && !reading
-                            ) {
-                                Icon(Icons.Filled.AttachFile, contentDescription = "Attach PDF or text document")
+                            Box {
+                                IconButton(
+                                    onClick = { showAttachMenu = true },
+                                    enabled = !state.aiLoading && !reading,
+                                    modifier = Modifier.testTag("ai_attach_button")
+                                ) {
+                                    Icon(Icons.Filled.Add, contentDescription = "Add photo or file")
+                                }
+                                DropdownMenu(
+                                    expanded = showAttachMenu,
+                                    onDismissRequest = { showAttachMenu = false },
+                                    shape = RoundedCornerShape(28.dp),
+                                    containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                                    modifier = Modifier.widthIn(min = 220.dp)
+                                ) {
+                                    AttachMenuItem("Camera", Icons.Filled.PhotoCamera) {
+                                        openPicker {
+                                            cameraFile.parentFile?.mkdirs()
+                                            takePhoto.launch(FileProvider.getUriForFile(context, "${context.packageName}.updates", cameraFile))
+                                        }
+                                    }
+                                    AttachMenuItem("Photos", Icons.Filled.Image) {
+                                        openPicker { pickPhoto.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }
+                                    }
+                                    AttachMenuItem("Files", Icons.Filled.AttachFile) {
+                                        openPicker { pickDocument.launch(arrayOf("application/pdf", "text/*", "image/*")) }
+                                    }
+                                    if (state.prefs.hasSplitupToken) {
+                                        AttachMenuItem("Splitup balances", Icons.Filled.Group) {
+                                            openPicker { attach(readSplitup) }
+                                        }
+                                    }
+                                }
                             }
                         },
                         trailingIcon = {
                             FilledIconButton(
                                 onClick = { send(questionText, attachment) },
-                                enabled = questionText.isNotBlank() && !state.aiLoading,
+                                enabled = (questionText.isNotBlank() || attachment != null) && !state.aiLoading && !reading,
                                 modifier = Modifier.padding(end = 4.dp)
                             ) {
                                 Icon(Icons.AutoMirrored.Filled.Send, contentDescription = "Send message")
@@ -685,6 +765,24 @@ internal fun AiChatBottomSheet(
             onDismiss = { deletingThread = null }
         )
     }
+}
+
+@Composable
+private fun AttachMenuItem(label: String, icon: ImageVector, onClick: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    DropdownMenuItem(
+        text = { Text(label, style = MaterialTheme.typography.bodyLarge) },
+        onClick = onClick,
+        leadingIcon = {
+            Box(
+                modifier = Modifier.size(40.dp).background(colors.surfaceContainerHighest, CircleShape),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(icon, contentDescription = null, tint = colors.onSurface, modifier = Modifier.size(20.dp))
+            }
+        },
+        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp)
+    )
 }
 
 @OptIn(ExperimentalFoundationApi::class)

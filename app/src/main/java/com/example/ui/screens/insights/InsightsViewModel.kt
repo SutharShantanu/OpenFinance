@@ -608,6 +608,12 @@ class InsightsViewModel(
         }
     }
 
+    /** Reads current Splitup balances to attach to a question. Throws with a message fit to show. */
+    suspend fun splitupAttachment(): com.example.platform.files.AttachedDocument {
+        val token = prefsRepo.getSplitupToken() ?: error("Splitup's saved token can't be read. Reconnect it in Settings.")
+        return com.example.platform.files.AttachedDocument("Splitup balances", com.example.data.network.SplitupMcp.fetch(token).describe())
+    }
+
     fun askAi(question: String, document: com.example.platform.files.AttachedDocument? = null) {
         viewModelScope.launch {
             aiLoadingFlow.value = true
@@ -635,7 +641,8 @@ class InsightsViewModel(
                     recurringPayments = repo.recurringPayments.first(),
                     investments = repo.investments.first(),
                     history = history,
-                    document = document?.let { it.name to it.text }
+                    document = document?.takeIf { it.imageJpeg == null }?.let { it.name to it.text },
+                    imageJpeg = document?.imageJpeg
                 )
                 val now = System.currentTimeMillis()
                 val turn = when (result) {

@@ -315,7 +315,8 @@ fun InsightsScreen(
     if (showFloatingAiButton && showAiChat) {
         AiChatBottomSheet(
             state = state,
-            onAskAi = { q, doc -> viewModel.askAi(q, doc) },
+            onAskAi = viewModel::askAi,
+            readSplitup = viewModel::splitupAttachment,
             onClearChat = viewModel::clearAiChat,
             onDeleteTurn = viewModel::deleteAiTurn,
             onNewChat = viewModel::startNewAiChat,
