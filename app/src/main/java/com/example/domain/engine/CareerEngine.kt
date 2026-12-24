@@ -119,6 +119,23 @@ data class CareerReport(
 
 object CareerEngine {
 
+    /**
+     * Next salary date, from the days recent salary credits actually arrived (a salary record's effective
+     * date is when that pay started, not a payday). Null when there is no past credit to go by.
+     */
+    fun nextSalaryMillis(inHandPaise: Long, transactions: List<TransactionEntity>, nowMillis: Long): Long? {
+        val credits = transactions.filter {
+            !it.isDeleted && it.type == TransactionType.INCOME.name && it.timestampMillis <= nowMillis &&
+                (it.categoryId == "cat_salary" || it.categoryId.isNullOrBlank()) &&
+                abs(it.amountPaise - inHandPaise) <= inHandPaise / 5L
+        }.sortedByDescending { it.timestampMillis }.take(3)
+        val last = credits.firstOrNull() ?: return null
+        val payDay = credits.map { DateUtils.dayOfMonth(it.timestampMillis) }.sorted()[credits.size / 2]
+        val next = DateUtils.nextOccurrenceForDayOfMonth(payDay, nowMillis)
+        // Paid a few days early, or already paid today: this cycle is done.
+        return next.takeIf { it - last.timestampMillis > 20L * 86_400_000L }
+    }
+
     fun buildReport(
         selectedMonthKey: String,
         salaryRecords: List<SalaryRecordEntity>,

@@ -117,9 +117,12 @@ object RecurringDetectionEngine {
         return candidates.sortedByDescending { it.occurrences }
     }
 
+    private fun samePrice(charges: List<TransactionEntity>, pricePaise: Long): Boolean =
+        charges.isNotEmpty() && charges.all { abs(it.amountPaise - pricePaise) <= pricePaise / 50L }
+
     /**
-     * Detects meaningful price increases (>= ₹10 and >= 3%) on either confirmed recurring payments
-     * or repeated merchant charges across history.
+     * Detects meaningful price increases (>= ₹10 and >= 3%) on fixed-price payments: every earlier
+     * charge was the same amount. Rides, food orders and metered bills vary each time, so they never count.
      */
     fun detectPriceChanges(
         transactions: List<TransactionEntity>,
@@ -149,7 +152,7 @@ object RecurringDetectionEngine {
                 .orEmpty()
             val latest = matches.lastOrNull() ?: continue
             val baseline = r.amountPaise
-            if (baseline <= 0L) continue
+            if (baseline <= 0L || !samePrice(matches.dropLast(1), baseline)) continue
             val delta = latest.amountPaise - baseline
             val pct = ((delta * 100.0) / baseline).roundToInt()
             if (delta >= 10_00L && pct >= 3) {
@@ -171,12 +174,13 @@ object RecurringDetectionEngine {
         // Also flag price hikes in repeated auto-detected charges not yet added as RecurringPaymentEntity.
         val recurringKeys = existingRecurring.filter { !it.isDeleted }.map { normalizeMerchant(it.title) }.toSet()
         for ((norm, txs) in byNormMerchant) {
-            if (txs.size < 2 || recurringKeys.any { it.contains(norm) || norm.contains(it) }) continue
+            if (txs.size < 3 || recurringKeys.any { it.contains(norm) || norm.contains(it) }) continue
             val sorted = txs.sortedBy { it.timestampMillis }
             val prev = sorted[sorted.size - 2]
             val latest = sorted.last()
-            val gapDays = ((latest.timestampMillis - prev.timestampMillis) / DAY_MS).toInt()
-            if (gapDays !in 6..40) continue
+            val gaps = sorted.zipWithNext { a, b -> ((b.timestampMillis - a.timestampMillis) / DAY_MS).toInt() }
+            if (gaps.any { it !in 25..35 } && gaps.any { it !in 6..8 }) continue
+            if (!samePrice(sorted.dropLast(1), prev.amountPaise)) continue
             val delta = latest.amountPaise - prev.amountPaise
             val pct = if (prev.amountPaise > 0L) ((delta * 100.0) / prev.amountPaise).roundToInt() else 0
             if (delta >= 10_00L && pct in 3..60) {

@@ -204,6 +204,7 @@ class UserPreferencesRepository(
         val DISMISSED_RECURRING_KEYS = stringSetPreferencesKey("dismissed_recurring_keys")
         val DISMISSED_PRICE_ALERT_KEYS = stringSetPreferencesKey("dismissed_price_alert_keys")
         val NOTIFY_WARRANTY = booleanPreferencesKey("notify_warranty")
+        val SHOWN_ALERT_KEYS = stringSetPreferencesKey("shown_alert_keys")
         val NOTIFY_PRICE_ALERTS = booleanPreferencesKey("notify_price_alerts")
         val WHATSAPP_BALANCE_IMPORT = booleanPreferencesKey("whatsapp_balance_import")
         val WHATSAPP_PENDING_BALANCES = stringPreferencesKey("whatsapp_pending_balances")
@@ -296,6 +297,16 @@ class UserPreferencesRepository(
         dataStore.edit { prefs ->
             prefs[Keys.DISMISSED_RECURRING_KEYS] = (prefs[Keys.DISMISSED_RECURRING_KEYS] ?: emptySet()) + key
         }
+    }
+
+    /** Returns the [active] alerts not shown before and remembers them. Alerts no longer active are forgotten. */
+    suspend fun recordShownAlerts(active: Set<String>): Set<String> {
+        var fresh = emptySet<String>()
+        dataStore.edit { prefs ->
+            fresh = active - prefs[Keys.SHOWN_ALERT_KEYS].orEmpty()
+            prefs[Keys.SHOWN_ALERT_KEYS] = active
+        }
+        return fresh
     }
 
     suspend fun dismissPriceAlert(key: String) {

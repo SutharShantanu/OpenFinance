@@ -243,6 +243,36 @@ class P1EnginesTest {
     }
 
     @Test
+    fun priceAlertsIgnorePaymentsThatVaryEachTime() {
+        val now = 1_780_000_000_000L
+        fun charges(name: String, vararg rupees: Long, gap: Long = 30L) = rupees.mapIndexed { i, r ->
+            TransactionEntity(id = "$name$i", amountPaise = r * 100, merchant = name, timestampMillis = now - (rupees.size - i) * gap * dayMs)
+        }
+        val rides = charges("UBER INDIA SYST", 120, 75, 93, gap = 7)
+        assertTrue(RecurringDetectionEngine.detectPriceChanges(rides, emptyList(), nowMillis = now).isEmpty())
+        val trackedRide = RecurringPaymentEntity(id = "r", title = "Uber India Syst", amountPaise = 75_00L, nextDueDateMillis = now)
+        assertTrue(RecurringDetectionEngine.detectPriceChanges(rides, listOf(trackedRide), nowMillis = now).isEmpty())
+        val twoRides = charges("UBER INDIA SYST", 75, 93, gap = 7)
+        assertTrue(RecurringDetectionEngine.detectPriceChanges(twoRides, emptyList(), nowMillis = now).isEmpty())
+        assertEquals(1, RecurringDetectionEngine.detectPriceChanges(charges("Netflix", 199, 199, 249), emptyList(), nowMillis = now).size)
+    }
+
+    @Test
+    fun salaryDateComesFromPastCredits() {
+        fun at(month: Int, day: Int) = Calendar.getInstance().apply { clear(); set(2026, month, day, 11, 0) }.timeInMillis
+        fun pay(month: Int, day: Int) = TransactionEntity(
+            amountPaise = 46_700_00L, type = TransactionType.INCOME.name, categoryId = "cat_salary", merchant = "Acme", timestampMillis = at(month, day)
+        )
+        val paid = listOf(pay(Calendar.OCTOBER, 7), pay(Calendar.NOVEMBER, 6), pay(Calendar.DECEMBER, 7))
+        val next = CareerEngine.nextSalaryMillis(46_700_00L, paid, at(Calendar.DECEMBER, 24))!!
+        assertEquals(7, com.example.core.util.DateUtils.dayOfMonth(next))
+        assertTrue(next > at(Calendar.DECEMBER, 31))
+        // Arrived a day early: no reminder for the same payday.
+        assertEquals(null, CareerEngine.nextSalaryMillis(46_700_00L, paid.take(2), at(Calendar.NOVEMBER, 6)))
+        assertEquals(null, CareerEngine.nextSalaryMillis(46_700_00L, emptyList(), at(Calendar.DECEMBER, 24)))
+    }
+
+    @Test
     fun splitTransactionsDistributeAcrossBudgetAndCategoryBreakdown() {
         val cal = Calendar.getInstance()
         val now = cal.timeInMillis
