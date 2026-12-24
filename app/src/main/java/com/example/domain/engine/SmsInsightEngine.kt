@@ -111,6 +111,11 @@ object SmsInsightEngine {
     private const val AMT = """([0-9][0-9,]*(?:\.[0-9]{1,2})?)"""
     private const val CUR = """(?:INR|Rs\.?|₹)\s*"""
 
+    // "Your credit card bill for HDFC Bank XXXX-1234 has been generated. Total amount: INR 5,000.00 Due date: January 09, 2027"
+    private val credBillRegex = Regex(
+        """(?i)credit card bill for .{0,40}?[xX*]+-?([0-9]{4}) has been generated\..{0,20}?total amount:\s*$CUR$AMT\s*due date:\s*([a-z]{3,9})\s+([0-9]{1,2}),?\s+([0-9]{4})"""
+    )
+
     private val otpRegex = Regex("""(?i)\b(otp|one time password|verification code)\b""")
     private val promoOrNoise = Regex(
         """(?i)\b(convert|smartemi|easyemi|emi options|voucher|cashback|offer|pre-?approved|pre-?qualified|""" +
@@ -205,6 +210,20 @@ object SmsInsightEngine {
             if (otpRegex.containsMatchIn(body)) continue
 
             parseEmi(bank, body, msg.timestampMillis)?.let { emis += it }
+            if (bank == "CRED") {
+                // CRED texts the bill of cards added there, sometimes before the bank does. Only for cards already known.
+                credBillRegex.find(body)?.let { m ->
+                    val key = cards.keys.filter { it.endsWith("|${m.groupValues[1]}") }.singleOrNull() ?: return@let
+                    val due = parseDate(m.groupValues[4], m.groupValues[3], m.groupValues[5]) ?: return@let
+                    // CRED leaves out the statement date; a month after the last one is right unless that is far from this text.
+                    val dated = cards.getValue(key).statementDateMillis?.let { com.example.core.util.DateUtils.addMonths(it, 1) }
+                        ?.takeIf { msg.timestampMillis - it in 0L..(10L * 24 * 3_600_000L) } ?: msg.timestampMillis
+                    val fmt = java.text.SimpleDateFormat("dd/MM/yyyy", Locale.ROOT)
+                    val bill = "Credit Card Statement dated ${fmt.format(java.util.Date(dated))}. " +
+                        "Total Amt Due Rs ${m.groupValues[2]}; Payable by ${fmt.format(java.util.Date(due))}"
+                    cards[key] = applyCardMessage(cards.getValue(key), bill, bill.lowercase(Locale.ROOT), msg.timestampMillis, cardEvents.getOrPut(key) { mutableListOf() })
+                }
+            }
             if (bank in nonBankingLenders) continue
             if (promoOrNoise.containsMatchIn(body)) continue
             val transactional = isTransactional(msg)

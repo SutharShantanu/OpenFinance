@@ -77,6 +77,7 @@ import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Science
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.Sms
@@ -186,10 +187,11 @@ private enum class SettingsSection(
     STATEMENTS("Gmail Statements", "Automated credit-card PDF parsing & passwords", Icons.Filled.Email),
     APPEARANCE("Appearance & Motion", "Theme, palettes, typography, AMOLED & haptics", Icons.Filled.Palette),
     DETECTION("AI Assistant", "Optional private AI with your own key", Icons.Filled.AutoAwesome),
-    CONNECTED_APPS("Connected apps (MCP)", "Splitup shared expenses, read only", Icons.Filled.Link),
+    CONNECTED_APPS("Connected apps (MCP)", "Splitup and other MCP apps, read only", Icons.Filled.Link),
     IMPORT_EXPORT("Import & Export", "CSV import, CSV / JSON export", Icons.Filled.ImportExport),
     SECURITY("Security & Backups", "App lock, fingerprint & Google Drive backup", Icons.Filled.Security),
     ALERTS("Reminders", "Bill, EMI, budget and goal alerts", Icons.Filled.Notifications),
+    BACKGROUND("Automatic sync", "Daily tasks, their times and last results", Icons.Filled.Schedule),
     PERMISSIONS("Permissions", "SMS, notifications & Gmail access", Icons.Filled.Lock),
     ABOUT("About", "Version, privacy & where your data lives", Icons.Filled.Info)
 }
@@ -912,10 +914,11 @@ private fun SettingsOverviewPane(
                             }
                             SettingsSection.APPEARANCE -> "${p.themeMode.label} · ${if (p.dynamicColorEnabled) "Wallpaper" else p.accentPalette.label}"
                             SettingsSection.DETECTION -> if (p.aiEnabled && p.hasAiKey) "${p.aiProvider.label} · on" else "Optional · bring your own key"
-                            SettingsSection.CONNECTED_APPS -> if (p.hasSplitupToken) "Splitup connected · read only" else "Connect Splitup shared expenses"
+                            SettingsSection.CONNECTED_APPS -> if (p.hasSplitupToken) "Splitup connected · read only" else "Splitup and other MCP apps, read only"
                             SettingsSection.IMPORT_EXPORT -> "Bring in CSVs or take your data out"
                             SettingsSection.SECURITY -> listOfNotNull(if (p.hasAppPin) "App lock on" else "App lock off", if (p.driveBackupEnabled) "Drive backup on" else null).joinToString(" · ")
                             SettingsSection.ALERTS -> listOf(p.notifyCardReminders, p.notifyEmiReminders, p.notifyRecurringReminders, p.notifyBudgetAlerts, p.notifySalaryReminders, p.notifyGoalMilestones).count { it }.let { "$it of 6 reminders on" }
+                            SettingsSection.BACKGROUND -> com.example.platform.schedule.ScheduledTask.entries.count { it.name !in p.tasksOff && it.ready(p) }.let { "$it daily task${if (it == 1) "" else "s"} on" }
                             SettingsSection.PERMISSIONS -> "Check what OpenFinance can read"
                             SettingsSection.ABOUT -> "OpenFinance · on-device"
                         }
@@ -1046,6 +1049,7 @@ private fun SettingsDetailPane(
         ThemeMode.SYSTEM -> isSystemInDarkTheme()
     }
 
+    var addMcpOpen by remember { mutableStateOf(false) }
     Column(modifier = modifier.background(MaterialTheme.colorScheme.background)) {
         TopAppBar(
             title = { Text(section.title, style = MaterialTheme.typography.titleLarge) },
@@ -1090,6 +1094,17 @@ private fun SettingsDetailPane(
                             onClick = {
                                 context.startActivity(Intent(Intent.ACTION_DIAL, android.net.Uri.parse("tel:${com.example.platform.detection.EpfoSms.MISSED_CALL_NUMBER}")))
                             }
+                        )
+                    ),
+                    modifier = Modifier.padding(end = 8.dp)
+                )
+                if (section == SettingsSection.CONNECTED_APPS) com.example.ui.components.HeaderButtonGroup(
+                    actions = listOf(
+                        com.example.ui.components.MenuAction(
+                            icon = Icons.Filled.Add,
+                            label = "Add MCP app",
+                            testTag = "btn_add_mcp",
+                            onClick = { addMcpOpen = true }
                         )
                     ),
                     modifier = Modifier.padding(end = 8.dp)
@@ -1621,7 +1636,14 @@ private fun SettingsDetailPane(
                 }
 
                 SettingsSection.CONNECTED_APPS -> {
-                    item { ConnectedAppsSection(viewModel, connected = p.hasSplitupToken, hideBalances = p.hideBalances) }
+                    item { ConnectedAppsSection(viewModel, connected = p.hasSplitupToken, hideBalances = p.hideBalances, syncedMillis = p.splitup.updatedMillis, addOpen = addMcpOpen, onAddClose = { addMcpOpen = false }) }
+                }
+
+                SettingsSection.BACKGROUND -> {
+                    item {
+                        val tasks by viewModel.taskStatuses.collectAsStateWithLifecycle()
+                        AutomaticSyncSection(p, tasks, viewModel::setTaskEnabled, viewModel::setTaskTime, viewModel::runTaskNow)
+                    }
                 }
 
                 SettingsSection.IMPORT_EXPORT -> {

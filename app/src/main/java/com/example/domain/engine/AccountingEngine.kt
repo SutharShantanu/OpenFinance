@@ -23,7 +23,12 @@ data class CreditCardSummary(
     val utilizationPercent: Int,
     val nextDueDateMillis: Long,
     val statementDuePaise: Long = currentOutstandingPaise
-)
+) {
+    /** The last bill is settled and a month has passed since it, so a new one is out that the app hasn't received. */
+    fun awaitingBill(nowMillis: Long = System.currentTimeMillis()): Boolean =
+        statementDuePaise <= 0L && currentOutstandingPaise > 0L &&
+            card.lastStatementMillis?.let { DateUtils.addMonths(it, 1) <= nowMillis } == true
+}
 
 /** Latest INR balances read from Splitup, kept so totals work offline. [updatedMillis] 0 = never read. */
 data class SplitupTotals(val owedPaise: Long = 0L, val owePaise: Long = 0L, val updatedMillis: Long = 0L)

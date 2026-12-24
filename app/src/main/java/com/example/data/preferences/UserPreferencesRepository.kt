@@ -1,6 +1,8 @@
 package com.example.data.preferences
 
+import com.example.data.network.McpServer
 import com.example.domain.engine.SplitupTotals
+import com.example.platform.schedule.ScheduledTask
 import android.content.Context
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
@@ -124,6 +126,12 @@ data class UserPreferences(
     val hasDriveBackupPassphrase: Boolean = false,
     val hasSplitupToken: Boolean = false,
     val splitup: SplitupTotals = SplitupTotals(),
+    /** Last time Gmail was checked, whether or not it worked. */
+    val gmailCheckedMillis: Long = 0L,
+    /** [ScheduledTask] names the user turned off, their chosen minute of the day, and "millis|result" of the last run. */
+    val tasksOff: Set<String> = emptySet(),
+    val taskMinutes: Map<String, Int> = emptyMap(),
+    val taskRuns: Map<String, String> = emptyMap(),
     val lastDriveBackup: String = "",
     val amoledBlackEnabled: Boolean = false,
     val appFontChoice: String = "default",
@@ -137,7 +145,9 @@ data class UserPreferences(
     val whatsappBalanceImportEnabled: Boolean = true,
     val pendingWhatsAppBalances: List<PendingWhatsAppBalance> = emptyList(),
     val whatsappBalanceTimestamps: Map<String, Long> = emptyMap()
-)
+) {
+    fun minutesFor(task: ScheduledTask): Int = taskMinutes[task.name] ?: task.defaultMinutes
+}
 
 class UserPreferencesRepository(
     private val context: Context,
@@ -197,6 +207,11 @@ class UserPreferencesRepository(
         val DRIVE_BACKUP = booleanPreferencesKey("drive_backup_enabled")
         val DRIVE_BACKUP_PASSPHRASE_ENC = stringPreferencesKey("drive_backup_passphrase_enc")
         val SPLITUP_TOKEN_ENC = stringPreferencesKey("splitup_token_enc")
+        val MCP_SERVERS_ENC = stringPreferencesKey("mcp_servers_enc") // Keystore-encrypted JSON list, tokens included
+        val GMAIL_CHECKED = longPreferencesKey("gmail_checked_millis")
+        val TASKS_OFF = stringSetPreferencesKey("scheduled_tasks_off")
+        fun taskMinutes(task: ScheduledTask) = intPreferencesKey("scheduled_minutes_${task.name}")
+        fun taskRun(task: ScheduledTask) = stringPreferencesKey("scheduled_last_run_${task.name}")
         val SPLITUP_OWED = longPreferencesKey("splitup_owed_paise")
         val SPLITUP_OWE = longPreferencesKey("splitup_owe_paise")
         val SPLITUP_UPDATED = longPreferencesKey("splitup_updated_millis")
@@ -270,6 +285,10 @@ class UserPreferencesRepository(
             googlePhotoUrl = prefs[Keys.GOOGLE_PHOTO].orEmpty(),
             biometricEnabled = prefs[Keys.BIOMETRIC] ?: false,
             driveBackupEnabled = prefs[Keys.DRIVE_BACKUP] ?: false,
+            gmailCheckedMillis = prefs[Keys.GMAIL_CHECKED] ?: 0L,
+            tasksOff = prefs[Keys.TASKS_OFF] ?: emptySet(),
+            taskMinutes = ScheduledTask.entries.mapNotNull { t -> prefs[Keys.taskMinutes(t)]?.let { t.name to it } }.toMap(),
+            taskRuns = ScheduledTask.entries.mapNotNull { t -> prefs[Keys.taskRun(t)]?.let { t.name to it } }.toMap(),
             hasSplitupToken = !prefs[Keys.SPLITUP_TOKEN_ENC].isNullOrEmpty(),
             splitup = SplitupTotals(prefs[Keys.SPLITUP_OWED] ?: 0L, prefs[Keys.SPLITUP_OWE] ?: 0L, prefs[Keys.SPLITUP_UPDATED] ?: 0L),
             hasDriveBackupPassphrase = !prefs[Keys.DRIVE_BACKUP_PASSPHRASE_ENC].isNullOrEmpty(),
@@ -652,6 +671,22 @@ class UserPreferencesRepository(
         dataStore.edit { it[Keys.GMAIL_STATUS] = status }
     }
 
+    suspend fun setGmailChecked(millis: Long) {
+        dataStore.edit { it[Keys.GMAIL_CHECKED] = millis }
+    }
+
+    suspend fun setTaskEnabled(task: ScheduledTask, enabled: Boolean) {
+        dataStore.edit { it[Keys.TASKS_OFF] = it[Keys.TASKS_OFF].orEmpty().let { off -> if (enabled) off - task.name else off + task.name } }
+    }
+
+    suspend fun setTaskMinutes(task: ScheduledTask, minutes: Int) {
+        dataStore.edit { it[Keys.taskMinutes(task)] = minutes.coerceIn(0, 1439) }
+    }
+
+    suspend fun recordTaskRun(task: ScheduledTask, result: String) {
+        dataStore.edit { it[Keys.taskRun(task)] = "${System.currentTimeMillis()}|$result" }
+    }
+
     /** Name and DOB (DDMMYYYY) used only on-device to unlock statement PDFs; stored Keystore-encrypted. */
     suspend fun saveStatementIdentity(name: String, dobDdMmYyyy: String) {
         val plain = "${name.trim()}|${dobDdMmYyyy.filter(Char::isDigit)}"
@@ -754,6 +789,23 @@ class UserPreferencesRepository(
                 it[Keys.SPLITUP_TOKEN_ENC] = encrypted
             }
         }
+    }
+
+    /** MCP servers the user added, in the order they were added. */
+    suspend fun getMcpServers(): List<McpServer> {
+        val enc = dataStore.data.first()[Keys.MCP_SERVERS_ENC] ?: return emptyList()
+        return runCatching {
+            val list = org.json.JSONArray(KeystoreCryptoManager.decrypt(enc))
+            (0 until list.length()).map { list.getJSONObject(it) }
+                .map { McpServer(it.getString("id"), it.getString("name"), it.getString("url"), it.getString("token")) }
+        }.getOrDefault(emptyList())
+    }
+
+    suspend fun saveMcpServers(servers: List<McpServer>) {
+        val json = org.json.JSONArray(servers.map { org.json.JSONObject(mapOf("id" to it.id, "name" to it.name, "url" to it.url, "token" to it.token)) })
+        val encrypted = if (servers.isEmpty()) null else KeystoreCryptoManager.encrypt(json.toString())
+        check(encrypted == null || encrypted.isNotEmpty()) { "Android Keystore unavailable; cannot store this app." }
+        dataStore.edit { if (encrypted == null) it.remove(Keys.MCP_SERVERS_ENC) else it[Keys.MCP_SERVERS_ENC] = encrypted }
     }
 
     /** Ignored once disconnected, so a late reply can't bring old balances back. */

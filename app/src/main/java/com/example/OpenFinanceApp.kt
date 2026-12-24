@@ -13,7 +13,6 @@ import com.example.data.repository.SmsSyncResult
 import com.example.domain.engine.SmsMessage
 import com.example.platform.detection.SmsInbox
 import com.example.platform.email.GmailAuthException
-import com.example.platform.email.GmailStatementWorker
 import com.example.platform.email.GmailStatements
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -22,7 +21,6 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import com.example.platform.notifications.AlertNotificationHelper
-import com.example.platform.notifications.AlertWorker
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -43,6 +41,7 @@ class AppContainer(
 ) {
     val appContext: Context = context.applicationContext
     private val smsMutex = Mutex()
+    internal val gmailMutex = Mutex()
     private val _smsSyncStatus = MutableStateFlow(SmsSyncStatus())
     val smsSyncStatus: StateFlow<SmsSyncStatus> = _smsSyncStatus
 
@@ -65,6 +64,14 @@ class AppContainer(
 
     /** Reads bank SMS and mirrors accounts, cards, bills, EMIs and recent transactions. No-op without READ_SMS or in decoy mode. */
     suspend fun syncSmsNow(): SmsSyncResult? = syncSmsMessages(emptyList())
+
+    /** Checks Gmail for new statements if connected and not checked within [minAgeMillis]. */
+    suspend fun refreshGmail(minAgeMillis: Long) {
+        if (isDecoy) return
+        val p = preferencesRepository.preferences.first()
+        if (!p.gmailConnected || System.currentTimeMillis() - p.gmailCheckedMillis in 0 until minAgeMillis) return
+        syncEmailStatementsNow(appContext)
+    }
 
     /** Re-reads Splitup balances if connected. On failure the last balances stay; Settings shows the reason. */
     suspend fun refreshSplitup(minAgeMillis: Long = 0L) {
@@ -120,6 +127,7 @@ class AppContainer(
 suspend fun AppContainer.syncEmailStatementsNow(context: Context): String = withContext(Dispatchers.IO) {
     if (isDecoy) return@withContext "Not available in this profile."
     val prefs = preferencesRepository
+    prefs.setGmailChecked(System.currentTimeMillis())
     val status = try {
         val identity = prefs.getStatementIdentity()
         val token = GmailStatements.silentToken(context)
@@ -130,9 +138,12 @@ suspend fun AppContainer.syncEmailStatementsNow(context: Context): String = with
                 val accounts = database.dao().getAccountsOnce().map { it.lastFourDigits.takeLast(4) }
                 val templates = prefs.getStatementTemplates().entries
                     .groupBy({ it.key.substringBefore('_') }, { it.value })
-                val r = GmailStatements.fetch(
-                    context, token, identity?.first.orEmpty(), identity?.second.orEmpty(), cards, accounts, templates
-                )
+                // One at a time: each fetch rewrites the statement cache.
+                val r = gmailMutex.withLock {
+                    GmailStatements.fetch(
+                        context, token, identity?.first.orEmpty(), identity?.second.orEmpty(), cards, accounts, templates
+                    )
+                }
                 prefs.setLockedStatementBanks(r.lockedBanks)
                 prefs.setStatementBanksSeen(r.seenBanks)
                 syncSmsNow()
@@ -166,9 +177,10 @@ class OpenFinanceApp : Application() {
         super.onCreate()
         container = AppContainer(this)
         AlertNotificationHelper.ensureChannel(this)
-        AlertWorker.schedule(this)
-        GmailStatementWorker.schedule(this)
-        com.example.platform.backup.DriveBackupWorker.schedule(this)
+        appScope.launch {
+            runCatching { com.example.platform.schedule.TaskScheduler(this@OpenFinanceApp, container.preferencesRepository).ensureAll() }
+                .onFailure { android.util.Log.w("OpenFinance", "Could not schedule background tasks", it) }
+        }
         appScope.launch {
             ReceiptCryptoManager.clearPreviewCache(this@OpenFinanceApp)
             container.financeRepository.ensureDefaultCategories()

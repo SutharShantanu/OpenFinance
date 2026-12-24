@@ -732,7 +732,7 @@ fun HeaderButtonGroup(
                             shapes = shapes,
                             colors = IconButtonDefaults.filledTonalIconButtonColors(
                                 containerColor = if (action.destructive) MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.surfaceContainerHigh,
-                                contentColor = if (action.destructive) MaterialTheme.colorScheme.onErrorContainer else MaterialTheme.colorScheme.onSurface
+                                contentColor = if (action.destructive) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface
                             ),
                             modifier = Modifier
                                 .size(width = 50.dp, height = 46.dp)

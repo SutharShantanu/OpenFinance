@@ -673,6 +673,7 @@ private fun CardsTab(
                                     Text("Card ••${cs.card.lastFourDigits}", style = MaterialTheme.typography.labelSmall)
                                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(top = 4.dp)) {
                                         if (cs.currentOutstandingPaise <= 0L) DayBadge("Paid", BadgeTone.Done)
+                                        else if (cs.awaitingBill()) DayBadge("New bill not received yet", BadgeTone.Soon)
                                         else if (cs.statementDuePaise <= 0L) DayBadge("Bill paid", BadgeTone.Done)
                                         else DayBadge(dueLabel(daysLeft), dueTone(daysLeft))
                                         val billIn = DateUtils.daysUntil(DateUtils.nextOccurrenceForDayOfMonth(cs.card.billingDayOfMonth, System.currentTimeMillis()))
@@ -780,6 +781,7 @@ private fun CardDetails(cs: CreditCardSummary, emis: List<LoanEntity>, masked: B
             SummaryRow("Pay by (last date)", DateUtils.formatShortDate(cs.nextDueDateMillis)) {
                 when {
                     cs.currentOutstandingPaise <= 0L -> DayBadge("Paid", BadgeTone.Done)
+                    cs.awaitingBill() -> DayBadge("New bill not received yet", BadgeTone.Soon)
                     cs.statementDuePaise <= 0L -> DayBadge("Bill paid", BadgeTone.Done)
                     else -> DayBadge(dueLabel(dueIn), dueTone(dueIn))
                 }

@@ -25,6 +25,7 @@ class OpenFinanceViewModelFactory(
                 syncSms = {
                     kotlinx.coroutines.coroutineScope {
                         launch { container.refreshSplitup() }
+                        launch { container.refreshGmail(minAgeMillis = 60_000L) }
                         container.syncSmsNow()
                     }
                 }
@@ -69,7 +70,8 @@ class OpenFinanceViewModelFactory(
                         com.example.platform.widgets.OpenFinanceWidgets.updateAll(container.appContext)
                     }
                 },
-                isDecoy = container.isDecoy
+                isDecoy = container.isDecoy,
+                scheduler = if (container.isDecoy) null else com.example.platform.schedule.TaskScheduler(container.appContext, container.preferencesRepository)
             ) as T
             else -> throw IllegalArgumentException("Unknown ViewModel class: ${modelClass.name}")
         }

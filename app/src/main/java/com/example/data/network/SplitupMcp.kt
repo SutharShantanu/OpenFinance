@@ -116,6 +116,5 @@ object SplitupMcp {
         throw SplitupException("Splitup sent a reply this app can't read.")
     }
 
-    private fun JSONArray.objects(): List<JSONObject> = (0 until length()).map { getJSONObject(it) }
     private fun JSONObject.money() = SplitupMoney(getString("currency"), getLong("minor"), getString("formatted"))
 }

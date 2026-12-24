@@ -4,9 +4,6 @@ import com.example.domain.engine.installmentDate
 import com.example.domain.engine.upcomingInstallments
 import android.content.Context
 import androidx.work.CoroutineWorker
-import androidx.work.ExistingPeriodicWorkPolicy
-import androidx.work.PeriodicWorkRequestBuilder
-import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import com.example.OpenFinanceApp
 import com.example.core.util.DateUtils
@@ -16,7 +13,8 @@ import com.example.data.local.entity.TransactionType
 import com.example.domain.engine.AccountingEngine
 import com.example.domain.engine.CareerEngine
 import com.example.domain.engine.RecurringDetectionEngine
-import java.util.concurrent.TimeUnit
+import com.example.platform.schedule.ScheduledTask
+import com.example.platform.schedule.finishTask
 import kotlinx.coroutines.flow.first
 
 class AlertWorker(
@@ -24,7 +22,7 @@ class AlertWorker(
     params: WorkerParameters
 ) : CoroutineWorker(appContext, params) {
 
-    /** [subject] and [stage] together identify one alert: each is shown once, not on every 12-hour run. */
+    /** [subject] and [stage] together identify one alert: each is shown once, not on every daily run. */
     private data class Alert(val subject: String, val stage: String, val title: String, val body: String)
 
     /** Due-date reminders show twice: once ahead of time and once on the day. */
@@ -34,11 +32,14 @@ class AlertWorker(
     }
 
     override suspend fun doWork(): Result {
-        // Without permission nothing would show, so nothing may be recorded as shown either.
-        if (!AlertNotificationHelper.canNotify(applicationContext)) return Result.success()
-        val alerts = mutableListOf<Alert>()
         val app = applicationContext as? OpenFinanceApp ?: return Result.success()
         val container = app.container
+        // Without permission nothing would show, so nothing may be recorded as shown either.
+        if (!AlertNotificationHelper.canNotify(applicationContext)) {
+            finishTask(ScheduledTask.REMINDERS, container.preferencesRepository, "needs notification permission")
+            return Result.success()
+        }
+        val alerts = mutableListOf<Alert>()
         val prefs = container.preferencesRepository.preferences.first()
         val repo = container.financeRepository
         val now = System.currentTimeMillis()
@@ -191,31 +192,8 @@ class AlertWorker(
         byKey.filterKeys { it in fresh }.values.forEach {
             AlertNotificationHelper.showReminderNotification(applicationContext, it.subject.hashCode(), it.title, it.body)
         }
+        finishTask(ScheduledTask.REMINDERS, container.preferencesRepository, if (fresh.isEmpty()) "nothing new" else "${fresh.size} sent")
 
         return Result.success()
-    }
-
-    companion object {
-        private const val WORK_NAME = "openfinance_daily_alerts"
-
-        fun schedule(context: Context) {
-            val manager = runCatching {
-                WorkManager.getInstance(context)
-            }.getOrElse {
-                runCatching {
-                    WorkManager.initialize(
-                        context,
-                        androidx.work.Configuration.Builder().build()
-                    )
-                    WorkManager.getInstance(context)
-                }.getOrNull()
-            } ?: return
-            val req = PeriodicWorkRequestBuilder<AlertWorker>(12, TimeUnit.HOURS).build()
-            manager.enqueueUniquePeriodicWork(
-                WORK_NAME,
-                ExistingPeriodicWorkPolicy.KEEP,
-                req
-            )
-        }
     }
 }

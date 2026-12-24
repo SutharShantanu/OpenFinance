@@ -111,6 +111,7 @@ class MainActivity : ComponentActivity() {
         super.onStart()
         val container = (application as OpenFinanceApp).container
         lifecycleScope.launch { container.refreshSplitup(minAgeMillis = 10 * 60_000L) }
+        lifecycleScope.launch { container.refreshGmail(minAgeMillis = 3 * 3_600_000L) }
         if (com.example.platform.detection.SmsInbox.hasPermission(this)) {
             lifecycleScope.launch { container.syncSmsNow() }
         } else {

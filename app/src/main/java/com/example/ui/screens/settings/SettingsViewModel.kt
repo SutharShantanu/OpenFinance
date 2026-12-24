@@ -40,6 +40,16 @@ data class SplitupUiState(
     val error: String? = null
 )
 
+/** One added MCP server and what it offers. */
+data class McpUiState(
+    val server: com.example.data.network.McpServer,
+    val loading: Boolean = false,
+    val tools: com.example.data.network.McpToolList? = null,
+    val error: String? = null
+)
+
+data class McpAddState(val loading: Boolean = false, val error: String? = null, val done: Boolean = false)
+
 class SettingsViewModel(
     private val repo: FinanceRepository,
     private val prefsRepo: UserPreferencesRepository,
@@ -47,8 +57,22 @@ class SettingsViewModel(
     private val syncEmail: suspend () -> String = { "" },
     private val disconnectEmail: suspend () -> Unit = {},
     private val refreshWidgets: suspend () -> Unit = {},
-    private val isDecoy: Boolean = false
+    private val isDecoy: Boolean = false,
+    private val scheduler: com.example.platform.schedule.TaskScheduler? = null
 ) : ViewModel() {
+
+    val taskStatuses: StateFlow<List<com.example.platform.schedule.TaskStatus>> =
+        (scheduler?.status() ?: kotlinx.coroutines.flow.flowOf(emptyList()))
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    fun setTaskEnabled(task: com.example.platform.schedule.ScheduledTask, enabled: Boolean) = withScheduler { it.setEnabled(task, enabled) }
+    fun setTaskTime(task: com.example.platform.schedule.ScheduledTask, minutes: Int) = withScheduler { it.setTime(task, minutes) }
+    fun runTaskNow(task: com.example.platform.schedule.ScheduledTask) = withScheduler { it.runNow(task) }
+
+    private fun withScheduler(block: suspend (com.example.platform.schedule.TaskScheduler) -> Unit) {
+        val s = scheduler ?: run { showStatusMessage("Not available in this profile."); return }
+        viewModelScope.launch { block(s) }
+    }
 
     private val splitupFlow = MutableStateFlow(SplitupUiState())
     val splitup: StateFlow<SplitupUiState> = splitupFlow
@@ -89,6 +113,77 @@ class SettingsViewModel(
             refreshWidgets()
         }
     }
+
+    private val mcpClient = com.example.data.network.McpClient()
+    private val mcpFlow = MutableStateFlow<List<McpUiState>>(emptyList())
+    val mcpServers: StateFlow<List<McpUiState>> = mcpFlow
+    private val mcpAddFlow = MutableStateFlow(McpAddState())
+    val mcpAdd: StateFlow<McpAddState> = mcpAddFlow
+    private var mcpAddJob: kotlinx.coroutines.Job? = null
+
+    fun loadMcpServers() {
+        if (isDecoy || mcpFlow.value.isNotEmpty()) return
+        viewModelScope.launch {
+            mcpFlow.value = prefsRepo.getMcpServers().map { McpUiState(it) }
+            mcpFlow.value.forEach { syncMcp(it.server.id) }
+        }
+    }
+
+    fun resetMcpAdd() {
+        mcpAddJob?.cancel()
+        mcpAddFlow.value = McpAddState()
+    }
+
+    /** Saves the server only after it answers. Splitup's own link goes to its built-in card. */
+    fun addMcp(name: String, url: String, token: String) {
+        if (isDecoy) { mcpAddFlow.value = McpAddState(error = "Not available in this profile."); return }
+        mcpAddJob?.cancel()
+        mcpAddJob = viewModelScope.launch {
+            mcpAddFlow.value = McpAddState(loading = true)
+            try {
+                val server = com.example.data.network.McpClient.server(name, url, token)
+                if (server.url.trimEnd('/') == com.example.data.network.SplitupMcp.ENDPOINT) {
+                    connectSplitup(server.token)
+                } else {
+                    val saved = prefsRepo.getMcpServers()
+                    if (saved.any { it.url == server.url }) throw com.example.data.network.McpException("That link is already added.")
+                    val tools = mcpClient.listTools(server)
+                    prefsRepo.saveMcpServers(saved + server)
+                    mcpFlow.value = mcpFlow.value + McpUiState(server, tools = tools)
+                }
+                mcpAddFlow.value = McpAddState(done = true)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                mcpAddFlow.value = McpAddState(error = e.message ?: "Could not add that app.")
+            }
+        }
+    }
+
+    fun syncMcp(id: String) {
+        val server = mcpFlow.value.firstOrNull { it.server.id == id && !it.loading }?.server ?: return
+        fun update(change: (McpUiState) -> McpUiState) { mcpFlow.value = mcpFlow.value.map { if (it.server.id == id) change(it) else it } }
+        update { it.copy(loading = true, error = null) }
+        viewModelScope.launch {
+            try {
+                val tools = mcpClient.listTools(server)
+                update { it.copy(loading = false, tools = tools) }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                update { it.copy(loading = false, error = e.message ?: "Could not read this app.") }
+            }
+        }
+    }
+
+    fun removeMcp(id: String) {
+        viewModelScope.launch {
+            prefsRepo.saveMcpServers(prefsRepo.getMcpServers().filter { it.id != id })
+            mcpFlow.value = mcpFlow.value.filter { it.server.id != id }
+        }
+    }
+
+    suspend fun readMcp(server: com.example.data.network.McpServer, tool: com.example.data.network.McpTool): String = mcpClient.read(server, tool)
 
     fun onGmailAuthorized() {
         if (isDecoy) { showStatusMessage("Not available in this profile."); return }
