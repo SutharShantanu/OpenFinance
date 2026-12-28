@@ -745,6 +745,87 @@ class InsightsViewModel(
                         statusMessageFlow.value = "Couldn't find an active bill matching \"${action.billTitle}\"."
                     }
                 }
+                is com.example.data.ai.AiProposedAction.TagTransactions -> {
+                    val bounds = action.monthKey?.let { com.example.core.util.DateUtils.monthBounds(it) }
+                    val matches = repo.transactions.first().filter { tx ->
+                        !tx.isDeleted &&
+                            com.example.domain.engine.PayeeRuleEngine.matchesPayee(tx.merchant, tx.notes, action.merchantQuery) &&
+                            (bounds == null || tx.timestampMillis in bounds.first..bounds.second)
+                    }
+                    matches.forEach { tx ->
+                        val merged = com.example.domain.engine.PayeeRuleEngine.mergeTagsCsv(tx.tagsCsv, action.tags)
+                        if (merged != tx.tagsCsv) repo.saveTransaction(tx.copy(tagsCsv = merged))
+                    }
+                    statusMessageFlow.value = "Tagged ${matches.size} transaction(s) with ${action.tags.joinToString(" ") { "#$it" }}."
+                }
+                is com.example.data.ai.AiProposedAction.RenameMerchant -> {
+                    val matches = repo.transactions.first().filter {
+                        !it.isDeleted && com.example.domain.engine.PayeeRuleEngine.matchesPayee(it.merchant, it.notes, action.merchantQuery)
+                    }
+                    matches.forEach { tx ->
+                        repo.saveTransaction(tx.copy(merchant = action.newName))
+                    }
+                    val sample = matches.firstOrNull()
+                    if (sample != null) {
+                        repo.learnPayeeRule(
+                            merchant = action.merchantQuery,
+                            notes = sample.notes,
+                            displayName = action.newName
+                        )
+                    }
+                    statusMessageFlow.value = "Renamed ${matches.size} transaction(s) to \"${action.newName}\"."
+                }
+                is com.example.data.ai.AiProposedAction.RememberUpiRule -> {
+                    repo.savePayeeRule(
+                        com.example.domain.engine.PayeeRule(
+                            key = action.key,
+                            categoryId = action.categoryId,
+                            tags = action.tags,
+                            displayName = action.displayName,
+                            source = com.example.domain.engine.PayeeRule.SOURCE_USER
+                        )
+                    )
+                    statusMessageFlow.value = "Saved rule for ${action.key.removePrefix("upi:").removePrefix("stem:")}."
+                }
+                is com.example.data.ai.AiProposedAction.SplitTransaction -> {
+                    // Parts must add up to the payment, or category totals would no longer match it.
+                    val total = action.splits.sumOf { it.amountPaise }
+                    val target = repo.transactions.first()
+                        .filter {
+                            !it.isDeleted && it.type == com.example.data.local.entity.TransactionType.EXPENSE.name && it.amountPaise == total &&
+                                com.example.domain.engine.PayeeRuleEngine.matchesPayee(it.merchant, it.notes, action.merchantQuery)
+                        }
+                        .maxByOrNull { it.timestampMillis }
+                    if (target != null) {
+                        val splitEntities = action.splits.map { line ->
+                            com.example.data.local.entity.TransactionSplitEntity(
+                                transactionId = target.id,
+                                categoryId = line.categoryId,
+                                amountPaise = line.amountPaise
+                            )
+                        }
+                        repo.replaceTransactionSplits(target.id, splitEntities)
+                        statusMessageFlow.value = "Split \"${target.merchant}\" into ${splitEntities.size} parts."
+                    } else {
+                        statusMessageFlow.value = "No \"${action.merchantQuery}\" payment of ${com.example.core.util.MoneyFormatter.formatPaise(total)} found, so nothing was split."
+                    }
+                }
+                is com.example.data.ai.AiProposedAction.GroupTransactions -> {
+                    val fmt = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.ROOT)
+                    val startMs = action.startDate?.let { runCatching { fmt.parse(it)?.time }.getOrNull() }
+                    val endMs = action.endDate?.let { runCatching { fmt.parse(it)?.time?.plus(86_399_999L) }.getOrNull() }
+                    val matches = repo.transactions.first().filter { tx ->
+                        !tx.isDeleted &&
+                            (startMs == null || tx.timestampMillis >= startMs) &&
+                            (endMs == null || tx.timestampMillis <= endMs) &&
+                            (action.merchantQuery == null || com.example.domain.engine.PayeeRuleEngine.matchesPayee(tx.merchant, tx.notes, action.merchantQuery))
+                    }
+                    matches.forEach { tx ->
+                        val merged = com.example.domain.engine.PayeeRuleEngine.mergeTagsCsv(tx.tagsCsv, listOf(action.tag))
+                        if (merged != tx.tagsCsv) repo.saveTransaction(tx.copy(tagsCsv = merged))
+                    }
+                    statusMessageFlow.value = "Grouped ${matches.size} transaction(s) under #${action.tag}."
+                }
             }
             dismissAiAction(turnAtMillis, action)
         }

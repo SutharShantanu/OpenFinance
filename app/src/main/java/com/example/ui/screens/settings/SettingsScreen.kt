@@ -79,7 +79,6 @@ import androidx.compose.material.icons.filled.Science
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Security
-import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.Sms
 import androidx.compose.material.icons.filled.Sync
@@ -190,7 +189,6 @@ private enum class SettingsSection(
     APPEARANCE("Appearance & Motion", "Theme, palettes, typography, AMOLED & haptics", Icons.Filled.Palette),
     DETECTION("AI Assistant", "Optional private AI with your own key", Icons.Filled.AutoAwesome),
     CONNECTED_APPS("Connected apps (MCP)", "Splitup, MCP apps & local read-only server", Icons.Filled.Link),
-    FAMILY("Family View", "Encrypted totals-only household snapshots", Icons.Filled.Groups),
     IMPORT_EXPORT("Import & Export", "CSV import, CSV / JSON export", Icons.Filled.ImportExport),
     SECURITY("Security & Backups", "App lock, fingerprint & Google Drive backup", Icons.Filled.Security),
     ALERTS("Reminders", "Bill, EMI, budget and goal alerts", Icons.Filled.Notifications),
@@ -923,14 +921,9 @@ private fun SettingsOverviewPane(
                             SettingsSection.APPEARANCE -> "${p.themeMode.label} · ${if (p.dynamicColorEnabled) "Wallpaper" else p.accentPalette.label}"
                             SettingsSection.DETECTION -> if (p.aiEnabled && p.hasAiKey) "${p.aiProvider.label} · on" else "Optional · bring your own key"
                             SettingsSection.CONNECTED_APPS -> if (p.hasSplitupToken) "Splitup connected · local MCP server" else "Splitup, MCP apps & local read-only server"
-                            SettingsSection.FAMILY -> {
-                                val members = com.example.domain.engine.FamilySnapshotEngine.decodeSavedMembers(p.familySnapshotsJson)
-                                if (members.isEmpty()) "Totals-only encrypted snapshot sharing"
-                                else "${members.size + 1} household members · totals only"
-                            }
                             SettingsSection.IMPORT_EXPORT -> "Bring in CSVs or take your data out"
                             SettingsSection.SECURITY -> listOfNotNull(if (p.hasAppPin) "App lock on" else "App lock off", if (p.driveBackupEnabled) "Drive backup on" else null).joinToString(" · ")
-                            SettingsSection.ALERTS -> listOf(p.notifyCardReminders, p.notifyEmiReminders, p.notifyRecurringReminders, p.notifyBudgetAlerts, p.notifySalaryReminders, p.notifyGoalMilestones, p.notifyLowBalanceAlerts, p.notifyInsuranceReminders).count { it }.let { "$it of 8 reminders on" }
+                            SettingsSection.ALERTS -> listOf(p.notifyCardReminders, p.notifyEmiReminders, p.notifyRecurringReminders, p.notifyBudgetAlerts, p.notifySalaryReminders, p.notifyGoalMilestones, p.notifyLowBalanceAlerts, p.notifyInsuranceReminders, p.notifyBankFeeAlerts).count { it }.let { "$it of 9 reminders on" }
                             SettingsSection.BACKGROUND -> com.example.platform.schedule.ScheduledTask.entries.count { it.name !in p.tasksOff && it.ready(p) }.let { "$it daily task${if (it == 1) "" else "s"} on" }
                             SettingsSection.PERMISSIONS -> "Check what OpenFinance can read"
                             SettingsSection.ABOUT -> "OpenFinance · on-device"
@@ -1674,18 +1667,6 @@ private fun SettingsDetailPane(
                     }
                 }
 
-                SettingsSection.FAMILY -> {
-                    item {
-                        FamilyViewSection(
-                            prefs = p,
-                            onUpdateDisplayName = viewModel::setFamilyDisplayName,
-                            buildMySnapshot = viewModel::buildMyFamilySnapshot,
-                            onSaveImported = viewModel::saveImportedFamilySnapshot,
-                            onRemoveMember = viewModel::removeFamilySnapshot
-                        )
-                    }
-                }
-
                 SettingsSection.BACKGROUND -> {
                     item {
                         val tasks by viewModel.taskStatuses.collectAsStateWithLifecycle()
@@ -2102,7 +2083,8 @@ private fun SettingsDetailPane(
                             Rem("Salary credit", "When salary is expected but not seen yet", p.notifySalaryReminders) { viewModel.updateNotificationCategory(salary = it) },
                             Rem("Goal milestones", "When a savings goal crosses 25 / 50 / 75 / 100%", p.notifyGoalMilestones) { viewModel.updateNotificationCategory(goal = it) },
                             Rem("Low balance & shortfall", "Alert below ${com.example.core.util.MoneyFormatter.formatCompactPaise(p.lowBalanceThresholdPaise)} or short for 7-day bills", p.notifyLowBalanceAlerts) { viewModel.setLowBalanceAlerts(it) },
-                            Rem("Insurance renewals", "30 days, 7 days and day of renewal", p.notifyInsuranceReminders) { viewModel.setNotifyInsuranceReminders(it) }
+                            Rem("Insurance renewals", "30 days, 7 days and day of renewal", p.notifyInsuranceReminders) { viewModel.setNotifyInsuranceReminders(it) },
+                            Rem("Bank & card charges", "Annual fees, late fees, IGST@18%, markups & penalties", p.notifyBankFeeAlerts) { viewModel.setNotifyBankFeeAlerts(it) }
                         )
                         var showFloorDialog by remember { mutableStateOf(false) }
                         var floorText by remember(p.lowBalanceThresholdPaise) {
@@ -2175,16 +2157,33 @@ private fun SettingsDetailPane(
                                     dismissButton = { TextButton(onClick = { showFloorDialog = false }) { Text("Cancel") } }
                                 )
                             }
-                            OutlinedButton(
-                                onClick = {
-                                    com.example.platform.notifications.AlertNotificationHelper.showReminderNotification(
-                                        context, 9001, "Test reminder", "Reminders are working. You'll get bill and EMI alerts like this."
-                                    )
-                                },
-                                enabled = notifAllowed,
-                                shapes = appButtonShapes(),
-                                modifier = Modifier.fillMaxWidth()
-                            ) { Text("Send a test reminder") }
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                                OutlinedButton(
+                                    onClick = {
+                                        com.example.platform.notifications.AlertNotificationHelper.showReminderNotification(
+                                            context, 9001, "Test reminder", "Reminders are working. You'll get bill and EMI alerts like this."
+                                        )
+                                    },
+                                    enabled = notifAllowed,
+                                    shapes = appButtonShapes(),
+                                    modifier = Modifier.weight(1f)
+                                ) { Text("Test reminder") }
+                                OutlinedButton(
+                                    onClick = {
+                                        com.example.platform.notifications.AlertNotificationHelper.showReminderNotification(
+                                            context = context,
+                                            notificationId = 9002,
+                                            title = "Sample fee alert",
+                                            body = "Real alerts show the bank, the amount and the reason. Nothing was charged.",
+                                            bankBadgeName = "SBI",
+                                            openRoute = "activity"
+                                        )
+                                    },
+                                    enabled = notifAllowed,
+                                    shapes = appButtonShapes(),
+                                    modifier = Modifier.weight(1f)
+                                ) { Text("Test fee alert") }
+                            }
                         }
                     }
                 }

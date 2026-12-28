@@ -153,13 +153,13 @@ data class UserPreferences(
     val creditScoreJson: String = "",
     val insurancePoliciesJson: String = "",
     val notifyInsuranceReminders: Boolean = true,
-    val familySnapshotsJson: String = "",
-    val familyDisplayName: String = "You",
+    val notifyBankFeeAlerts: Boolean = true,
     val localMcpPort: Int = 8765,
     val localMcpAllowBalances: Boolean = true,
     val localMcpAllowTransactions: Boolean = true,
     val localMcpAllowBills: Boolean = true,
-    val hasLocalMcpToken: Boolean = false
+    val hasLocalMcpToken: Boolean = false,
+    val payeeRulesJson: String = ""
 ) {
     fun minutesFor(task: ScheduledTask): Int = taskMinutes[task.name] ?: task.defaultMinutes
     fun lowBalanceFloorFor(accountId: String): Long = lowBalanceAccountOverrides[accountId] ?: lowBalanceThresholdPaise
@@ -253,13 +253,13 @@ class UserPreferencesRepository(
         val CREDIT_SCORES_ENC = stringPreferencesKey("credit_scores_json")
         val INSURANCE_POLICIES_JSON = stringPreferencesKey("insurance_policies_json")
         val NOTIFY_INSURANCE = booleanPreferencesKey("notify_insurance")
-        val FAMILY_SNAPSHOTS_JSON = stringPreferencesKey("family_snapshots_json")
-        val FAMILY_DISPLAY_NAME = stringPreferencesKey("family_display_name")
+        val NOTIFY_BANK_FEES = booleanPreferencesKey("notify_bank_fees")
         val LOCAL_MCP_PORT = intPreferencesKey("local_mcp_port")
         val LOCAL_MCP_ALLOW_BALANCES = booleanPreferencesKey("local_mcp_allow_balances")
         val LOCAL_MCP_ALLOW_TX = booleanPreferencesKey("local_mcp_allow_transactions")
         val LOCAL_MCP_ALLOW_BILLS = booleanPreferencesKey("local_mcp_allow_bills")
         val LOCAL_MCP_TOKEN_ENC = stringPreferencesKey("local_mcp_token_enc")
+        val PAYEE_RULES_JSON = stringPreferencesKey("payee_rules_json")
         const val STATEMENT_TPL_PREFIX = "statement_tpl_"
     }
 
@@ -356,13 +356,16 @@ class UserPreferencesRepository(
             creditScoreJson = prefs[Keys.CREDIT_SCORES_ENC].orEmpty(),
             insurancePoliciesJson = prefs[Keys.INSURANCE_POLICIES_JSON].orEmpty(),
             notifyInsuranceReminders = prefs[Keys.NOTIFY_INSURANCE] ?: true,
-            familySnapshotsJson = prefs[Keys.FAMILY_SNAPSHOTS_JSON].orEmpty(),
-            familyDisplayName = prefs[Keys.FAMILY_DISPLAY_NAME]?.takeIf { it.isNotBlank() } ?: "You",
+            notifyBankFeeAlerts = prefs[Keys.NOTIFY_BANK_FEES] ?: true,
             localMcpPort = (prefs[Keys.LOCAL_MCP_PORT] ?: 8765).coerceIn(1024, 65535),
             localMcpAllowBalances = prefs[Keys.LOCAL_MCP_ALLOW_BALANCES] ?: true,
             localMcpAllowTransactions = prefs[Keys.LOCAL_MCP_ALLOW_TX] ?: true,
             localMcpAllowBills = prefs[Keys.LOCAL_MCP_ALLOW_BILLS] ?: true,
-            hasLocalMcpToken = !prefs[Keys.LOCAL_MCP_TOKEN_ENC].isNullOrEmpty()
+            hasLocalMcpToken = !prefs[Keys.LOCAL_MCP_TOKEN_ENC].isNullOrEmpty(),
+            // Before the first new-style rule is saved, show the ones learned by older versions.
+            payeeRulesJson = prefs[Keys.PAYEE_RULES_JSON].orEmpty().ifEmpty {
+                payeeRules(prefs).takeIf { it.isNotEmpty() }?.let(com.example.domain.engine.PayeeRuleEngine::encodeRules).orEmpty()
+            }
         )
     }
 
@@ -449,13 +452,8 @@ class UserPreferencesRepository(
         dataStore.edit { it[Keys.NOTIFY_INSURANCE] = enabled }
     }
 
-    suspend fun setFamilySnapshotsJson(json: String) {
-        dataStore.edit { it[Keys.FAMILY_SNAPSHOTS_JSON] = json }
-    }
-
-    suspend fun setFamilyDisplayName(name: String) {
-        val cleaned = name.trim().take(40).ifBlank { "You" }
-        dataStore.edit { it[Keys.FAMILY_DISPLAY_NAME] = cleaned }
+    suspend fun setNotifyBankFeeAlerts(enabled: Boolean) {
+        dataStore.edit { it[Keys.NOTIFY_BANK_FEES] = enabled }
     }
 
     suspend fun setLocalMcpScopes(allowBalances: Boolean, allowTransactions: Boolean, allowBills: Boolean) {
@@ -881,6 +879,48 @@ class UserPreferencesRepository(
     suspend fun putMerchantRule(merchantKey: String, categoryId: String) {
         val rules = getMerchantRules() + (merchantKey to categoryId)
         dataStore.edit { it[Keys.MERCHANT_RULES] = org.json.JSONObject(rules).toString() }
+    }
+
+    /** Full smart payee/UPI rules (category, tags, clean alias, source, hit count), merged with legacy rules. */
+    suspend fun getPayeeRules(): Map<String, com.example.domain.engine.PayeeRule> = payeeRules(dataStore.data.first())
+
+    private fun payeeRules(prefs: Preferences): Map<String, com.example.domain.engine.PayeeRule> {
+        val legacyRaw = prefs[Keys.MERCHANT_RULES].orEmpty()
+        val legacy = if (legacyRaw.isBlank()) emptyMap() else runCatching {
+            val o = org.json.JSONObject(legacyRaw)
+            o.keys().asSequence().associateWith { o.getString(it) }
+        }.getOrDefault(emptyMap())
+        return com.example.domain.engine.PayeeRuleEngine.decodeRules(prefs[Keys.PAYEE_RULES_JSON].orEmpty(), legacy)
+    }
+
+    /** [replace] keeps exactly what the user edited, so cleared tags or names stay cleared. */
+    suspend fun putPayeeRule(rule: com.example.domain.engine.PayeeRule, replace: Boolean = false) {
+        dataStore.edit {
+            val current = payeeRules(it).toMutableMap()
+            val merged = if (replace) rule else com.example.domain.engine.PayeeRuleEngine.mergeRule(current[rule.key], rule)
+            current[rule.key] = merged
+            it[Keys.PAYEE_RULES_JSON] = com.example.domain.engine.PayeeRuleEngine.encodeRules(current)
+            if (!merged.categoryId.isNullOrBlank()) {
+                val legacyRaw = it[Keys.MERCHANT_RULES].orEmpty()
+                val legacyObj = if (legacyRaw.isBlank()) org.json.JSONObject() else runCatching { org.json.JSONObject(legacyRaw) }.getOrDefault(org.json.JSONObject())
+                legacyObj.put(merged.key, merged.categoryId)
+                it[Keys.MERCHANT_RULES] = legacyObj.toString()
+            }
+        }
+    }
+
+    suspend fun deletePayeeRule(key: String) {
+        dataStore.edit {
+            val current = payeeRules(it).toMutableMap()
+            current.remove(key)
+            it[Keys.PAYEE_RULES_JSON] = com.example.domain.engine.PayeeRuleEngine.encodeRules(current)
+            val legacyRaw = it[Keys.MERCHANT_RULES].orEmpty()
+            if (legacyRaw.isNotBlank()) {
+                val legacyObj = runCatching { org.json.JSONObject(legacyRaw) }.getOrNull()
+                legacyObj?.remove(key)
+                if (legacyObj != null) it[Keys.MERCHANT_RULES] = legacyObj.toString()
+            }
+        }
     }
 
     suspend fun setGoogleProfile(name: String, email: String, photoUrl: String?) {

@@ -124,8 +124,25 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private val pendingRouteFlow = kotlinx.coroutines.flow.MutableStateFlow<String?>(null)
+
+    private fun consumeOpenRoute(intent: android.content.Intent?) {
+        val route = intent?.getStringExtra(com.example.platform.notifications.AlertNotificationHelper.EXTRA_OPEN_ROUTE)
+        if (!route.isNullOrBlank()) {
+            pendingRouteFlow.value = route
+            intent.removeExtra(com.example.platform.notifications.AlertNotificationHelper.EXTRA_OPEN_ROUTE)
+        }
+    }
+
+    override fun onNewIntent(intent: android.content.Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        consumeOpenRoute(intent)
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        consumeOpenRoute(intent)
         enableEdgeToEdge()
         val container = (application as OpenFinanceApp).container
 
@@ -239,10 +256,13 @@ class MainActivity : ComponentActivity() {
                         }
                     )
                 } else {
+                    val pendingRoute by pendingRouteFlow.collectAsStateWithLifecycle()
                     androidx.compose.runtime.key(decoySession) {
                         OpenFinanceMainShell(
                             factory = activeFactory,
-                            pendingDetectionCount = pendingCount
+                            pendingDetectionCount = pendingCount,
+                            pendingRoute = pendingRoute,
+                            onConsumedRoute = { pendingRouteFlow.value = null }
                         )
                         com.example.ui.ReleaseSheetsHost(activeContainer.preferencesRepository)
                     }
@@ -264,7 +284,9 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun OpenFinanceMainShell(
     factory: OpenFinanceViewModelFactory,
-    pendingDetectionCount: Int
+    pendingDetectionCount: Int,
+    pendingRoute: String? = null,
+    onConsumedRoute: () -> Unit = {}
 ) {
     val navController = rememberNavController()
     val backStackEntry by navController.currentBackStackEntryAsState()
@@ -308,6 +330,16 @@ private fun OpenFinanceMainShell(
             launchSingleTop = true
             restoreState = true
         }
+    }
+
+    // Opened from a notification, the graph isn't there until the first screen is laid out.
+    LaunchedEffect(pendingRoute, backStackEntry != null) {
+        if (pendingRoute == null || backStackEntry == null) return@LaunchedEffect
+        when (pendingRoute) {
+            "activity" -> navigateTopLevel(OpenFinanceRoute.Activity)
+            "planning" -> navigateTopLevel(OpenFinanceRoute.Planning)
+        }
+        onConsumedRoute()
     }
 
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {

@@ -203,8 +203,52 @@ class ActivityViewModel(
 
     fun saveTransaction(tx: TransactionEntity, splits: List<TransactionSplitEntity> = emptyList()) {
         viewModelScope.launch {
-            repo.saveTransaction(tx)
+            val previous = uiState.value.allTransactions.firstOrNull { it.id == tx.id }
+            repo.saveTransaction(tx.copy(isReviewed = true))
             repo.replaceTransactionSplits(tx.id, splits)
+            // Learn category, tags, and clean merchant alias when edited in the full editor too!
+            val tags = tx.tagsCsv.split(',').map { it.trim() }.filter { it.isNotEmpty() }
+            val renamed = previous != null &&
+                previous.merchant != tx.merchant &&
+                com.example.domain.engine.PayeeRuleEngine.looksRawMerchantName(previous.merchant) &&
+                !com.example.domain.engine.PayeeRuleEngine.looksRawMerchantName(tx.merchant)
+            val catObj = uiState.value.categories.firstOrNull { it.id == tx.categoryId }
+            val isTransferRole = catObj?.accountingRole == CategoryAccountingRole.TRANSFER.name
+            val isRegularFlow = tx.type == TransactionType.EXPENSE.name || tx.type == TransactionType.INCOME.name
+            val isOneOffRefund = tx.type == TransactionType.REFUND.name || tx.categoryId == "cat_refund"
+            val learnCat = if (splits.isEmpty() && isRegularFlow && !isTransferRole && !isOneOffRefund) tx.categoryId else null
+            val shouldLearn = learnCat != null || tags.isNotEmpty() || renamed
+            if (shouldLearn) {
+                val extra = repo.learnPayeeRule(
+                    merchant = if (renamed) previous!!.merchant else tx.merchant,
+                    notes = tx.notes,
+                    categoryId = learnCat,
+                    tags = tags,
+                    displayName = if (renamed) tx.merchant else null,
+                    source = com.example.domain.engine.PayeeRule.SOURCE_USER
+                )
+                if (extra > 0) {
+                    bannerFlow.value = "Saved rule & updated $extra matching transaction(s)."
+                }
+            }
+        }
+    }
+
+    fun savePayeeRule(rule: com.example.domain.engine.PayeeRule) {
+        viewModelScope.launch {
+            val extra = repo.savePayeeRule(rule, replace = true)
+            bannerFlow.value = if (extra > 0) {
+                "Rule updated & applied to $extra transaction(s)."
+            } else {
+                "Rule saved for ${rule.displayKey()}."
+            }
+        }
+    }
+
+    fun deletePayeeRule(key: String) {
+        viewModelScope.launch {
+            repo.deletePayeeRule(key)
+            bannerFlow.value = "Rule removed."
         }
     }
 
@@ -334,9 +378,17 @@ class ActivityViewModel(
             )
             repo.saveTransaction(updated)
             val label = if (resolvedType == TransactionType.TRANSFER) "Transfer" else category?.name ?: resolvedType.label
-            // Learn the merchant so its other and future transactions land here too (not for one-off lending).
-            val more = if (category != null && !keepsCategory) {
-                repo.learnMerchantCategory(tx.merchant, category.id, tx.notes)
+            // Learn the merchant/UPI + existing tags so its other and future transactions land here too (skip one-off refunds/transfers).
+            val tags = tx.tagsCsv.split(',').map { it.trim() }.filter { it.isNotEmpty() }
+            val isOneOffRefund = resolvedType == TransactionType.REFUND || category?.id == "cat_refund"
+            val more = if (category != null && !keepsCategory && !isOneOffRefund) {
+                repo.learnPayeeRule(
+                    merchant = tx.merchant,
+                    notes = tx.notes,
+                    categoryId = category.id,
+                    tags = tags,
+                    source = com.example.domain.engine.PayeeRule.SOURCE_USER
+                )
             } else {
                 0
             }

@@ -65,9 +65,9 @@ object TransactionParserEngine {
     )
     private val merchantStopWords = Regex("""(?i)^(your|you|a/c|acct|account|card|hdfc bank|icici bank|sbi|rs|inr|upi|the|date)\b""")
     private val upiVpaRegex = Regex("""(?i)\b[a-z0-9][a-z0-9._-]{1,}@[a-z][a-z0-9.-]{1,}\b""")
-    private val payeeVpaRegex = Regex(
-        """(?i)\b(?:to|towards)\s+([a-z0-9][a-z0-9._-]{1,}@[a-z][a-z0-9.-]{1,})\b"""
-    )
+    private fun vpasAfter(words: String, text: String): List<String> =
+        Regex("""(?i)\b(?:$words)\s+(?:(?:vpa|upi\s*id)\s*[:\-]?\s*)?([a-z0-9][a-z0-9._-]{1,}@[a-z][a-z0-9.-]{1,})\b""")
+            .findAll(text).map { it.groupValues[1].lowercase() }.filter(PayeeRuleEngine::isVpa).distinct().toList()
 
     fun parseText(
         rawText: String,
@@ -117,11 +117,15 @@ object TransactionParserEngine {
             }
             ?: sourceLabel
         val merchant = rawMerchant.ifBlank { sourceLabel }
-        val payeeVpas = payeeVpaRegex.findAll(normalized).map { it.groupValues[1].lowercase() }.distinct().toList()
-            .ifEmpty {
-                upiVpaRegex.findAll(normalized).map { it.value.lowercase() }.distinct().toList().takeIf { it.size == 1 }
-                    .orEmpty()
-            }
+        // The payee is after "to" when money goes out and after "from"/"by" when it comes in. The other
+        // side is the user's own UPI ID: learning a rule for it would match every payment they make.
+        val payeeSide = if (direction == DetectionDirection.DEBIT) "to|towards" else "from|by"
+        val ownSide = if (direction == DetectionDirection.DEBIT) "from" else "to|towards"
+        val payeeVpas = vpasAfter(payeeSide, normalized).ifEmpty {
+            val own = vpasAfter(ownSide, normalized)
+            upiVpaRegex.findAll(normalized).map { it.value.lowercase() }.filter(PayeeRuleEngine::isVpa)
+                .filterNot { it in own }.distinct().toList().takeIf { it.size == 1 }.orEmpty()
+        }
 
         // Confidence scoring per PRD thresholds: High 90-100, Medium 70-89, Low <70
         var confidence = 65

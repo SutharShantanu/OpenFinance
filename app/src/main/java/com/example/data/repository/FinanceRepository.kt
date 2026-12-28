@@ -466,57 +466,151 @@ class FinanceRepository(
         }
 
     /**
-     * Remembers "this merchant goes in this category" from a user's pick, and files every other
-     * uncategorised transaction from the same merchant. Returns how many extra were filed.
+     * Remembers "this merchant/UPI goes in this category (plus optional tags & clean name)" from a
+     * user's pick, and files every other uncategorised transaction matching it. Returns how many
+     * extra transactions were updated.
      */
-    suspend fun learnMerchantCategory(merchant: String, categoryId: String, notes: String = ""): Int {
-        val keys = transactionCategoryKeys(merchant, notes)
+    suspend fun learnMerchantCategory(merchant: String, categoryId: String, notes: String = ""): Int =
+        learnPayeeRule(merchant = merchant, notes = notes, categoryId = categoryId)
+
+    suspend fun learnPayeeRule(
+        merchant: String,
+        notes: String = "",
+        categoryId: String? = null,
+        tags: List<String> = emptyList(),
+        displayName: String? = null,
+        defaultType: String? = null,
+        source: String = com.example.domain.engine.PayeeRule.SOURCE_USER
+    ): Int {
+        val cleanTags = com.example.domain.engine.PayeeRuleEngine.learnableTags(tags)
+        val cleanName = displayName?.trim()?.takeIf { it.length >= 2 }
+        if (categoryId == null && cleanTags.isEmpty() && cleanName == null && defaultType == null) return 0
+        val keys = com.example.domain.engine.PayeeRuleEngine.keysFor(merchant, notes)
+            .filter { it.startsWith(com.example.domain.engine.PayeeRule.UPI_PREFIX) || it.startsWith(com.example.domain.engine.PayeeRule.STEM_PREFIX) }
+            .ifEmpty { transactionCategoryKeys(merchant, notes).toList() }
         if (keys.isEmpty()) return 0
-        keys.forEach { prefsRepo.putMerchantRule(it, categoryId) }
+        val now = System.currentTimeMillis()
+        // Prefer saving UPI key + stem key separately so exact UPI VPA always wins.
+        keys.take(2).forEach { key ->
+            prefsRepo.putPayeeRule(
+                com.example.domain.engine.PayeeRule(
+                    key = key,
+                    categoryId = categoryId,
+                    tags = cleanTags,
+                    displayName = cleanName,
+                    defaultType = defaultType,
+                    source = source,
+                    hitCount = 1,
+                    lastUsedAt = now
+                )
+            )
+        }
         return applyMerchantRules()
     }
 
-    /** Files uncategorised, unreviewed income/expense transactions whose merchant has a learned rule. */
+    suspend fun getPayeeRules(): Map<String, com.example.domain.engine.PayeeRule> = prefsRepo.getPayeeRules()
+
+    suspend fun savePayeeRule(rule: com.example.domain.engine.PayeeRule, replace: Boolean = false): Int {
+        prefsRepo.putPayeeRule(rule, replace)
+        return applyMerchantRules()
+    }
+
+    suspend fun deletePayeeRule(key: String) {
+        prefsRepo.deletePayeeRule(key)
+    }
+
+    /** Files uncategorised income/expense transactions using strict UPI → stem → raw → keyword priority. */
     suspend fun applyMerchantRules(): Int {
         val cats = dao.getCategoriesOnce().associateBy { it.id }
         val all = dao.getTransactionsOnce()
-        val rules = merchantCategoryRules(all, cats.values.toList())
+        val fullRules = buildEffectivePayeeRules(all, cats.values.toList())
+        val now = System.currentTimeMillis()
         val updates = all.mapNotNull { tx ->
-            if (tx.isDeleted || tx.categoryId != null) return@mapNotNull null
+            if (tx.isDeleted) return@mapNotNull null
             if (tx.type != TransactionType.EXPENSE.name && tx.type != TransactionType.INCOME.name) return@mapNotNull null
             val isIncome = tx.type == TransactionType.INCOME.name
-            val cat = transactionCategoryKeys(tx.merchant, tx.notes).asSequence()
-                .mapNotNull { rules[it]?.let(cats::get) }
-                .firstOrNull { (it.type == CategoryType.INCOME.name) == isIncome }
-                ?: TransactionParserEngine.suggestCategoryForText(
+            val rules = com.example.domain.engine.PayeeRuleEngine.rulesFor(tx.merchant, tx.notes, fullRules)
+            val rule = rules.firstOrNull()
+            val ruleCat = rules.firstNotNullOfOrNull { r ->
+                r.categoryId?.let(cats::get)?.takeIf { (it.type == CategoryType.INCOME.name) == isIncome }
+            }
+
+            var newCatId = tx.categoryId
+            var newTags = tx.tagsCsv
+            var newMerchant = tx.merchant
+            var changed = false
+
+            if (newCatId == null) {
+                val resolved = ruleCat ?: TransactionParserEngine.suggestCategoryForText(
                     tx.merchant, tx.merchant.lowercase(), isIncome, cats.values.toList()
-                )
-                ?: return@mapNotNull null
-            val catIsIncome = cat.type == CategoryType.INCOME.name
-            if (catIsIncome != isIncome) return@mapNotNull null
-            tx.copy(categoryId = cat.id, updatedAt = System.currentTimeMillis(), revision = tx.revision + 1)
+                )?.takeIf { (it.type == CategoryType.INCOME.name) == isIncome }
+                if (resolved != null) {
+                    newCatId = resolved.id
+                    changed = true
+                }
+            }
+            // Tags carry to the next payments, not back over old ones that were already filed.
+            if (rule != null && rule.tags.isNotEmpty() && !tx.isReviewed && (tx.categoryId == null || tx.createdAt >= rule.lastUsedAt)) {
+                val merged = com.example.domain.engine.PayeeRuleEngine.mergeTagsCsv(newTags, rule.tags)
+                if (merged != newTags) {
+                    newTags = merged
+                    changed = true
+                }
+            }
+            if (rule != null && !rule.displayName.isNullOrBlank() &&
+                com.example.domain.engine.PayeeRuleEngine.looksRawMerchantName(tx.merchant)
+            ) {
+                if (newMerchant != rule.displayName) {
+                    newMerchant = rule.displayName
+                    changed = true
+                }
+            }
+            if (!changed) null
+            else tx.copy(
+                categoryId = newCatId,
+                tagsCsv = newTags,
+                merchant = newMerchant,
+                updatedAt = now,
+                revision = tx.revision + 1
+            )
         }
         applyScannedTransactions(updates)
         return updates.size
     }
 
-    private suspend fun merchantCategoryRules(
+    private suspend fun buildEffectivePayeeRules(
         transactions: List<TransactionEntity>,
         categories: List<CategoryEntity>
-    ): Map<String, String> {
+    ): Map<String, com.example.domain.engine.PayeeRule> {
         val categoriesById = categories.associateBy { it.id }
-        // Past choices the user made by hand count as rules too (latest pick per merchant wins);
-        // explicit rules from learnMerchantCategory override them.
-        val implicit = transactions.filter {
+        val implicit = mutableMapOf<String, com.example.domain.engine.PayeeRule>()
+        transactions.filter {
             !it.isDeleted && it.isReviewed && it.paymentTarget.isNullOrEmpty() && it.categoryId != null &&
                 categoriesById[it.categoryId]?.accountingRole !=
                 com.example.data.local.entity.CategoryAccountingRole.TRANSFER.name
-        }.sortedBy { it.updatedAt }.flatMap { t ->
-            val catId = t.categoryId
-            if (catId == null) emptyList() else transactionCategoryKeys(t.merchant, t.notes).map { it to catId }
-        }.toMap()
-        return implicit + prefsRepo.getMerchantRules()
+        }.sortedBy { it.updatedAt }.forEach { t ->
+            val tags = com.example.domain.engine.PayeeRuleEngine.learnableTags(t.tagsCsv.split(','))
+            com.example.domain.engine.PayeeRuleEngine.keysFor(t.merchant, t.notes).forEach { key ->
+                implicit[key] = com.example.domain.engine.PayeeRule(
+                    key = key,
+                    categoryId = t.categoryId,
+                    tags = tags,
+                    source = com.example.domain.engine.PayeeRule.SOURCE_USER,
+                    hitCount = (implicit[key]?.hitCount ?: 0) + 1,
+                    lastUsedAt = t.updatedAt
+                )
+            }
+        }
+        // Saved explicit rules override implicit guesses.
+        return implicit + prefsRepo.getPayeeRules()
     }
+
+    private suspend fun merchantCategoryRules(
+        transactions: List<TransactionEntity>,
+        categories: List<CategoryEntity>
+    ): Map<String, String> = buildEffectivePayeeRules(transactions, categories)
+        .mapNotNull { (k, r) -> r.categoryId?.let { k to it } }
+        .toMap()
 
     private fun learnedCategoryId(
         merchant: String,
@@ -526,21 +620,17 @@ class FinanceRepository(
         rules: Map<String, String>
     ): String? {
         val categoriesById = categories.associateBy { it.id }
-        return transactionCategoryKeys(merchant, notes).asSequence()
+        return com.example.domain.engine.PayeeRuleEngine.keysFor(merchant, notes).asSequence()
             .mapNotNull { rules[it]?.let(categoriesById::get) }
             .firstOrNull { (it.type == CategoryType.INCOME.name) == isIncome }
             ?.id
     }
 
     /**
-     * Files transactions that rules couldn't place by asking the user's own AI provider (BYOK) what
-     * each payee is. Only payee names leave the phone. No-op unless AI is on and consented.
-     * AI picks stay unreviewed, so a later manual pick still wins.
-     *
-     * Background runs (after sync) send the newest 40 unreviewed payees once per process. A manual
-     * run ([manual] = true, from the Activity button) covers every uncategorised payee, reviewed or
-     * not, in batches of 40. [onProgress] reports (filed, batchesDone, totalBatches) after each batch.
-     * Returns how many transactions were filed, or null when the first AI call failed.
+     * Files transactions that rules couldn't place by asking the user's own AI provider (BYOK) with
+     * anonymized context (payee name, UPI handle suffix, typical amount, repeat count, existing
+     * tags, and up to 10 user rule examples). Zero account numbers or raw SMS bodies leave the phone.
+     * High-confidence picks also save as `source = "ai"` rules (never overriding user rules).
      */
     suspend fun aiCategorize(
         manual: Boolean = false,
@@ -549,33 +639,121 @@ class FinanceRepository(
         val prefs = prefsRepo.preferences.first()
         if (!prefs.aiEnabled || !prefs.aiConsentGranted) return 0
         val cats = dao.getCategoriesOnce().filter { !it.isDeleted }
-        val pending = dao.getTransactionsOnce().filter {
-            !it.isDeleted && it.categoryId == null && (manual || !it.isReviewed) &&
-                (it.type == TransactionType.EXPENSE.name || it.type == TransactionType.INCOME.name) && merchantKey(it.merchant) != null
+        val allTxs = dao.getTransactionsOnce().filter { !it.isDeleted }
+        val pending = allTxs.filter {
+            it.categoryId == null && (manual || !it.isReviewed) &&
+                (it.type == TransactionType.EXPENSE.name || it.type == TransactionType.INCOME.name) &&
+                (com.example.domain.engine.PayeeRuleEngine.keysFor(it.merchant, it.notes).isNotEmpty())
         }
         if (pending.isEmpty()) return 0
-        val payeesNewestFirst = pending.sortedByDescending { it.timestampMillis }.distinctBy { merchantKey(it.merchant) }
-        val batches = if (manual) payeesNewestFirst.chunked(40)
-        else listOf(payeesNewestFirst.filter { merchantKey(it.merchant) !in aiAsked }.take(40))
-        val byId = cats.associateBy { it.id }
+
+        val existingTags = allTxs.flatMap { it.tagsCsv.split(',') }
+            .map { it.trim().lowercase() }
+            .filter { it.length >= 2 }
+            .groupingBy { it }.eachCount()
+            .entries.sortedByDescending { it.value }
+            .map { it.key }
+            .take(20)
+        val catsById = cats.associateBy { it.id }
+        val userRuleExamples = prefsRepo.getPayeeRules().values
+            // Never a UPI ID: it can identify a person.
+            .filter { it.isUserRule && it.categoryId != null && (!it.isUpiRule || !it.displayName.isNullOrBlank()) }
+            .sortedByDescending { it.lastUsedAt }
+            .take(10)
+            .mapNotNull { r ->
+                val catName = catsById[r.categoryId]?.name ?: return@mapNotNull null
+                val tagSuffix = if (r.tags.isNotEmpty()) " ${r.tags.joinToString(" ") { "#$it" }}" else ""
+                "${r.displayName?.takeIf { it.isNotBlank() } ?: r.displayKey()} -> $catName$tagSuffix"
+            }
+
+        fun groupKey(tx: TransactionEntity): String =
+            com.example.domain.engine.PayeeRuleEngine.keysFor(tx.merchant, tx.notes).firstOrNull()
+                ?: tx.merchant.lowercase()
+
+        val grouped = pending.groupBy(::groupKey)
+        val distinctKeys = grouped.entries
+            .sortedByDescending { (_, list) -> list.maxOf { it.timestampMillis } }
+            .map { it.key }
+        val batches = if (manual) distinctKeys.chunked(30)
+        else listOf(distinctKeys.filter { it !in aiAsked }.take(30))
         var filed = 0
-        for ((index, ask) in batches.withIndex()) {
+
+        for ((index, askKeys) in batches.withIndex()) {
             currentCoroutineContext().ensureActive()
-            if (ask.isEmpty()) {
+            if (askKeys.isEmpty()) {
                 onProgress(filed, index + 1, batches.size)
                 continue
             }
-            val payees = ask.map { it.merchant.trim() to (it.type == TransactionType.INCOME.name) }
-            val answer = ai.categorizePayees(prefs, prefsRepo.getAiKeys(), payees, cats)
-                ?: return if (filed > 0) filed else null
-            ask.forEach { tx -> merchantKey(tx.merchant)?.let(aiAsked::add) }
-            val picks = answer.mapNotNull { (name, id) -> merchantKey(name)?.let { it to id } }.toMap()
+            val keysByMerchantLabel = mutableMapOf<String, MutableList<String>>()
+            val contexts = askKeys.mapNotNull { gKey ->
+                val list = grouped[gKey] ?: return@mapNotNull null
+                val sample = list.maxByOrNull { it.timestampMillis } ?: return@mapNotNull null
+                val label = com.example.domain.engine.PayeeRuleEngine.aiLabel(sample.merchant) ?: return@mapNotNull null
+                keysByMerchantLabel.getOrPut(label) { mutableListOf() } += gKey
+                val avgRupees = (list.sumOf { it.amountPaise } / list.size / 100L)
+                com.example.data.ai.ByokAiService.PayeeContext(
+                    name = label,
+                    isIncome = sample.type == TransactionType.INCOME.name,
+                    upiHandle = com.example.domain.engine.PayeeRuleEngine.upiHandleHint(sample.merchant, sample.notes),
+                    typicalAmountRupees = avgRupees,
+                    count = list.size
+                )
+            }
+            val answer = if (contexts.isEmpty()) emptyMap() else ai.categorizePayeesRich(
+                prefs = prefs,
+                keys = prefsRepo.getAiKeys(),
+                payees = contexts,
+                categories = cats,
+                existingTags = existingTags,
+                userRuleExamples = userRuleExamples
+            ) ?: return if (filed > 0) filed else null
+
+            askKeys.forEach { aiAsked.add(it) }
+            val picksByGroupKey = answer.flatMap { (name, pick) ->
+                val gKeys = keysByMerchantLabel[name]
+                    ?: com.example.domain.engine.PayeeRuleEngine.keysFor(name, "").take(1)
+                gKeys.map { it to pick }
+            }.toMap()
+
             val now = System.currentTimeMillis()
-            val updates = pending.mapNotNull { tx ->
-                val cat = merchantKey(tx.merchant)?.let(picks::get)?.let(byId::get) ?: return@mapNotNull null
-                val catIsIncome = cat.type == com.example.data.local.entity.CategoryType.INCOME.name
-                if (catIsIncome != (tx.type == TransactionType.INCOME.name)) return@mapNotNull null
-                tx.copy(categoryId = cat.id, isReviewed = false, updatedAt = now, revision = tx.revision + 1)
+            val updates = mutableListOf<TransactionEntity>()
+            picksByGroupKey.forEach { (gKey, pick) ->
+                val cat = catsById[pick.categoryId] ?: return@forEach
+                val matching = grouped[gKey].orEmpty()
+                val sample = matching.firstOrNull() ?: return@forEach
+                val catIsIncome = cat.type == CategoryType.INCOME.name
+                matching.forEach { tx ->
+                    if ((tx.type == TransactionType.INCOME.name) != catIsIncome) return@forEach
+                    val newTags = if (pick.tags.isNotEmpty()) {
+                        com.example.domain.engine.PayeeRuleEngine.mergeTagsCsv(tx.tagsCsv, pick.tags)
+                    } else tx.tagsCsv
+                    val newMerchant = if (!pick.displayName.isNullOrBlank() &&
+                        com.example.domain.engine.PayeeRuleEngine.looksRawMerchantName(tx.merchant)
+                    ) pick.displayName else tx.merchant
+                    updates += tx.copy(
+                        categoryId = cat.id,
+                        tagsCsv = newTags,
+                        merchant = newMerchant,
+                        isReviewed = false,
+                        updatedAt = now,
+                        revision = tx.revision + 1
+                    )
+                }
+                if (pick.confidence == "high") {
+                    prefsRepo.putPayeeRule(
+                        com.example.domain.engine.PayeeRule(
+                            key = gKey,
+                            categoryId = cat.id,
+                            tags = pick.tags,
+                            displayName = pick.displayName?.takeIf {
+                                com.example.domain.engine.PayeeRuleEngine.looksRawMerchantName(sample.merchant)
+                            },
+                            source = com.example.domain.engine.PayeeRule.SOURCE_AI,
+                            hitCount = matching.size,
+                            lastUsedAt = now
+                        )
+                    )
+                }
             }
             applyScannedTransactions(updates)
             filed += updates.size

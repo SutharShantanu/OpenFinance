@@ -408,8 +408,11 @@ fun ActivityScreen(
 
                         2 -> CategoriesManagerTab(
                             categories = state.categories,
+                            rulesJson = state.prefs.payeeRulesJson,
                             onAddCategory = { showAddCategoryDialog = true },
-                            onDeleteCategory = { deletingCategory = it }
+                            onDeleteCategory = { deletingCategory = it },
+                            onSaveRule = viewModel::savePayeeRule,
+                            onDeleteRule = viewModel::deletePayeeRule
                         )
 
                         else -> PersonDebtsTab(
@@ -1440,8 +1443,11 @@ private fun ReviewQueueTab(
 @Composable
 private fun CategoriesManagerTab(
     categories: List<CategoryEntity>,
+    rulesJson: String,
     onAddCategory: () -> Unit,
-    onDeleteCategory: (CategoryEntity) -> Unit
+    onDeleteCategory: (CategoryEntity) -> Unit,
+    onSaveRule: (com.example.domain.engine.PayeeRule) -> Unit,
+    onDeleteRule: (String) -> Unit
 ) {
     val active = remember(categories) { categories.filter { !it.isArchived } }
     val expenseCats = remember(active) { active.filter { it.type == CategoryType.EXPENSE.name } }
@@ -1462,6 +1468,14 @@ private fun CategoriesManagerTab(
                 Spacer(Modifier.width(8.dp))
                 Text("Add category")
             }
+        }
+        item {
+            LearnedRulesSection(
+                rulesJson = rulesJson,
+                categories = categories,
+                onSaveRule = onSaveRule,
+                onDeleteRule = onDeleteRule
+            )
         }
         if (expenseCats.isNotEmpty()) {
             item {

@@ -312,7 +312,7 @@ fun ByokAiConfigSheet(
             Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainerLow) {
                 Column(Modifier.padding(vertical = 6.dp)) {
                     listOf(
-                        Triple("I consent to sending summary totals (never raw SMS) to these providers", consent) { v: Boolean -> consent = v; errorMsg = null },
+                        Triple("I consent to sending summary totals, and payee names with typical amounts and tags (never raw SMS or full UPI IDs), to these providers", consent) { v: Boolean -> consent = v; errorMsg = null },
                         Triple("Share category totals", shareCat) { v: Boolean -> shareCat = v },
                         Triple("Share budgets & goals", shareBud) { v: Boolean -> shareBud = v },
                         Triple("Share card & loan debt", shareDebt) { v: Boolean -> shareDebt = v }

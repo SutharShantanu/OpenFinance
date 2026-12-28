@@ -23,7 +23,14 @@ class AlertWorker(
 ) : CoroutineWorker(appContext, params) {
 
     /** [subject] and [stage] together identify one alert: each is shown once, not on every daily run. */
-    private data class Alert(val subject: String, val stage: String, val title: String, val body: String)
+    private data class Alert(
+        val subject: String,
+        val stage: String,
+        val title: String,
+        val body: String,
+        val bankBadgeName: String? = null,
+        val openRoute: String? = null
+    )
 
     /** Due-date reminders show twice: once ahead of time and once on the day. */
     private fun dueStage(dueMillis: Long, now: Long): String {
@@ -253,6 +260,30 @@ class AlertWorker(
             }
         }
 
+        if (prefs.notifyBankFeeAlerts) {
+            val accounts = repo.accounts.first().filter { !it.isDeleted }
+            val cards = repo.creditCards.first().filter { !it.isDeleted }
+            // Whole months, so a total doesn't shrink day by day and alert again.
+            val lookbackMillis = DateUtils.monthBounds(DateUtils.shiftMonthKey(monthKey, -1)).first
+            val detected = com.example.domain.engine.BankFeeDetector.detectFees(
+                transactions = transactions,
+                accounts = accounts,
+                cards = cards,
+                sinceMillis = lookbackMillis
+            )
+            com.example.domain.engine.BankFeeDetector.groupBySourceAndMonth(detected).take(5).forEach { group ->
+                val countSuffix = if (group.fees.size > 1) " (${group.fees.size} items)" else ""
+                alerts += Alert(
+                    subject = "bank_fee_${group.groupKey}",
+                    stage = "${group.totalPaise}_${group.fees.size}",
+                    title = "Bank charges of ${MoneyFormatter.formatPaise(group.totalPaise)} detected",
+                    body = "Review ${group.monthName} statement for your ${group.accountLabel} · ${group.topReason}$countSuffix",
+                    bankBadgeName = group.bankName,
+                    openRoute = "activity"
+                )
+            }
+        }
+
         if (prefs.notifyPriceAlerts) {
             val recurring = repo.recurringPayments.first()
             val priceAlerts = RecurringDetectionEngine.detectPriceChanges(
@@ -274,7 +305,14 @@ class AlertWorker(
         val byKey = alerts.associateBy { "${it.subject}|${it.stage}" }
         val fresh = container.preferencesRepository.recordShownAlerts(byKey.keys)
         byKey.filterKeys { it in fresh }.values.forEach {
-            AlertNotificationHelper.showReminderNotification(applicationContext, it.subject.hashCode(), it.title, it.body)
+            AlertNotificationHelper.showReminderNotification(
+                context = applicationContext,
+                notificationId = it.subject.hashCode(),
+                title = it.title,
+                body = it.body,
+                bankBadgeName = it.bankBadgeName,
+                openRoute = it.openRoute
+            )
         }
         finishTask(ScheduledTask.REMINDERS, container.preferencesRepository, if (fresh.isEmpty()) "nothing new" else "${fresh.size} sent")
 

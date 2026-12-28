@@ -108,7 +108,7 @@ adb install -r OpenFinance-vX.Y.Z.apk
 - Each question uses the newest model your key can reach. When its quota runs out it falls back to a free
   model, then to your other keys.
 - Keys are stored encrypted with the Android Keystore and only ever sent to their provider. Only summary
-  totals and payee names are shared, never raw SMS.
+  totals and payee names (with typical amount, tags and UPI handle such as `@okaxis`) are shared, never raw SMS.
 - **AI chat** in Insights remembers the conversation (encrypted, on the phone) for follow-up questions,
   and you can attach a PDF or text document to ask about it; its text is read on the phone.
 
