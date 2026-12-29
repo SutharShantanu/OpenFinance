@@ -159,6 +159,7 @@ data class UserPreferences(
     val localMcpAllowTransactions: Boolean = true,
     val localMcpAllowBills: Boolean = true,
     val hasLocalMcpToken: Boolean = false,
+    val smsConsentGranted: Boolean = false,
     val payeeRulesJson: String = ""
 ) {
     fun minutesFor(task: ScheduledTask): Int = taskMinutes[task.name] ?: task.defaultMinutes
@@ -259,6 +260,7 @@ class UserPreferencesRepository(
         val LOCAL_MCP_ALLOW_TX = booleanPreferencesKey("local_mcp_allow_transactions")
         val LOCAL_MCP_ALLOW_BILLS = booleanPreferencesKey("local_mcp_allow_bills")
         val LOCAL_MCP_TOKEN_ENC = stringPreferencesKey("local_mcp_token_enc")
+        val SMS_CONSENT_GRANTED = booleanPreferencesKey("sms_consent_granted")
         val PAYEE_RULES_JSON = stringPreferencesKey("payee_rules_json")
         const val STATEMENT_TPL_PREFIX = "statement_tpl_"
     }
@@ -276,7 +278,7 @@ class UserPreferencesRepository(
             accentPalette = prefs[Keys.ACCENT_PALETTE]?.let {
                 runCatching { AccentPalette.valueOf(it) }.getOrNull()
             } ?: AccentPalette.EMERALD_TEAL,
-            hideBalances = false, // balance hiding removed app-wide
+            hideBalances = prefs[Keys.HIDE_BALANCES] ?: false,
             autoPostHighConfidence = true, // confident bank alerts always post; unclear ones wait in Review
             enabledNotificationPackages = prefs[Keys.ENABLED_NOTIF_APPS]
                 ?: DEFAULT_SUPPORTED_APPS.map { it.packageName }.toSet(),
@@ -362,6 +364,7 @@ class UserPreferencesRepository(
             localMcpAllowTransactions = prefs[Keys.LOCAL_MCP_ALLOW_TX] ?: true,
             localMcpAllowBills = prefs[Keys.LOCAL_MCP_ALLOW_BILLS] ?: true,
             hasLocalMcpToken = !prefs[Keys.LOCAL_MCP_TOKEN_ENC].isNullOrEmpty(),
+            smsConsentGranted = prefs[Keys.SMS_CONSENT_GRANTED] ?: false,
             // Before the first new-style rule is saved, show the ones learned by older versions.
             payeeRulesJson = prefs[Keys.PAYEE_RULES_JSON].orEmpty().ifEmpty {
                 payeeRules(prefs).takeIf { it.isNotEmpty() }?.let(com.example.domain.engine.PayeeRuleEngine::encodeRules).orEmpty()
@@ -798,6 +801,10 @@ class UserPreferencesRepository(
 
     suspend fun setDemoDataLoaded(loaded: Boolean) {
         dataStore.edit { it[Keys.DEMO_DATA_LOADED] = loaded }
+    }
+
+    suspend fun setSmsConsentGranted(granted: Boolean) {
+        dataStore.edit { it[Keys.SMS_CONSENT_GRANTED] = granted }
     }
 
     suspend fun setGmailConnected(connected: Boolean) {

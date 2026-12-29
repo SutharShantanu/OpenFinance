@@ -821,8 +821,18 @@ fun CreateSalarySheet(
     var variableAnnualText by remember {
         mutableStateOf(initialRecord?.variableCompensationPaise?.let { MoneyFormatter.paiseToEditableString(it) } ?: "0")
     }
-    var pfText by remember {
-        mutableStateOf(initialRecord?.pfContributionPaise?.let { MoneyFormatter.paiseToEditableString(it) } ?: "0")
+    var employeeEpfText by remember {
+        mutableStateOf(
+            MoneyFormatter.paiseToEditableString(
+                initialRecord?.let { if (it.employeeEpfPaise > 0L) it.employeeEpfPaise else it.pfContributionPaise } ?: 0L
+            )
+        )
+    }
+    var employerEpfText by remember {
+        mutableStateOf(MoneyFormatter.paiseToEditableString(initialRecord?.employerEpfPaise ?: 0L))
+    }
+    var epsText by remember {
+        mutableStateOf(MoneyFormatter.paiseToEditableString(initialRecord?.epsPaise ?: 0L))
     }
     var deductionsText by remember {
         mutableStateOf(initialRecord?.deductionsPaise?.let { MoneyFormatter.paiseToEditableString(it) } ?: "0")
@@ -831,7 +841,10 @@ fun CreateSalarySheet(
 
     val parsedCtc = MoneyFormatter.parsePositiveRupeesToPaise(ctcText)
     val parsedFixedPct = fixedPctText.trim().toIntOrNull()?.coerceIn(0, 100)
-    val parsedPf = SalaryCalculator.parseSumExpressionRupeesToPaise(pfText)
+    val parsedEmployeeEpf = SalaryCalculator.parseSumExpressionRupeesToPaise(employeeEpfText)
+    val parsedEmployerEpf = SalaryCalculator.parseSumExpressionRupeesToPaise(employerEpfText)
+    val parsedEps = SalaryCalculator.parseSumExpressionRupeesToPaise(epsText)
+    val parsedPf = parsedEmployeeEpf
     val parsedDed = SalaryCalculator.parseSumExpressionRupeesToPaise(deductionsText)
     val ctcPreview = if (fromAnnualCtc && parsedCtc != null && parsedFixedPct != null) {
         SalaryCalculator.calculateFromAnnualCtc(
@@ -925,13 +938,37 @@ fun CreateSalarySheet(
                 modifier = Modifier.fillMaxWidth()
             )
         }
+        Text("STATUTORY RETIREMENT (SEPARATE BUCKETS)", style = ExpressiveTextStyles.eyebrow, color = MaterialTheme.colorScheme.primary)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedTextField(
-                value = pfText,
-                onValueChange = { pfText = it; errorMsg = null },
-                label = { Text("PF / mo (e.g. 3600+2400)") },
+                value = employeeEpfText,
+                onValueChange = { employeeEpfText = it; errorMsg = null },
+                label = { Text("Employee EPF / mo") },
+                prefix = { Text("₹ ") },
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii),
-                isError = parsedPf == null,
+                isError = parsedEmployeeEpf == null,
+                modifier = Modifier.weight(1f),
+                singleLine = true
+            )
+            OutlinedTextField(
+                value = employerEpfText,
+                onValueChange = { employerEpfText = it; errorMsg = null },
+                label = { Text("Employer EPF / mo") },
+                prefix = { Text("₹ ") },
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii),
+                isError = parsedEmployerEpf == null,
+                modifier = Modifier.weight(1f),
+                singleLine = true
+            )
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedTextField(
+                value = epsText,
+                onValueChange = { epsText = it; errorMsg = null },
+                label = { Text("EPS (Pension) / mo") },
+                prefix = { Text("₹ ") },
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii),
+                isError = parsedEps == null,
                 modifier = Modifier.weight(1f),
                 singleLine = true
             )
@@ -939,6 +976,7 @@ fun CreateSalarySheet(
                 value = deductionsText,
                 onValueChange = { deductionsText = it; errorMsg = null },
                 label = { Text("Tax / ded / mo") },
+                prefix = { Text("₹ ") },
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii),
                 isError = parsedDed == null,
                 modifier = Modifier.weight(1f),
@@ -999,12 +1037,15 @@ fun CreateSalarySheet(
                     errorMsg = "Enter your employer name."
                     return@Button
                 }
-                val pf = SalaryCalculator.parseSumExpressionRupeesToPaise(pfText)
+                val employeeEpf = SalaryCalculator.parseSumExpressionRupeesToPaise(employeeEpfText)
+                val employerEpf = SalaryCalculator.parseSumExpressionRupeesToPaise(employerEpfText)
+                val eps = SalaryCalculator.parseSumExpressionRupeesToPaise(epsText)
                 val ded = SalaryCalculator.parseSumExpressionRupeesToPaise(deductionsText)
-                if (pf == null || ded == null) {
-                    errorMsg = "PF and Tax/Deductions must be valid amounts or sums (e.g. 3600+2400)."
+                if (employeeEpf == null || employerEpf == null || eps == null || ded == null) {
+                    errorMsg = "Employee EPF, Employer EPF, EPS, and Tax/Deductions must be valid non-negative amounts."
                     return@Button
                 }
+                val pf = employeeEpf
                 val gross: Long
                 val fixedAnnual: Long
                 val variable: Long
@@ -1082,7 +1123,10 @@ fun CreateSalarySheet(
                     annualCtcPaise = ctc,
                     actualInHandPaise = resolvedInHand,
                     deductionsPaise = ded,
-                    pfContributionPaise = pf
+                    pfContributionPaise = pf,
+                    employeeEpfPaise = employeeEpf,
+                    employerEpfPaise = employerEpf,
+                    epsPaise = eps
                 )).copy(
                     employerName = employer.trim(),
                     designation = designation.trim().ifBlank { "Employee" },
@@ -1093,9 +1137,17 @@ fun CreateSalarySheet(
                     actualInHandPaise = resolvedInHand,
                     deductionsPaise = ded,
                     pfContributionPaise = pf,
+                    employeeEpfPaise = employeeEpf,
+                    employerEpfPaise = employerEpf,
+                    epsPaise = eps,
                     incrementPercentBps = incBps,
                     notes = structureNote
                 )
+                val validation = com.example.domain.engine.LedgerValidator.validateSalaryRecord(record)
+                if (validation is com.example.domain.engine.LedgerValidationResult.Invalid) {
+                    errorMsg = validation.message
+                    return@Button
+                }
                 onSave(record)
             },
             shape = CircleShape,

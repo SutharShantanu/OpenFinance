@@ -220,6 +220,12 @@ fun SettingsScreen(
     var showBackupExportPassphrase by remember { mutableStateOf(false) }
     var pendingEncryptedPayload by remember { mutableStateOf<String?>(null) }
     var restoreEnvelopeCandidate by remember { mutableStateOf<String?>(null) }
+    var showOfbakExportPassphrase by remember { mutableStateOf(false) }
+    var pendingOfbakBytes by remember { mutableStateOf<ByteArray?>(null) }
+    var pendingOfbakRestoreBytes by remember { mutableStateOf<ByteArray?>(null) }
+    var pendingOfbakRestorePassphrase by remember { mutableStateOf<String?>(null) }
+    var pendingOfbakPreview by remember { mutableStateOf<com.example.data.repository.BackupRestorePreview?>(null) }
+    var ofbakUnlockError by remember { mutableStateOf<String?>(null) }
     var showSetPinDialog by remember { mutableStateOf(false) }
     var showSetDecoyPinDialog by remember { mutableStateOf(false) }
     var showParserBench by remember { mutableStateOf(false) }
@@ -320,15 +326,41 @@ fun SettingsScreen(
         }
     }
 
+    val exportOfbakLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/octet-stream")
+    ) { uri: Uri? ->
+        val archiveBytes = pendingOfbakBytes
+        pendingOfbakBytes = null
+        if (uri != null && archiveBytes != null) {
+            scope.launch {
+                val ok = withContext(Dispatchers.IO) {
+                    runCatching {
+                        context.contentResolver.openOutputStream(uri)?.use { out -> out.write(archiveBytes) }
+                    }.isSuccess
+                }
+                viewModel.showStatusMessage(
+                    if (ok) "Encrypted .ofbak archive saved." else "Could not write .ofbak archive."
+                )
+            }
+        }
+    }
+
     val restoreEncryptedLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
     ) { uri: Uri? ->
         uri?.let {
             scope.launch {
-                val raw = withContext(Dispatchers.IO) {
-                    context.contentResolver.openInputStream(it)?.bufferedReader()?.use { r -> r.readText() }
+                val rawBytes = withContext(Dispatchers.IO) {
+                    context.contentResolver.openInputStream(it)?.use { input -> input.readBytes() }
                 }
-                if (raw != null) restoreEnvelopeCandidate = raw
+                if (rawBytes != null) {
+                    if (com.example.core.security.OfbakArchiveManager.isOfbakArchive(rawBytes)) {
+                        pendingOfbakRestoreBytes = rawBytes
+                        ofbakUnlockError = null
+                    } else {
+                        restoreEnvelopeCandidate = String(rawBytes, Charsets.UTF_8)
+                    }
+                }
             }
         }
     }
@@ -431,6 +463,7 @@ fun SettingsScreen(
                         onOpenSetPin = { showSetPinDialog = true },
                         onOpenSetDecoyPin = { showSetDecoyPinDialog = true },
                         onExportEncrypted = { showBackupExportPassphrase = true },
+                        onExportOfbak = { showOfbakExportPassphrase = true },
                         onRestoreEncrypted = { restoreEncryptedLauncher.launch(arrayOf("*/*")) },
                         onExportCsv = { exportCsvLauncher.launch("openfinance_export.csv") },
                         onExportJson = { exportJsonLauncher.launch("openfinance_full.json") },
@@ -489,6 +522,7 @@ fun SettingsScreen(
                             onOpenSetPin = { showSetPinDialog = true },
                             onOpenSetDecoyPin = { showSetDecoyPinDialog = true },
                             onExportEncrypted = { showBackupExportPassphrase = true },
+                            onExportOfbak = { showOfbakExportPassphrase = true },
                             onRestoreEncrypted = { restoreEncryptedLauncher.launch(arrayOf("*/*")) },
                             onExportCsv = { exportCsvLauncher.launch("openfinance_export.csv") },
                             onExportJson = { exportJsonLauncher.launch("openfinance_full.json") },
@@ -505,10 +539,14 @@ fun SettingsScreen(
 
     deleteAccountTarget?.let { acct ->
         ConfirmDestructiveDialog(
-            title = "Remove account?",
-            message = "Archive '${acct.name}'? Existing transactions remain preserved.",
+            title = if (acct.isArchived) "Reactivate account?" else "Archive account?",
+            message = if (acct.isArchived) {
+                "Reactivate '${acct.name}' so it is included in active balances again?"
+            } else {
+                "Archive '${acct.name}'? Existing transaction history remains preserved and can be reactivated anytime."
+            },
             onConfirm = {
-                viewModel.deleteAccount(acct)
+                if (acct.isArchived) viewModel.reactivateAccount(acct) else viewModel.archiveAccount(acct)
                 deleteAccountTarget = null
             },
             onDismiss = { deleteAccountTarget = null }
@@ -552,6 +590,84 @@ fun SettingsScreen(
                 }
             },
             onDismiss = { showBackupExportPassphrase = false }
+        )
+    }
+
+    if (showOfbakExportPassphrase) {
+        PassphraseDialog(
+            title = "Export encrypted archive (.ofbak)",
+            warningText = "Uses PBKDF2-HMAC-SHA256 (600,000 iterations) + AES-256-GCM with an authenticated header. OpenFinance cannot recover lost passwords.",
+            confirmLabel = "Create .ofbak",
+            requireConfirmation = true,
+            minLength = com.example.core.security.OfbakArchiveManager.MIN_PASSWORD_LENGTH,
+            onConfirm = { passphrase ->
+                showOfbakExportPassphrase = false
+                scope.launch {
+                    runCatching {
+                        withContext(Dispatchers.IO) { viewModel.exportOfbakArchive(passphrase) }
+                    }.onSuccess { bytes ->
+                        pendingOfbakBytes = bytes
+                        exportOfbakLauncher.launch("openfinance_backup.ofbak")
+                    }.onFailure { err ->
+                        viewModel.showStatusMessage(err.message ?: "Could not create .ofbak archive.")
+                    }
+                }
+            },
+            onDismiss = { showOfbakExportPassphrase = false }
+        )
+    }
+
+    pendingOfbakRestoreBytes?.let { archiveBytes ->
+        if (pendingOfbakPreview == null) {
+            PassphraseDialog(
+                title = "Unlock .ofbak archive",
+                warningText = ofbakUnlockError
+                    ?: "Enter the password used when creating this .ofbak backup. Your local data will not change until you confirm the preview.",
+                confirmLabel = "Verify & Preview",
+                requireConfirmation = false,
+                onConfirm = { passphrase ->
+                    scope.launch {
+                        val result = withContext(Dispatchers.IO) {
+                            viewModel.previewOfbakRestore(archiveBytes, passphrase)
+                        }
+                        result.onSuccess { preview ->
+                            pendingOfbakRestorePassphrase = passphrase
+                            pendingOfbakPreview = preview
+                            ofbakUnlockError = null
+                        }.onFailure { err ->
+                            ofbakUnlockError = err.message ?: "Incorrect password or damaged .ofbak archive."
+                            viewModel.showStatusMessage(ofbakUnlockError!!)
+                        }
+                    }
+                },
+                onDismiss = {
+                    pendingOfbakRestoreBytes = null
+                    pendingOfbakRestorePassphrase = null
+                    ofbakUnlockError = null
+                }
+            )
+        }
+    }
+
+    val activeOfbakPreview = pendingOfbakPreview
+    val activeOfbakBytes = pendingOfbakRestoreBytes
+    val activeOfbakPass = pendingOfbakRestorePassphrase
+    if (activeOfbakPreview != null && activeOfbakBytes != null && activeOfbakPass != null) {
+        OfbakRestorePreviewDialog(
+            preview = activeOfbakPreview,
+            onConfirmRestore = { replaceExisting ->
+                viewModel.restoreOfbakArchive(activeOfbakBytes, activeOfbakPass, replaceExisting)
+                pendingOfbakPreview = null
+                pendingOfbakRestoreBytes = null
+                pendingOfbakRestorePassphrase = null
+                ofbakUnlockError = null
+            },
+            onDismiss = {
+                pendingOfbakPreview = null
+                pendingOfbakRestoreBytes = null
+                pendingOfbakRestorePassphrase = null
+                ofbakUnlockError = null
+            }
         )
     }
 
@@ -978,6 +1094,7 @@ private fun SettingsDetailPane(
     onOpenSetPin: () -> Unit,
     onOpenSetDecoyPin: () -> Unit,
     onExportEncrypted: () -> Unit,
+    onExportOfbak: () -> Unit = {},
     onRestoreEncrypted: () -> Unit,
     onExportCsv: () -> Unit,
     onExportJson: () -> Unit,
@@ -1367,7 +1484,11 @@ private fun SettingsDetailPane(
                                                             com.example.ui.components.RowAction("Check balance via *99#", androidx.compose.material.icons.Icons.Filled.Dialpad) {
                                                                 context.startActivity(Intent(Intent.ACTION_DIAL, android.net.Uri.parse("tel:" + android.net.Uri.encode("*99#"))))
                                                             },
-                                                            com.example.ui.components.RowAction("Archive account", androidx.compose.material.icons.Icons.Filled.Archive, destructive = true) { onDeleteAccount(summary.account) }
+                                                            com.example.ui.components.RowAction(
+                                                                if (summary.account.isArchived) "Reactivate account" else "Archive account",
+                                                                androidx.compose.material.icons.Icons.Filled.Archive,
+                                                                destructive = !summary.account.isArchived
+                                                            ) { onDeleteAccount(summary.account) }
                                                         )
                                                     )
                                                 }
@@ -1847,16 +1968,23 @@ private fun SettingsDetailPane(
                             SectionHeader(title = "Offline backup file")
                             Column(verticalArrangement = Arrangement.spacedBy(ListStyle.Segmented.gap)) {
                                 ExpressiveSegmentedItem(
-                                    index = 0, count = 2,
-                                    headline = "Export encrypted backup (.pwbackup)",
-                                    supporting = "Password-protected file you keep yourself",
+                                    index = 0, count = 3,
+                                    headline = "Export encrypted archive (.ofbak)",
+                                    supporting = "Recommended · PBKDF2-HMAC-SHA256 + AES-256-GCM with verified header",
+                                    onClick = onExportOfbak,
+                                    leading = { Icon(Icons.Filled.Lock, contentDescription = null) }
+                                )
+                                ExpressiveSegmentedItem(
+                                    index = 1, count = 3,
+                                    headline = "Export legacy backup (.pwbackup)",
+                                    supporting = "Legacy password-protected JSON format",
                                     onClick = onExportEncrypted,
                                     leading = { Icon(Icons.Filled.FileDownload, contentDescription = null) }
                                 )
                                 ExpressiveSegmentedItem(
-                                    index = 1, count = 2,
-                                    headline = "Restore encrypted backup",
-                                    supporting = "From a .pwbackup file",
+                                    index = 2, count = 3,
+                                    headline = "Restore encrypted backup (.ofbak / .pwbackup)",
+                                    supporting = "Preview & verify before restoring; external files are never deleted",
                                     onClick = onRestoreEncrypted,
                                     leading = { Icon(Icons.Filled.FileUpload, contentDescription = null) }
                                 )
@@ -1934,20 +2062,53 @@ private fun SettingsDetailPane(
                         val listenerOn = remember(resumeTick) {
                             androidx.core.app.NotificationManagerCompat.getEnabledListenerPackages(context).contains(context.packageName)
                         }
-                        val smsLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+                        var showSmsConsent by remember { mutableStateOf(false) }
+                        var smsPermissionError by remember { mutableStateOf<String?>(null) }
+                        val smsLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { results ->
                             resumeTick++
-                            if (it.values.all { ok -> ok }) viewModel.syncFromSms()
+                            if (results.values.all { ok -> ok }) {
+                                smsPermissionError = null
+                                viewModel.syncFromSms()
+                            } else {
+                                smsPermissionError = "SMS permission denied. Manual entry and file import remain available."
+                                viewModel.showStatusMessage(smsPermissionError!!)
+                            }
                         }
                         val openAppSettings = {
                             context.startActivity(
                                 Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, android.net.Uri.fromParts("package", context.packageName, null))
                             )
                         }
+                        val requestSmsWithConsent = {
+                            if (p.smsConsentGranted) {
+                                smsLauncher.launch(arrayOf(android.Manifest.permission.READ_SMS, android.Manifest.permission.RECEIVE_SMS))
+                            } else {
+                                showSmsConsent = true
+                            }
+                        }
+                        val smsStatusLabel = when {
+                            smsGranted && p.smsConsentGranted -> "Reading financial bank SMS on-device (OTPs & promos ignored)"
+                            smsGranted && !p.smsConsentGranted -> "Android permission on, waiting for in-app consent"
+                            smsPermissionError != null -> "Permission denied — manual entry & CSV/statement import remain available"
+                            else -> "Optional: tap to review privacy & enable. Manual entry works without SMS."
+                        }
+                        if (showSmsConsent) {
+                            SmsConsentDialog(
+                                onGrantConsent = {
+                                    showSmsConsent = false
+                                    viewModel.setSmsConsentGranted(true)
+                                    smsLauncher.launch(arrayOf(android.Manifest.permission.READ_SMS, android.Manifest.permission.RECEIVE_SMS))
+                                },
+                                onDecline = {
+                                    showSmsConsent = false
+                                    viewModel.setSmsConsentGranted(false)
+                                },
+                                errorHint = smsPermissionError
+                            )
+                        }
                         data class PermRow(val icon: ImageVector, val title: String, val why: String, val ok: Boolean, val action: () -> Unit)
                         val rows = listOf(
-                            PermRow(Icons.Filled.Sms, "SMS", if (smsGranted) "Reading bank SMS for accounts, balances, card bills and EMIs" else "Needed: without it no accounts or transactions appear", smsGranted) {
-                                smsLauncher.launch(arrayOf(android.Manifest.permission.READ_SMS, android.Manifest.permission.RECEIVE_SMS))
-                            },
+                            PermRow(Icons.Filled.Sms, "SMS (Consent required)", smsStatusLabel, smsGranted && p.smsConsentGranted, requestSmsWithConsent),
                             PermRow(Icons.Filled.Notifications, "Notifications", if (notifGranted) "Bill, EMI and budget reminders can show" else "Off: you won't get bill or EMI reminders", notifGranted, onRequestNotifPermission),
                             PermRow(Icons.Filled.Notifications, "Payment-app notifications", if (listenerOn) "Reading payment alerts and bank WhatsApp balance replies" else "Optional: catches UPI payments without SMS and bank WhatsApp balances", listenerOn, onOpenNotificationListener),
                             PermRow(Icons.Filled.Email, "Gmail (read-only)", if (p.gmailConnected) "Reading card and bank statement PDFs" else "Optional: exact card bills from e-mailed statements", p.gmailConnected, onConnectGmail)

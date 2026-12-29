@@ -712,6 +712,50 @@ class SettingsViewModel(
     suspend fun exportEncryptedBackup(passphrase: String): String =
         repo.exportEncryptedBackup(passphrase)
 
+    suspend fun exportOfbakArchive(passphrase: String): ByteArray =
+        repo.exportOfbakArchive(passphrase, passphrase)
+
+    suspend fun previewOfbakRestore(
+        archiveBytes: ByteArray,
+        passphrase: String
+    ): Result<com.example.data.repository.BackupRestorePreview> = runCatching {
+        repo.previewOfbakRestore(archiveBytes, passphrase)
+    }
+
+    fun restoreOfbakArchive(
+        archiveBytes: ByteArray,
+        passphrase: String,
+        replaceExisting: Boolean
+    ) {
+        viewModelScope.launch {
+            runCatching {
+                repo.restoreFromOfbakArchive(archiveBytes, passphrase, replaceExisting = replaceExisting)
+            }.onSuccess { summary ->
+                messageFlow.value = when {
+                    summary.replaced -> "Restored ${summary.addedOrUpdated} record(s) from .ofbak archive (replaced local data)."
+                    summary.addedOrUpdated > 0 -> "Merged ${summary.addedOrUpdated} record(s) from .ofbak archive (${summary.skippedOlder} older skipped)."
+                    else -> "Archive verified — local records are already up to date."
+                }
+            }.onFailure { err ->
+                messageFlow.value = when (err) {
+                    is com.example.core.security.OfbakException -> err.message ?: "Restore failed."
+                    else -> "Restore failed: ${err.message ?: "invalid archive or password."}"
+                }
+            }
+        }
+    }
+
+    fun setSmsConsentGranted(granted: Boolean) {
+        viewModelScope.launch {
+            prefsRepo.setSmsConsentGranted(granted)
+            messageFlow.value = if (granted) {
+                "SMS consent recorded."
+            } else {
+                "SMS consent withdrawn. Manual entry and file import remain available."
+            }
+        }
+    }
+
     suspend fun exportJsonBackup(): String = repo.exportJsonBackupString()
     suspend fun exportCsv(): String = repo.exportCsvString()
 
@@ -733,6 +777,28 @@ class SettingsViewModel(
 
     fun showStatusMessage(msg: String) {
         messageFlow.value = msg
+    }
+
+    fun archiveAccount(account: AccountEntity) {
+        viewModelScope.launch {
+            repo.archiveAccount(account)
+            messageFlow.value = "Archived '${account.name}'. Transaction history preserved."
+        }
+    }
+
+    fun reactivateAccount(account: AccountEntity) {
+        viewModelScope.launch {
+            repo.reactivateAccount(account)
+            messageFlow.value = "Reactivated '${account.name}'."
+        }
+    }
+
+    fun recordBalanceAdjustment(accountId: String, deltaPaise: Long, reason: String) {
+        viewModelScope.launch {
+            runCatching { repo.recordBalanceAdjustment(accountId, deltaPaise, reason) }
+                .onSuccess { messageFlow.value = "Balance adjustment recorded." }
+                .onFailure { messageFlow.value = it.message ?: "Could not record adjustment." }
+        }
     }
 
     val localMcpStatus: StateFlow<com.example.platform.mcp.LocalMcpStatus> =

@@ -35,6 +35,27 @@ private fun monoFont(weight: FontWeight) = Font(
     variationSettings = FontVariation.Settings(FontVariation.weight(weight.weight))
 )
 
+@OptIn(androidx.compose.ui.text.ExperimentalTextApi::class)
+private fun albertSansFont(weight: FontWeight) = Font(
+    resId = R.font.albert_sans,
+    weight = weight,
+    variationSettings = FontVariation.Settings(FontVariation.weight(weight.weight))
+)
+
+@OptIn(androidx.compose.ui.text.ExperimentalTextApi::class)
+private fun commissionerFont(weight: FontWeight) = Font(
+    resId = R.font.commissioner,
+    weight = weight,
+    variationSettings = FontVariation.Settings(FontVariation.weight(weight.weight))
+)
+
+@OptIn(androidx.compose.ui.text.ExperimentalTextApi::class)
+private fun sourceCodeProFont(weight: FontWeight) = Font(
+    resId = R.font.source_code_pro,
+    weight = weight,
+    variationSettings = FontVariation.Settings(FontVariation.weight(weight.weight))
+)
+
 private val supportedWeights = listOf(
     FontWeight.Normal,
     FontWeight.Medium,
@@ -43,19 +64,32 @@ private val supportedWeights = listOf(
     FontWeight.ExtraBold
 )
 
-/** Google Sans Flex standard cut for readable body, navigation, and controls. */
-val BodyFontFamily = FontFamily(supportedWeights.map { flexFont(it) })
+/** Official OpenFinance Stitch display family (Albert Sans, SIL OFL, bundled offline). */
+val AlbertSansFamily = FontFamily(supportedWeights.map { albertSansFont(it) })
 
-/** Slightly wider Google Sans Flex optical cut for Pixel/M3E titles & hero headlines. */
-val DisplayFontFamily = FontFamily(supportedWeights.map { flexFont(it, width = 112f) })
+/** Official OpenFinance Stitch body & UI label family (Commissioner, SIL OFL, bundled offline). */
+val CommissionerFamily = FontFamily(supportedWeights.map { commissionerFont(it) })
 
-/** Wide Google Sans Flex display cut for Hero balance headers. */
-val DisplayWideFontFamily = FontFamily(supportedWeights.map { flexFont(it, width = 122f) })
+/** Official OpenFinance Stitch monospace/telemetry family (Source Code Pro, SIL OFL, bundled offline). */
+val SourceCodeProFamily = FontFamily(supportedWeights.map { sourceCodeProFont(it) })
 
-/** JetBrains Mono variable font for tabular financial figures, eyebrows, and receipts. */
+/** Google Sans Flex family preserved for users who select the legacy font choice in Appearance settings. */
+val GoogleSansFlexFamily = FontFamily(supportedWeights.map { flexFont(it) })
+
+/** Body, navigation, and controls use Commissioner (Stitch design system). */
+val BodyFontFamily = CommissionerFamily
+
+/** Headlines, titles, and screen headings use Albert Sans (Stitch design system). */
+val DisplayFontFamily = AlbertSansFamily
+
+/** Hero balance headers use Albert Sans with tabular numerals. */
+val DisplayWideFontFamily = AlbertSansFamily
+
+/** JetBrains Mono preserved as an optional choice and legacy alias. */
 val JetBrainsMonoFamily = FontFamily(supportedWeights.map { monoFont(it) })
 
-val MoneyFontFamily = JetBrainsMonoFamily
+/** Identifiers, UPI refs, masked account numbers, and financial figures use Source Code Pro. */
+val MoneyFontFamily = SourceCodeProFamily
 
 private fun textStyle(
     family: FontFamily,
@@ -96,7 +130,7 @@ val OpenFinanceTypography = Typography(
     bodySmall = textStyle(BodyFontFamily, FontWeight.Normal, 12, 16, 0.4),
     labelLarge = textStyle(BodyFontFamily, FontWeight.Medium, 14, 20, 0.1),
     labelMedium = textStyle(BodyFontFamily, FontWeight.Medium, 12, 16, 0.5),
-    labelSmall = textStyle(BodyFontFamily, FontWeight.Medium, 11, 16, 0.5),
+    labelSmall = textStyle(BodyFontFamily, FontWeight.Medium, 12, 16, 0.4),
 
     displayLargeEmphasized = textStyle(DisplayWideFontFamily, FontWeight.SemiBold, 57, 64, -0.25, noFontPad = true, featureSettings = "tnum"),
     displayMediumEmphasized = textStyle(DisplayWideFontFamily, FontWeight.SemiBold, 45, 52, 0.0, noFontPad = true, featureSettings = "tnum"),
@@ -112,13 +146,15 @@ val OpenFinanceTypography = Typography(
     bodySmallEmphasized = textStyle(BodyFontFamily, FontWeight.Medium, 12, 16, 0.4),
     labelLargeEmphasized = textStyle(BodyFontFamily, FontWeight.Bold, 14, 20, 0.1),
     labelMediumEmphasized = textStyle(BodyFontFamily, FontWeight.Bold, 12, 16, 0.5),
-    labelSmallEmphasized = textStyle(BodyFontFamily, FontWeight.Bold, 11, 16, 0.5)
+    labelSmallEmphasized = textStyle(BodyFontFamily, FontWeight.Bold, 12, 16, 0.4)
 )
 
 val FontChoices: List<Triple<String, String, FontFamily>> by lazy {
     listOf(
-        Triple("default", "Google Sans Flex", BodyFontFamily),
-        Triple("mono", "JetBrains Mono", JetBrainsMonoFamily)
+        Triple("default", "Albert Sans & Commissioner", BodyFontFamily),
+        Triple("google_sans_flex", "Google Sans Flex", GoogleSansFlexFamily),
+        Triple("mono", "Source Code Pro", SourceCodeProFamily),
+        Triple("jetbrains_mono", "JetBrains Mono", JetBrainsMonoFamily)
     )
 }
 
@@ -174,7 +210,7 @@ object ExpressiveTextStyles {
         platformStyle = PlatformTextStyle(includeFontPadding = false)
     )
     val numeralMedium = TextStyle(
-        fontFamily = JetBrainsMonoFamily,
+        fontFamily = SourceCodeProFamily,
         fontWeight = FontWeight.Bold,
         fontSize = 20.sp,
         lineHeight = 26.sp,
@@ -182,31 +218,31 @@ object ExpressiveTextStyles {
         fontFeatureSettings = "tnum"
     )
     val numeralSmall = TextStyle(
-        fontFamily = JetBrainsMonoFamily,
+        fontFamily = SourceCodeProFamily,
         fontWeight = FontWeight.SemiBold,
         fontSize = 14.sp,
         lineHeight = 20.sp,
         fontFeatureSettings = "tnum"
     )
     val eyebrow = TextStyle(
-        fontFamily = JetBrainsMonoFamily,
+        fontFamily = SourceCodeProFamily,
         fontWeight = FontWeight.Bold,
-        fontSize = 11.sp,
-        lineHeight = 14.sp,
-        letterSpacing = 1.1.sp
+        fontSize = 12.sp,
+        lineHeight = 16.sp,
+        letterSpacing = 0.8.sp
     )
     val dataMedium = TextStyle(
-        fontFamily = JetBrainsMonoFamily,
+        fontFamily = SourceCodeProFamily,
         fontWeight = FontWeight.Medium,
         fontSize = 13.sp,
         lineHeight = 18.sp,
         fontFeatureSettings = "tnum"
     )
     val dataSmall = TextStyle(
-        fontFamily = JetBrainsMonoFamily,
+        fontFamily = SourceCodeProFamily,
         fontWeight = FontWeight.Normal,
-        fontSize = 11.sp,
-        lineHeight = 15.sp,
+        fontSize = 12.sp,
+        lineHeight = 16.sp,
         fontFeatureSettings = "tnum"
     )
 }

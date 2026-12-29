@@ -32,11 +32,17 @@ object LoanEmiCalculator {
         tenureMonths: Int
     ): Long {
         if (principalPaise <= 0L || tenureMonths <= 0) return 0L
-        if (annualRateBps <= 0) return principalPaise / tenureMonths
-        val monthlyRate = (annualRateBps / 10000.0) / 12.0
-        val factor = (1.0 + monthlyRate).pow(tenureMonths)
-        val emiDouble = principalPaise * monthlyRate * factor / (factor - 1.0)
-        return BigDecimal(emiDouble).setScale(0, RoundingMode.HALF_UP).longValueExact()
+        if (annualRateBps <= 0) return BigDecimal(principalPaise)
+            .divide(BigDecimal(tenureMonths), 0, RoundingMode.HALF_UP)
+            .longValueExact()
+        val mc = MathContext.DECIMAL128
+        val monthlyRate = BigDecimal(annualRateBps)
+            .divide(BigDecimal(120_000), mc)
+        val onePlusR = BigDecimal.ONE.add(monthlyRate, mc)
+        val factor = onePlusR.pow(tenureMonths, mc)
+        val numerator = BigDecimal(principalPaise).multiply(monthlyRate, mc).multiply(factor, mc)
+        val denominator = factor.subtract(BigDecimal.ONE, mc)
+        return numerator.divide(denominator, 0, RoundingMode.HALF_UP).longValueExact()
     }
 
     fun generateSchedule(loan: LoanEntity): List<AmortizationRow> {

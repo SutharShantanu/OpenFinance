@@ -215,9 +215,43 @@ class FinanceRepository(
 
     // Account CRUD
     suspend fun saveAccount(account: AccountEntity) {
+        com.example.domain.engine.LedgerValidator.requireValidAccount(account)
         val updated = account.copy(updatedAt = System.currentTimeMillis(), revision = account.revision + 1)
         dao.upsertAccount(updated)
         recordOutbox("Account", updated.id, "UPSERT", json.encodeToString(updated), updated.revision)
+    }
+
+    /** Archives an account while preserving 100% of its historical transactions. */
+    suspend fun archiveAccount(account: AccountEntity) {
+        saveAccount(account.copy(isArchived = true))
+    }
+
+    /** Reactivates a previously archived account. */
+    suspend fun reactivateAccount(account: AccountEntity) {
+        saveAccount(account.copy(isArchived = false))
+    }
+
+    /** Records an explicit, auditable ledger ADJUSTMENT rather than overwriting history. */
+    suspend fun recordBalanceAdjustment(
+        accountId: String,
+        deltaPaise: Long,
+        reason: String = "Balance reconciliation adjustment"
+    ) = runInTransaction {
+        require(deltaPaise != 0L) { "Adjustment delta cannot be zero." }
+        saveTransaction(
+            TransactionEntity(
+                amountPaise = deltaPaise,
+                type = TransactionType.ADJUSTMENT.name,
+                accountId = accountId,
+                merchant = "Balance Adjustment",
+                description = reason,
+                paymentMethod = PaymentMethod.OTHER.name,
+                source = TransactionSource.MANUAL.name,
+                status = TransactionStatus.CONFIRMED.name,
+                isReviewed = true,
+                notes = reason
+            )
+        )
     }
 
     suspend fun deleteAccountSoft(account: AccountEntity) {
@@ -276,14 +310,15 @@ class FinanceRepository(
 
     // Transaction CRUD
     suspend fun saveTransaction(tx: TransactionEntity) {
+        com.example.domain.engine.LedgerValidator.requireValidTransaction(tx)
         runInTransaction {
             val now = System.currentTimeMillis()
             val stored = dao.getTransactionById(tx.id)
             val updated = tx.copy(
                 updatedAt = now,
                 revision = (stored?.revision ?: tx.revision) + 1,
-                paymentTarget = stored?.paymentTarget,
-                paymentInstallment = stored?.paymentInstallment
+                paymentTarget = if (stored != null) stored.paymentTarget else tx.paymentTarget,
+                paymentInstallment = if (stored != null) stored.paymentInstallment else tx.paymentInstallment
             )
             writeTransaction(updated)
 
@@ -333,11 +368,24 @@ class FinanceRepository(
         cardId: String,
         fromAccountId: String,
         amountPaise: Long,
-        notes: String = "Credit card bill payment"
-    ) {
+        notes: String = "Credit card bill payment",
+        allowDuplicate: Boolean = false
+    ) = runInTransaction {
+        require(amountPaise > 0L) { "Card payment amount must be positive." }
+        val now = System.currentTimeMillis()
+        if (!allowDuplicate && com.example.domain.engine.CreditCardEngine.hasDuplicateRepayment(
+                cardId = cardId,
+                amountPaise = amountPaise,
+                timestampMillis = now,
+                existingTransactions = dao.getTransactionsOnce()
+            )
+        ) {
+            throw IllegalStateException("A matching credit card repayment for this amount was already recorded within 24 hours.")
+        }
         val tx = TransactionEntity(
             amountPaise = amountPaise,
             type = TransactionType.TRANSFER.name,
+            timestampMillis = now,
             accountId = fromAccountId,
             creditCardId = cardId,
             merchant = "Credit Card Bill Payment",
@@ -352,9 +400,18 @@ class FinanceRepository(
 
     // Credit Card CRUD
     suspend fun saveCreditCard(card: CreditCardEntity) {
+        com.example.domain.engine.LedgerValidator.requireValidCreditCard(card)
         val updated = card.copy(updatedAt = System.currentTimeMillis(), revision = card.revision + 1)
         dao.upsertCreditCard(updated)
         recordOutbox("CreditCard", updated.id, "UPSERT", json.encodeToString(updated), updated.revision)
+    }
+
+    suspend fun archiveCreditCard(card: CreditCardEntity) {
+        saveCreditCard(card.copy(isArchived = true))
+    }
+
+    suspend fun reactivateCreditCard(card: CreditCardEntity) {
+        saveCreditCard(card.copy(isArchived = false))
     }
 
     suspend fun deleteCreditCardSoft(card: CreditCardEntity) {
@@ -369,6 +426,7 @@ class FinanceRepository(
 
     // Loan CRUD
     suspend fun saveLoan(loan: LoanEntity) {
+        com.example.domain.engine.LedgerValidator.requireValidLoan(loan)
         val now = System.currentTimeMillis()
         val updated = loan.copy(
             verifiedAsOfMillis = loan.verifiedAsOfMillis ?: now.takeIf { loan.verifiedOutstandingPaise != null },
@@ -376,6 +434,114 @@ class FinanceRepository(
         )
         dao.upsertLoan(updated)
         recordOutbox("Loan", updated.id, "UPSERT", json.encodeToString(updated), updated.revision)
+    }
+
+    /**
+     * Atomically records a partial principal prepayment from [fromAccountId] without altering
+     * previously recorded EMI payment history.
+     */
+    suspend fun recordLoanPrepayment(
+        loanId: String,
+        fromAccountId: String?,
+        prepaymentPaise: Long,
+        nowMillis: Long = System.currentTimeMillis(),
+        notes: String = "Loan principal prepayment"
+    ): com.example.domain.engine.LoanPrepaymentPlan = runInTransaction {
+        val live = dao.getLoanPayments(loanId)?.resolved()
+            ?: throw IllegalArgumentException("Loan not found.")
+        val plan = com.example.domain.engine.LoanEngine.planPartialPrepayment(live, prepaymentPaise, nowMillis)
+        if (!fromAccountId.isNullOrBlank()) {
+            saveTransaction(
+                TransactionEntity(
+                    amountPaise = prepaymentPaise,
+                    type = TransactionType.TRANSFER.name,
+                    timestampMillis = nowMillis,
+                    accountId = fromAccountId,
+                    merchant = "${live.lender} Prepayment",
+                    description = notes,
+                    paymentMethod = PaymentMethod.NET_BANKING.name,
+                    source = TransactionSource.MANUAL.name,
+                    status = TransactionStatus.CONFIRMED.name,
+                    paymentTarget = "loan_prepay:${live.id}",
+                    isReviewed = true,
+                    notes = notes
+                )
+            )
+        }
+        val nextStatus = if (plan.outstandingAfterPaise == 0L) {
+            com.example.domain.engine.LoanStatus.CLOSED.name
+        } else {
+            live.status
+        }
+        saveLoan(
+            live.copy(
+                verifiedOutstandingPaise = plan.outstandingAfterPaise,
+                verifiedAsOfMillis = nowMillis,
+                status = nextStatus
+            )
+        )
+        plan
+    }
+
+    /**
+     * Atomically forecloses a loan: records the principal payoff transfer, records any optional
+     * foreclosure charge separately as an EXPENSE, and marks status = FORECLOSED.
+     */
+    suspend fun forecloseLoan(
+        loanId: String,
+        fromAccountId: String?,
+        foreclosureChargePaise: Long = 0L,
+        nowMillis: Long = System.currentTimeMillis(),
+        notes: String = "Loan foreclosure"
+    ) = runInTransaction {
+        require(foreclosureChargePaise >= 0L) { "Foreclosure charge cannot be negative." }
+        val live = dao.getLoanPayments(loanId)?.resolved()
+            ?: throw IllegalArgumentException("Loan not found.")
+        val remaining = com.example.domain.engine.LoanEmiCalculator.effectiveOutstandingPaise(live)
+        if (remaining > 0L && !fromAccountId.isNullOrBlank()) {
+            saveTransaction(
+                TransactionEntity(
+                    amountPaise = remaining,
+                    type = TransactionType.TRANSFER.name,
+                    timestampMillis = nowMillis,
+                    accountId = fromAccountId,
+                    merchant = "${live.lender} Foreclosure Principal",
+                    description = notes,
+                    paymentMethod = PaymentMethod.NET_BANKING.name,
+                    source = TransactionSource.MANUAL.name,
+                    status = TransactionStatus.CONFIRMED.name,
+                    paymentTarget = "loan_foreclose:${live.id}",
+                    isReviewed = true,
+                    notes = notes
+                )
+            )
+        }
+        if (foreclosureChargePaise > 0L && !fromAccountId.isNullOrBlank()) {
+            saveTransaction(
+                TransactionEntity(
+                    amountPaise = foreclosureChargePaise,
+                    type = TransactionType.EXPENSE.name,
+                    timestampMillis = nowMillis,
+                    accountId = fromAccountId,
+                    categoryId = "cat_bills",
+                    merchant = "${live.lender} Foreclosure Charge",
+                    description = "Foreclosure fee",
+                    paymentMethod = PaymentMethod.NET_BANKING.name,
+                    source = TransactionSource.MANUAL.name,
+                    status = TransactionStatus.CONFIRMED.name,
+                    isReviewed = true,
+                    notes = notes
+                )
+            )
+        }
+        saveLoan(
+            live.copy(
+                verifiedOutstandingPaise = 0L,
+                verifiedAsOfMillis = nowMillis,
+                paidInstallments = live.tenureMonths,
+                status = com.example.domain.engine.LoanStatus.FORECLOSED.name
+            )
+        )
     }
 
     private fun TransactionEntity.hasActivePaymentLink(): Boolean {
@@ -783,6 +949,7 @@ class FinanceRepository(
 
     // Salary CRUD
     suspend fun saveSalaryRecord(record: SalaryRecordEntity) {
+        com.example.domain.engine.LedgerValidator.requireValidSalaryRecord(record)
         val updated = record.copy(updatedAt = System.currentTimeMillis(), revision = record.revision + 1)
         dao.upsertSalaryRecord(updated)
         recordOutbox("SalaryRecord", updated.id, "UPSERT", json.encodeToString(updated), updated.revision)
@@ -799,6 +966,30 @@ class FinanceRepository(
         val updated = budget.copy(updatedAt = System.currentTimeMillis(), revision = budget.revision + 1)
         dao.upsertBudget(updated)
         recordOutbox("Budget", updated.id, "UPSERT", json.encodeToString(updated), updated.revision)
+    }
+
+    /** Duplicates a budget into [targetMonthKey] with optional carry-forward rollover. */
+    suspend fun duplicateBudget(
+        source: BudgetEntity,
+        targetMonthKey: String = com.example.domain.engine.BudgetEngine.nextMonthKey(source.monthKey),
+        rolloverMode: com.example.domain.engine.BudgetRolloverMode =
+            if (source.rolloverEnabled) com.example.domain.engine.BudgetRolloverMode.POSITIVE_ONLY
+            else com.example.domain.engine.BudgetRolloverMode.NONE
+    ): BudgetEntity = runInTransaction {
+        val eval = com.example.domain.engine.BudgetEngine.evaluateBudget(
+            budget = source,
+            transactions = dao.getTransactionsOnce(),
+            splits = dao.getTransactionSplitsOnce()
+        )
+        val carry = com.example.domain.engine.BudgetEngine.computeRolloverCarryForwardPaise(
+            effectiveLimitPaise = eval.effectiveLimitPaise,
+            actualSpentPaise = eval.actualSpentPaise,
+            mode = rolloverMode
+        )
+        val copy = com.example.domain.engine.BudgetEngine.duplicateForPeriod(source, targetMonthKey, carry)
+        dao.upsertBudget(copy)
+        recordOutbox("Budget", copy.id, "UPSERT", json.encodeToString(copy), copy.revision)
+        copy
     }
 
     suspend fun deleteBudgetSoft(budget: BudgetEntity) {
@@ -820,6 +1011,10 @@ class FinanceRepository(
         accountId: String?,
         notes: String
     ) = runInTransaction {
+        val validation = com.example.domain.engine.LedgerValidator.validateGoalContribution(amountPaise)
+        require(validation is com.example.domain.engine.LedgerValidationResult.Valid) {
+            (validation as com.example.domain.engine.LedgerValidationResult.Invalid).message
+        }
         val contribution = GoalContributionEntity(
             goalId = goal.id,
             amountPaise = amountPaise,
@@ -834,6 +1029,35 @@ class FinanceRepository(
             savedAmountPaise = newSaved,
             isCompleted = completed,
             completedAtMillis = if (completed && goal.completedAtMillis == null) now else goal.completedAtMillis,
+            updatedAt = now,
+            revision = goal.revision + 1
+        )
+        dao.upsertSavingsGoal(updatedGoal)
+        recordOutbox("SavingsGoal", updatedGoal.id, "UPSERT", json.encodeToString(updatedGoal), updatedGoal.revision)
+    }
+
+    /** Atomically withdraws a virtual allocation from a savings goal without altering bank net worth. */
+    suspend fun withdrawGoalContribution(
+        goal: SavingsGoalEntity,
+        amountPaise: Long,
+        accountId: String?,
+        notes: String = "Goal withdrawal"
+    ) = runInTransaction {
+        require(amountPaise > 0L) { "Withdrawal amount must be positive." }
+        require(amountPaise <= goal.savedAmountPaise) { "Cannot withdraw more than the saved goal amount." }
+        val contribution = GoalContributionEntity(
+            goalId = goal.id,
+            amountPaise = -amountPaise,
+            accountId = accountId,
+            notes = notes
+        )
+        dao.upsertGoalContribution(contribution)
+        val now = System.currentTimeMillis()
+        val newSaved = (goal.savedAmountPaise - amountPaise).coerceAtLeast(0L)
+        val updatedGoal = goal.copy(
+            savedAmountPaise = newSaved,
+            isCompleted = newSaved >= goal.targetAmountPaise,
+            completedAtMillis = if (newSaved < goal.targetAmountPaise) null else goal.completedAtMillis,
             updatedAt = now,
             revision = goal.revision + 1
         )
@@ -860,6 +1084,97 @@ class FinanceRepository(
         recordOutbox("RecurringPayment", deleted.id, "DELETE", "{}", deleted.revision)
     }
 
+    /**
+     * Atomically and idempotently executes a recurring schedule into a ledger transaction.
+     * Repeated calls for the same schedule + due date return null without creating duplicates.
+     */
+    suspend fun executeRecurringPayment(
+        payment: RecurringPaymentEntity,
+        nowMillis: Long = System.currentTimeMillis()
+    ): TransactionEntity? = runInTransaction {
+        val live = dao.getRecurringPaymentsOnce().firstOrNull { it.id == payment.id && !it.isDeleted }
+            ?: return@runInTransaction null
+        if (!live.isActive) return@runInTransaction null
+        val targetDue = payment.nextDueDateMillis
+        val key = com.example.domain.engine.RecurringPaymentsEngine.executionKey(live.id, targetDue)
+        val alreadyExecuted = dao.getTransactionsOnce().any { !it.isDeleted && it.paymentTarget == key }
+        if (alreadyExecuted || live.nextDueDateMillis != targetDue) return@runInTransaction null
+
+        val txType = if (live.type == TransactionType.INCOME.name) TransactionType.INCOME else TransactionType.EXPENSE
+        val tx = TransactionEntity(
+            amountPaise = live.amountPaise,
+            type = txType.name,
+            timestampMillis = nowMillis,
+            accountId = live.accountId,
+            categoryId = live.categoryId,
+            merchant = live.title,
+            description = "Scheduled recurring execution",
+            paymentMethod = PaymentMethod.AUTO_DEBIT.name,
+            source = TransactionSource.MANUAL.name,
+            status = TransactionStatus.CONFIRMED.name,
+            paymentTarget = key,
+            isReviewed = true,
+            notes = "Executed from recurring schedule ${live.id}"
+        )
+        saveTransaction(tx)
+        val nextDue = com.example.domain.engine.RecurringPaymentsEngine.nextDueDate(live)
+        saveRecurringPayment(live.copy(nextDueDateMillis = nextDue, lastPaidMillis = nowMillis))
+        tx
+    }
+
+    /**
+     * Atomically settles an IOU principal balance while recording any interest/fee separately.
+     * Principal repayment is recorded as a TRANSFER (never income/expense).
+     */
+    suspend fun settlePersonDebtWithInterest(
+        debt: PersonDebtEntity,
+        principalPaise: Long,
+        interestOrFeePaise: Long = 0L,
+        accountId: String? = null,
+        nowMillis: Long = System.currentTimeMillis()
+    ) = runInTransaction {
+        val live = dao.getPersonDebtsOnce().firstOrNull { it.id == debt.id && !it.isDeleted }
+            ?: throw IllegalArgumentException("IOU record not found.")
+        val breakdown = com.example.domain.engine.IouEngine.computeSettlement(live, principalPaise, interestOrFeePaise)
+        val isLent = live.direction == com.example.data.local.entity.DebtDirection.LENT.name
+        if (breakdown.principalAppliedPaise > 0L && !accountId.isNullOrBlank()) {
+            saveTransaction(
+                TransactionEntity(
+                    amountPaise = breakdown.principalAppliedPaise,
+                    type = TransactionType.TRANSFER.name,
+                    timestampMillis = nowMillis,
+                    accountId = if (isLent) null else accountId,
+                    destinationAccountId = if (isLent) accountId else null,
+                    categoryId = "cat_settlement",
+                    merchant = "${live.personName} IOU Settlement",
+                    description = "Principal settlement",
+                    paymentMethod = PaymentMethod.UPI.name,
+                    source = TransactionSource.MANUAL.name,
+                    status = TransactionStatus.CONFIRMED.name,
+                    isReviewed = true
+                )
+            )
+        }
+        if (breakdown.interestOrFeePaise > 0L && !accountId.isNullOrBlank()) {
+            saveTransaction(
+                TransactionEntity(
+                    amountPaise = breakdown.interestOrFeePaise,
+                    type = if (isLent) TransactionType.INCOME.name else TransactionType.EXPENSE.name,
+                    timestampMillis = nowMillis,
+                    accountId = accountId,
+                    categoryId = if (isLent) "cat_interest" else "cat_bills",
+                    merchant = "${live.personName} IOU Interest",
+                    description = "Interest/fee component",
+                    paymentMethod = PaymentMethod.UPI.name,
+                    source = TransactionSource.MANUAL.name,
+                    status = TransactionStatus.CONFIRMED.name,
+                    isReviewed = true
+                )
+            )
+        }
+        savePersonDebt(live.copy(settledPaise = live.settledPaise + breakdown.principalAppliedPaise))
+    }
+
     // Automated Detection Pipeline
     suspend fun ingestRawTextDetection(
         rawSource: TransactionSource,
@@ -871,15 +1186,77 @@ class FinanceRepository(
         val categories = dao.getCategoriesOnce()
         val existingTx = dao.getTransactionsOnce()
         val existingDet = dao.getDetectionsOnce()
-        val parsedRecord = TransactionParserEngine.buildDetectionRecord(
-            rawSource = rawSource,
-            sourceLabel = sourceLabel,
-            rawText = rawText,
-            timestampMillis = timestampMillis,
-            categories = categories,
-            existingTransactions = existingTx,
-            existingDetections = existingDet
-        ) ?: return null
+        val isSmsSource = rawSource == TransactionSource.SMS_INBOX || rawSource == TransactionSource.SMS_PASTE
+        val parsedRecord = if (isSmsSource) {
+            val pipeline = com.example.domain.sms.SmsParserPipeline()
+            val sanitized = com.example.domain.sms.SmsParserPipeline.sanitize(rawText)
+            val outcome = pipeline.parse(
+                message = com.example.domain.engine.SmsMessage(sourceLabel, rawText, timestampMillis),
+                categories = categories,
+                existingTransactions = existingTx
+            )
+            when (outcome) {
+                is com.example.domain.sms.SmsParseOutcome.Ignored -> {
+                    // For pasted SMS without bank header, fall back safely to generic parser (still rejects OTP/promo).
+                    if (rawSource == TransactionSource.SMS_PASTE &&
+                        outcome.reason == com.example.domain.sms.SmsRejectionReason.NON_FINANCIAL_SENDER
+                    ) {
+                        TransactionParserEngine.buildDetectionRecord(
+                            rawSource = rawSource,
+                            sourceLabel = sourceLabel,
+                            rawText = sanitized,
+                            timestampMillis = timestampMillis,
+                            categories = categories,
+                            existingTransactions = existingTx,
+                            existingDetections = existingDet
+                        )
+                    } else null
+                }
+                is com.example.domain.sms.SmsParseOutcome.Parsed -> {
+                    val c = outcome.candidate
+                    DetectionRecordEntity(
+                        rawSource = rawSource.name,
+                        sourceLabel = sourceLabel,
+                        amountPaise = c.amountPaise,
+                        direction = c.direction.name,
+                        merchant = c.merchant,
+                        accountHint = c.accountHint,
+                        timestampMillis = c.timestampMillis,
+                        confidencePercent = c.confidencePercent,
+                        suggestedCategoryId = c.suggestedCategoryId,
+                        matchedDuplicateTxId = null,
+                        // Raw SMS body is intentionally never persisted on detection records.
+                        notes = "Adapter: ${c.adapterId} · fp:${c.messageFingerprint.take(12)}"
+                    )
+                }
+                is com.example.domain.sms.SmsParseOutcome.Duplicate -> {
+                    val c = outcome.candidate
+                    DetectionRecordEntity(
+                        rawSource = rawSource.name,
+                        sourceLabel = sourceLabel,
+                        amountPaise = c.amountPaise,
+                        direction = c.direction.name,
+                        merchant = c.merchant,
+                        accountHint = c.accountHint,
+                        timestampMillis = c.timestampMillis,
+                        confidencePercent = c.confidencePercent,
+                        suggestedCategoryId = c.suggestedCategoryId,
+                        matchedDuplicateTxId = outcome.matchedFingerprintOrTxId,
+                        notes = "Duplicate (${c.adapterId}) · fp:${c.messageFingerprint.take(12)}"
+                    )
+                }
+            }
+        } else {
+            TransactionParserEngine.buildDetectionRecord(
+                rawSource = rawSource,
+                sourceLabel = sourceLabel,
+                rawText = rawText,
+                timestampMillis = timestampMillis,
+                categories = categories,
+                existingTransactions = existingTx,
+                existingDetections = existingDet
+            )
+        } ?: return null
         val rules = merchantCategoryRules(existingTx, categories)
         val learnedCategory = learnedCategoryId(
             merchant = parsedRecord.merchant,
@@ -1540,6 +1917,58 @@ class FinanceRepository(
         return BackupCryptoManager.encryptBackup(plain, passphrase)
     }
 
+    /** Creates a versioned, header-authenticated `.ofbak` archive (PBKDF2-HMAC-SHA256 + AES-256-GCM + AAD). */
+    suspend fun exportOfbakArchive(passphrase: String, confirmation: String = passphrase): ByteArray {
+        com.example.core.security.OfbakArchiveManager.validatePasswordPair(passphrase, confirmation)
+        val plain = exportJsonBackupString()
+        return com.example.core.security.OfbakArchiveManager.createArchive(
+            plainJson = plain,
+            password = passphrase
+        )
+    }
+
+    /** Decrypts and inspects an `.ofbak` archive WITHOUT mutating the database. */
+    suspend fun previewOfbakRestore(
+        archiveBytes: ByteArray,
+        passphrase: String
+    ): BackupRestorePreview {
+        val (header, plainJson) = com.example.core.security.OfbakArchiveManager.openArchive(archiveBytes, passphrase)
+        val payload = json.decodeFromString<OpenFinanceBackupPayload>(plainJson)
+        val existingTxIds = dao.getAllTransactionsIncludingDeleted().map { it.id }.toSet()
+        val existingAcctIds = dao.getAllAccountsIncludingDeleted().map { it.id }.toSet()
+        val conflictingTxCount = payload.transactions.count { it.id in existingTxIds }
+        val conflictingAccountCount = payload.accounts.count { it.id in existingAcctIds }
+        return BackupRestorePreview(
+            header = header,
+            exportedAtMillis = payload.exportedAtMillis,
+            accountCount = payload.accounts.size,
+            transactionCount = payload.transactions.size,
+            creditCardCount = payload.creditCards.size,
+            loanCount = payload.loans.size,
+            salaryRecordCount = payload.salaryRecords.size,
+            budgetCount = payload.budgets.size,
+            goalCount = payload.savingsGoals.size,
+            recurringCount = payload.recurringPayments.size,
+            investmentCount = payload.investments.size,
+            conflictingAccountCount = conflictingAccountCount,
+            conflictingTransactionCount = conflictingTxCount
+        )
+    }
+
+    /**
+     * Atomically restores an `.ofbak` archive inside a single database transaction.
+     * Any failure rolls back the entire restore, leaving existing local records intact.
+     * External archive files are never modified or deleted.
+     */
+    suspend fun restoreFromOfbakArchive(
+        archiveBytes: ByteArray,
+        passphrase: String,
+        replaceExisting: Boolean = false
+    ): BackupRestoreSummary {
+        val (_, plainJson) = com.example.core.security.OfbakArchiveManager.openArchive(archiveBytes, passphrase)
+        return restoreFromJsonPayload(plainJson, replaceExisting = replaceExisting)
+    }
+
     suspend fun restoreFromEncryptedBackup(
         envelopeText: String,
         passphrase: String,
@@ -1554,6 +1983,12 @@ class FinanceRepository(
         replaceExisting: Boolean = false
     ): BackupRestoreSummary {
         val payload = json.decodeFromString<OpenFinanceBackupPayload>(plainJson)
+        if (payload.formatVersion !in 1..com.example.core.security.OfbakArchiveManager.MAX_SUPPORTED_PAYLOAD_SCHEMA_VERSION) {
+            throw com.example.core.security.OfbakException.UnsupportedSchema(
+                payload.formatVersion,
+                com.example.core.security.OfbakArchiveManager.MAX_SUPPORTED_PAYLOAD_SCHEMA_VERSION
+            )
+        }
         var addedOrUpdated = 0
         var skippedOlder = 0
         runInTransaction {
@@ -1707,6 +2142,26 @@ data class BackupRestoreSummary(
     val skippedOlder: Int,
     val replaced: Boolean
 )
+
+data class BackupRestorePreview(
+    val header: com.example.core.security.OfbakHeader,
+    val exportedAtMillis: Long,
+    val accountCount: Int,
+    val transactionCount: Int,
+    val creditCardCount: Int,
+    val loanCount: Int,
+    val salaryRecordCount: Int,
+    val budgetCount: Int,
+    val goalCount: Int,
+    val recurringCount: Int,
+    val investmentCount: Int,
+    val conflictingAccountCount: Int,
+    val conflictingTransactionCount: Int
+) {
+    val totalRecords: Int
+        get() = accountCount + transactionCount + creditCardCount + loanCount +
+            salaryRecordCount + budgetCount + goalCount + recurringCount + investmentCount
+}
 
 data class SmsSyncResult(
     val accountsUpdated: Int,

@@ -45,6 +45,7 @@ data class ActivityFilterState(
     val typeFilter: TransactionType? = null,
     val accountFilterId: String? = null,
     val categoryFilterId: String? = null,
+    val sourceFilter: TransactionSource? = null,
     val tagFilter: String? = null,
     val uncategorizedOnly: Boolean = false,
     val minRupees: String = "",
@@ -144,6 +145,7 @@ class ActivityViewModel(
             val matchesCat = filters.categoryFilterId == null ||
                 tx.categoryId == filters.categoryFilterId ||
                 splitsByTxId[tx.id].orEmpty().any { it.categoryId == filters.categoryFilterId }
+            val matchesSource = filters.sourceFilter == null || tx.source == filters.sourceFilter.name
             val matchesTag = filters.tagFilter == null || filters.tagFilter in tx.parsedTags()
             val matchesUncat = !filters.uncategorizedOnly || (
                 tx.categoryId == null &&
@@ -154,7 +156,7 @@ class ActivityViewModel(
             val matchesMax = maxPaise == null || tx.amountPaise <= maxPaise
             val matchesStart = filters.startDateMillis == null || tx.timestampMillis >= filters.startDateMillis
             val matchesEnd = filters.endDateMillis == null || tx.timestampMillis <= filters.endDateMillis
-            matchesQuery && matchesType && matchesAcct && matchesCat && matchesTag && matchesUncat && matchesMin && matchesMax && matchesStart && matchesEnd
+            matchesQuery && matchesType && matchesAcct && matchesCat && matchesSource && matchesTag && matchesUncat && matchesMin && matchesMax && matchesStart && matchesEnd
         }
 
         val sorted = when (filters.sortOption) {
@@ -294,6 +296,31 @@ class ActivityViewModel(
     fun deleteTransaction(tx: TransactionEntity) {
         viewModelScope.launch {
             repo.deleteTransactionSoft(tx)
+            bannerFlow.value = "Transaction deleted and balances updated."
+        }
+    }
+
+    /** Creates an independent copy of an existing transaction without copying payment/installment links. */
+    fun duplicateTransaction(tx: TransactionEntity) {
+        viewModelScope.launch {
+            val now = System.currentTimeMillis()
+            val copy = tx.copy(
+                id = java.util.UUID.randomUUID().toString(),
+                timestampMillis = now,
+                source = TransactionSource.MANUAL.name,
+                status = if (tx.status == TransactionStatus.REVERSED.name) TransactionStatus.CONFIRMED.name else tx.status,
+                linkedTransactionId = null,
+                paymentTarget = null,
+                paymentInstallment = null,
+                isReviewed = true,
+                createdAt = now,
+                updatedAt = now,
+                revision = 1,
+                isDeleted = false
+            )
+            runCatching { repo.saveTransaction(copy) }
+                .onSuccess { bannerFlow.value = "Duplicated '${copy.merchant}'." }
+                .onFailure { bannerFlow.value = it.message ?: "Could not duplicate transaction." }
         }
     }
 

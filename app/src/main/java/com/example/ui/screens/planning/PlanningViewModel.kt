@@ -280,6 +280,15 @@ class PlanningViewModel(
         viewModelScope.launch { repo.deleteBudgetSoft(budget) }
     }
 
+    fun duplicateBudget(
+        budget: BudgetEntity,
+        rolloverMode: com.example.domain.engine.BudgetRolloverMode =
+            if (budget.rolloverEnabled) com.example.domain.engine.BudgetRolloverMode.POSITIVE_ONLY
+            else com.example.domain.engine.BudgetRolloverMode.NONE
+    ) {
+        viewModelScope.launch { repo.duplicateBudget(budget, rolloverMode = rolloverMode) }
+    }
+
     fun saveCreditCard(card: CreditCardEntity) {
         viewModelScope.launch { repo.saveCreditCard(card) }
     }
@@ -332,6 +341,41 @@ class PlanningViewModel(
         viewModelScope.launch { repo.deleteCreditCardSoft(card) }
     }
 
+    fun archiveCreditCard(card: CreditCardEntity) {
+        viewModelScope.launch { repo.archiveCreditCard(card) }
+    }
+
+    fun reactivateCreditCard(card: CreditCardEntity) {
+        viewModelScope.launch { repo.reactivateCreditCard(card) }
+    }
+
+    suspend fun recordCardPayment(
+        cardId: String,
+        fromAccountId: String,
+        amountPaise: Long,
+        notes: String = "Credit card bill payment"
+    ): Result<Unit> = runCatching {
+        repo.recordCreditCardPayment(cardId, fromAccountId, amountPaise, notes)
+    }
+
+    suspend fun recordLoanPrepayment(
+        loanId: String,
+        fromAccountId: String?,
+        prepaymentPaise: Long,
+        notes: String = "Loan principal prepayment"
+    ): Result<com.example.domain.engine.LoanPrepaymentPlan> = runCatching {
+        repo.recordLoanPrepayment(loanId, fromAccountId, prepaymentPaise, notes = notes)
+    }
+
+    suspend fun forecloseLoan(
+        loanId: String,
+        fromAccountId: String?,
+        foreclosureChargePaise: Long = 0L,
+        notes: String = "Loan foreclosure"
+    ): Result<Unit> = runCatching {
+        repo.forecloseLoan(loanId, fromAccountId, foreclosureChargePaise, notes = notes)
+    }
+
     fun saveLoan(loan: LoanEntity) {
         viewModelScope.launch { repo.saveLoan(loan) }
     }
@@ -362,6 +406,15 @@ class PlanningViewModel(
     fun addGoalContribution(goal: SavingsGoalEntity, amountPaise: Long, accountId: String?, notes: String) {
         viewModelScope.launch { repo.addGoalContribution(goal, amountPaise, accountId, notes) }
     }
+
+    fun withdrawGoalContribution(goal: SavingsGoalEntity, amountPaise: Long, accountId: String?, notes: String) {
+        viewModelScope.launch {
+            runCatching { repo.withdrawGoalContribution(goal, amountPaise, accountId, notes) }
+        }
+    }
+
+    suspend fun executeRecurringPayment(payment: RecurringPaymentEntity): TransactionEntity? =
+        repo.executeRecurringPayment(payment)
 
     fun deleteGoal(goal: SavingsGoalEntity) {
         viewModelScope.launch { repo.deleteGoalSoft(goal) }

@@ -512,9 +512,16 @@ fun PlanningScreen(
     }
     pendingDeleteCard?.let { c ->
         ConfirmDestructiveDialog(
-            title = "Remove credit card",
-            message = "Archive ${c.bankName} ${c.nickname} (••${c.lastFourDigits})?",
-            onConfirm = { viewModel.deleteCreditCard(c); pendingDeleteCard = null },
+            title = if (c.isArchived) "Reactivate credit card?" else "Archive credit card?",
+            message = if (c.isArchived) {
+                "Reactivate ${c.bankName} ${c.nickname} (••${c.lastFourDigits})?"
+            } else {
+                "Archive ${c.bankName} ${c.nickname} (••${c.lastFourDigits})? Statement and transaction history remain preserved."
+            },
+            onConfirm = {
+                if (c.isArchived) viewModel.reactivateCreditCard(c) else viewModel.archiveCreditCard(c)
+                pendingDeleteCard = null
+            },
             onDismiss = { pendingDeleteCard = null }
         )
     }

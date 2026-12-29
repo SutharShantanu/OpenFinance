@@ -361,6 +361,7 @@ fun PassphraseDialog(
     warningText: String,
     confirmLabel: String,
     requireConfirmation: Boolean = false,
+    minLength: Int = 6,
     onConfirm: (String) -> Unit,
     onDismiss: () -> Unit
 ) {
@@ -379,7 +380,7 @@ fun PassphraseDialog(
                 OutlinedTextField(
                     value = passphrase,
                     onValueChange = { passphrase = it; errorMsg = null },
-                    label = { Text("Passphrase (min 6 chars)") },
+                    label = { Text("Passphrase (min $minLength chars)") },
                     visualTransformation = if (visible) VisualTransformation.None else PasswordVisualTransformation(),
                     trailingIcon = {
                         IconButton(onClick = { visible = !visible }) {
@@ -410,8 +411,8 @@ fun PassphraseDialog(
         confirmButton = {
             Button(
                 onClick = {
-                    if (passphrase.length < 6) {
-                        errorMsg = "Passphrase must be at least 6 characters."
+                    if (passphrase.length < minLength) {
+                        errorMsg = "Passphrase must be at least $minLength characters."
                         return@Button
                     }
                     if (requireConfirmation && passphrase != confirmPassphrase) {

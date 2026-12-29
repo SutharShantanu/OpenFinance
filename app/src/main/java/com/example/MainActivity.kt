@@ -107,20 +107,34 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    /** Tracks when the activity went to background for lifecycle auto-locking. */
+    private var backgroundedAtElapsedMs: Long? = null
+    private val relockTrigger = kotlinx.coroutines.flow.MutableStateFlow(0)
+
+    companion object {
+        /** Re-lock after 30 seconds in background when App Lock is enabled. */
+        const val APP_LOCK_GRACE_MS = 30_000L
+    }
+
     override fun onStart() {
         super.onStart()
+        val bgAt = backgroundedAtElapsedMs
+        if (bgAt != null && android.os.SystemClock.elapsedRealtime() - bgAt >= APP_LOCK_GRACE_MS) {
+            relockTrigger.value++
+        }
+        backgroundedAtElapsedMs = null
         val container = (application as OpenFinanceApp).container
         lifecycleScope.launch { container.refreshSplitup(minAgeMillis = 10 * 60_000L) }
         lifecycleScope.launch { container.refreshGmail(minAgeMillis = 3 * 3_600_000L) }
         if (com.example.platform.detection.SmsInbox.hasPermission(this)) {
             lifecycleScope.launch { container.syncSmsNow() }
-        } else {
-            smsPermissions.launch(
-                arrayOf(
-                    android.Manifest.permission.READ_SMS,
-                    android.Manifest.permission.RECEIVE_SMS
-                )
-            )
+        }
+    }
+
+    override fun onStop() {
+        super.onStop()
+        if (!isChangingConfigurations) {
+            backgroundedAtElapsedMs = android.os.SystemClock.elapsedRealtime()
         }
     }
 
@@ -151,7 +165,15 @@ class MainActivity : ComponentActivity() {
                 .collectAsStateWithLifecycle(initialValue = UserPreferences())
             var unlockedSession by rememberSaveable { mutableStateOf(false) }
             var decoySession by rememberSaveable { mutableStateOf(false) }
-            var decoyContainer by rememberSaveable { mutableStateOf<AppContainer?>(null) }
+            // AppContainer holds live DB/coroutines and is not Parcelable; keep in composition memory only.
+            var decoyContainer by remember { mutableStateOf<AppContainer?>(null) }
+            val relockCount by relockTrigger.collectAsStateWithLifecycle()
+            LaunchedEffect(relockCount) {
+                if (relockCount > 0 && prefs.appLockEnabled && prefs.hasAppPin) {
+                    unlockedSession = false
+                    decoySession = false
+                }
+            }
 
             val activeContainer = if (decoySession) {
                 decoyContainer ?: container
@@ -224,13 +246,50 @@ class MainActivity : ComponentActivity() {
                                             decoySession = false
                                             unlockedSession = true
                                         }
+                                        override fun onAuthenticationError(errorCode: Int, errString: CharSequence?) {
+                                            // Keep PIN fallback visible without crashing or auto-unlocking.
+                                        }
                                     }
                                 )
                         }
                     }
+                    val canDeviceRecover = android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q
+                    val promptDeviceRecovery: (() -> Unit)? = if (canDeviceRecover) {
+                        {
+                            val builder = android.hardware.biometrics.BiometricPrompt.Builder(this@MainActivity)
+                                .setTitle("Verify device lock to reset PIN")
+                                .setSubtitle("Confirm your identity to remove the OpenFinance App Lock PIN.")
+                            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
+                                builder.setAllowedAuthenticators(
+                                    android.hardware.biometrics.BiometricManager.Authenticators.DEVICE_CREDENTIAL or
+                                        android.hardware.biometrics.BiometricManager.Authenticators.BIOMETRIC_STRONG
+                                )
+                            } else {
+                                @Suppress("DEPRECATION")
+                                builder.setDeviceCredentialAllowed(true)
+                            }
+                            builder.build().authenticate(
+                                android.os.CancellationSignal(),
+                                mainExecutor,
+                                object : android.hardware.biometrics.BiometricPrompt.AuthenticationCallback() {
+                                    override fun onAuthenticationSucceeded(result: android.hardware.biometrics.BiometricPrompt.AuthenticationResult?) {
+                                        lifecycleScope.launch {
+                                            container.preferencesRepository.setAppLockPin(null)
+                                            unlockedSession = false
+                                            decoySession = false
+                                        }
+                                    }
+                                    override fun onAuthenticationError(errorCode: Int, errString: CharSequence?) {
+                                        // Fail closed: keep App Lock active.
+                                    }
+                                }
+                            )
+                        }
+                    } else null
                     if (canBiometric) androidx.compose.runtime.LaunchedEffect(Unit) { promptBiometric() }
                     AppLockOverlay(
                         onBiometric = if (canBiometric) promptBiometric else null,
+                        onRecoverWithDeviceCredential = promptDeviceRecovery,
                         onVerifyPin = { pin, onResult ->
                             lifecycleScope.launch {
                                 when (val result = container.preferencesRepository.verifyPinDetailed(pin)) {

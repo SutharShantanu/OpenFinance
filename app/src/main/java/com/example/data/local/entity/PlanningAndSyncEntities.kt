@@ -20,6 +20,10 @@ data class SalaryRecordEntity(
     val actualInHandPaise: Long,
     val deductionsPaise: Long,
     val pfContributionPaise: Long,
+    /** Distinct statutory EPF/EPS components (added in DB schema v7). */
+    val employeeEpfPaise: Long = 0L,
+    val employerEpfPaise: Long = 0L,
+    val epsPaise: Long = 0L,
     val incrementPercentBps: Int = 0,
     val notes: String = "",
     val isDemoData: Boolean = false,

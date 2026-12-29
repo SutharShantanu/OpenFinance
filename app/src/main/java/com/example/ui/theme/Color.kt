@@ -26,79 +26,79 @@ import com.example.data.preferences.AccentPalette
 import kotlin.math.abs
 import kotlin.math.hypot
 
-// ── 1. Emerald Teal (Default Flagship M3E Palette) ─────────────────────────────
+// ── 1. OpenFinance Quiet Luxury (Stitch Design System — Light & Dark) ───────────
 val EmeraldLightColorScheme = lightColorScheme(
-    primary = Color(0xFF0A6B4F),
-    onPrimary = Color(0xFFFFFFFF),
-    primaryContainer = Color(0xFF9DF2CE),
-    onPrimaryContainer = Color(0xFF002116),
-    secondary = Color(0xFF3E6373),
+    primary = Color(0xFF0F3D2E),
+    onPrimary = Color(0xFFFAF9F5),
+    primaryContainer = Color(0xFF1A523E),
+    onPrimaryContainer = Color(0xFFD8EFE2),
+    secondary = Color(0xFF4C5950),
     onSecondary = Color(0xFFFFFFFF),
-    secondaryContainer = Color(0xFFC2E8FB),
-    onSecondaryContainer = Color(0xFF001F29),
-    tertiary = Color(0xFF6B538C),
-    onTertiary = Color(0xFFFFFFFF),
-    tertiaryContainer = Color(0xFFEDDCFF),
-    onTertiaryContainer = Color(0xFF250E44),
-    error = Color(0xFFBA1A1A),
+    secondaryContainer = Color(0xFFE2E7DC),
+    onSecondaryContainer = Color(0xFF1E2B22),
+    tertiary = Color(0xFFC9E86B),
+    onTertiary = Color(0xFF162008),
+    tertiaryContainer = Color(0xFFE6F4B8),
+    onTertiaryContainer = Color(0xFF1D280B),
+    error = Color(0xFFA62626),
     onError = Color(0xFFFFFFFF),
-    errorContainer = Color(0xFFFFDAD6),
-    onErrorContainer = Color(0xFF410002),
-    background = Color(0xFFF6FAF7),
-    onBackground = Color(0xFF171D1A),
-    surface = Color(0xFFF6FAF7),
-    onSurface = Color(0xFF171D1A),
-    surfaceVariant = Color(0xFFDAE5DF),
-    onSurfaceVariant = Color(0xFF3F4944),
-    surfaceBright = Color(0xFFF6FAF7),
-    surfaceDim = Color(0xFFD6DBD7),
+    errorContainer = Color(0xFFF9E2E2),
+    onErrorContainer = Color(0xFF6E1414),
+    background = Color(0xFFFAF9F5),
+    onBackground = Color(0xFF171A17),
+    surface = Color(0xFFFAF9F5),
+    onSurface = Color(0xFF171A17),
+    surfaceVariant = Color(0xFFE3E6DC),
+    onSurfaceVariant = Color(0xFF5C615B),
+    surfaceBright = Color(0xFFFAF9F5),
+    surfaceDim = Color(0xFFE4E3DC),
     surfaceContainerLowest = Color(0xFFFFFFFF),
-    surfaceContainerLow = Color(0xFFF0F5F1),
-    surfaceContainer = Color(0xFFEAEFEC),
-    surfaceContainerHigh = Color(0xFFE4E9E6),
-    surfaceContainerHighest = Color(0xFFDEE4E0),
-    outline = Color(0xFF6F7974),
-    outlineVariant = Color(0xFFBFC9C3),
-    inverseSurface = Color(0xFF2C322E),
-    inverseOnSurface = Color(0xFFEDF2EE),
-    inversePrimary = Color(0xFF81D5B3)
+    surfaceContainerLow = Color(0xFFF3F2EC),
+    surfaceContainer = Color(0xFFEAECE4),
+    surfaceContainerHigh = Color(0xFFE1E4DA),
+    surfaceContainerHighest = Color(0xFFD7DBD0),
+    outline = Color(0xFF6E736C),
+    outlineVariant = Color(0xFFE2E1D9),
+    inverseSurface = Color(0xFF232724),
+    inverseOnSurface = Color(0xFFF3F2EC),
+    inversePrimary = Color(0xFF7CD4A7)
 )
 
 val EmeraldDarkColorScheme = darkColorScheme(
-    primary = Color(0xFF81D5B3),
-    onPrimary = Color(0xFF003827),
-    primaryContainer = Color(0xFF00513B),
-    onPrimaryContainer = Color(0xFF9DF2CE),
-    secondary = Color(0xFFA6CCDF),
-    onSecondary = Color(0xFF093543),
-    secondaryContainer = Color(0xFF254B5B),
-    onSecondaryContainer = Color(0xFFC2E8FB),
-    tertiary = Color(0xFFD6BBFA),
-    onTertiary = Color(0xFF3B255A),
-    tertiaryContainer = Color(0xFF533B72),
-    onTertiaryContainer = Color(0xFFEDDCFF),
-    error = Color(0xFFFFB4AB),
-    onError = Color(0xFF690005),
-    errorContainer = Color(0xFF93000A),
-    onErrorContainer = Color(0xFFFFDAD6),
-    background = Color(0xFF0F1512),
-    onBackground = Color(0xFFDEE4E0),
-    surface = Color(0xFF0F1512),
-    onSurface = Color(0xFFDEE4E0),
-    surfaceVariant = Color(0xFF3F4944),
-    onSurfaceVariant = Color(0xFFBFC9C3),
-    surfaceBright = Color(0xFF353B37),
-    surfaceDim = Color(0xFF0F1512),
-    surfaceContainerLowest = Color(0xFF0A0F0D),
-    surfaceContainerLow = Color(0xFF171D1A),
-    surfaceContainer = Color(0xFF1B211E),
-    surfaceContainerHigh = Color(0xFF252B28),
-    surfaceContainerHighest = Color(0xFF303633),
-    outline = Color(0xFF89938E),
-    outlineVariant = Color(0xFF3F4944),
-    inverseSurface = Color(0xFFDEE4E0),
-    inverseOnSurface = Color(0xFF2C322E),
-    inversePrimary = Color(0xFF0A6B4F)
+    primary = Color(0xFF7CD4A7),
+    onPrimary = Color(0xFF08291D),
+    primaryContainer = Color(0xFF184434),
+    onPrimaryContainer = Color(0xFFBEEAD2),
+    secondary = Color(0xFFA6B5AA),
+    onSecondary = Color(0xFF18241C),
+    secondaryContainer = Color(0xFF272E29),
+    onSecondaryContainer = Color(0xFFD6E0D8),
+    tertiary = Color(0xFFBBE35C),
+    onTertiary = Color(0xFF182206),
+    tertiaryContainer = Color(0xFF324016),
+    onTertiaryContainer = Color(0xFFD9F299),
+    error = Color(0xFFF28B82),
+    onError = Color(0xFF4A0E0E),
+    errorContainer = Color(0xFF5C1B1B),
+    onErrorContainer = Color(0xFFF9D6D3),
+    background = Color(0xFF121413),
+    onBackground = Color(0xFFECEDE8),
+    surface = Color(0xFF121413),
+    onSurface = Color(0xFFECEDE8),
+    surfaceVariant = Color(0xFF2C312D),
+    onSurfaceVariant = Color(0xFF9EA39C),
+    surfaceBright = Color(0xFF2E332F),
+    surfaceDim = Color(0xFF0D0F0E),
+    surfaceContainerLowest = Color(0xFF0D0F0E),
+    surfaceContainerLow = Color(0xFF181B19),
+    surfaceContainer = Color(0xFF1F2320),
+    surfaceContainerHigh = Color(0xFF282D29),
+    surfaceContainerHighest = Color(0xFF323833),
+    outline = Color(0xFF7D837C),
+    outlineVariant = Color(0xFF2A2E2B),
+    inverseSurface = Color(0xFFECEDE8),
+    inverseOnSurface = Color(0xFF1F2320),
+    inversePrimary = Color(0xFF0F3D2E)
 )
 
 // ── 2. Indigo Mint ─────────────────────────────────────────────────────────────
@@ -502,21 +502,21 @@ internal fun staticColorScheme(palette: AccentPalette, darkTheme: Boolean): Colo
         AccentPalette.COBALT_SLATE -> if (darkTheme) CobaltDarkColorScheme else CobaltLightColorScheme
     }
 
-// ── Accessible Dynamic Financial Semantics (WCAG 2.2 AA in Light & Dark) ───────
+// ── Accessible Dynamic Financial Semantics (Stitch Design System, WCAG AA) ─────
 val ColorScheme.success: Color
-    get() = if (surface.luminance() > 0.5f) Color(0xFF146C2E) else Color(0xFF7CE293)
+    get() = if (surface.luminance() > 0.5f) Color(0xFF145A3E) else Color(0xFF7CD4A7)
 
 val ColorScheme.warning: Color
-    get() = if (surface.luminance() > 0.5f) Color(0xFF8A5000) else Color(0xFFFFB960)
+    get() = if (surface.luminance() > 0.5f) Color(0xFF875900) else Color(0xFFDFAD46)
 
 val ColorScheme.financialPositive: Color
-    get() = if (surface.luminance() > 0.5f) Color(0xFF146C2E) else Color(0xFF7CE293)
+    get() = if (surface.luminance() > 0.5f) Color(0xFF145A3E) else Color(0xFF7CD4A7)
 
 val ColorScheme.financialNegative: Color
-    get() = if (surface.luminance() > 0.5f) Color(0xFFBA1A1A) else Color(0xFFFFB4AB)
+    get() = if (surface.luminance() > 0.5f) Color(0xFFA62626) else Color(0xFFF28B82)
 
 val ColorScheme.financialPositiveContainer: Color
-    get() = if (surface.luminance() > 0.5f) Color(0xFFC2F1CA) else Color(0xFF0F5223)
+    get() = if (surface.luminance() > 0.5f) Color(0xFFD8EFE2) else Color(0xFF184434)
 
 val ColorScheme.financialNegativeContainer: Color
-    get() = if (surface.luminance() > 0.5f) Color(0xFFFFDAD6) else Color(0xFF93000A)
+    get() = if (surface.luminance() > 0.5f) Color(0xFFF9E2E2) else Color(0xFF5C1B1B)

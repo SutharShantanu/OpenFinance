@@ -117,6 +117,33 @@ class DatabaseMigrationTest {
             ).forEach { expected ->
                 assertTrue("Missing index $expected", expected in indexNames)
             }
+
+            // Verify v7 EPF/EPS columns exist and default cleanly.
+            val salaryCols = mutableSetOf<String>()
+            roomDb.openHelper.readableDatabase.query("PRAGMA table_info(salary_records)").use { c ->
+                val nameIdx = c.getColumnIndexOrThrow("name")
+                while (c.moveToNext()) salaryCols += c.getString(nameIdx)
+            }
+            assertTrue("employeeEpfPaise" in salaryCols)
+            assertTrue("employerEpfPaise" in salaryCols)
+            assertTrue("epsPaise" in salaryCols)
+
+            // Verify v8 card archival & loan status columns exist and default cleanly.
+            val cardCols = mutableSetOf<String>()
+            roomDb.openHelper.readableDatabase.query("PRAGMA table_info(credit_cards)").use { c ->
+                val nameIdx = c.getColumnIndexOrThrow("name")
+                while (c.moveToNext()) cardCols += c.getString(nameIdx)
+            }
+            assertTrue("isArchived" in cardCols)
+            assertEquals(false, dao.getCreditCardsOnce().single().isArchived)
+
+            val loanCols = mutableSetOf<String>()
+            roomDb.openHelper.readableDatabase.query("PRAGMA table_info(loans)").use { c ->
+                val nameIdx = c.getColumnIndexOrThrow("name")
+                while (c.moveToNext()) loanCols += c.getString(nameIdx)
+            }
+            assertTrue("status" in loanCols)
+            assertEquals(8, roomDb.openHelper.readableDatabase.version)
         } finally {
             roomDb.close()
         }

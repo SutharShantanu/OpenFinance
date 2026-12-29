@@ -115,8 +115,8 @@ fun TransactionEditorSheet(
     val canReclassifyType = initialTransaction != null && initialTransaction.source != TransactionSource.MANUAL.name
     var selectedType by remember {
         mutableStateOf(
-            if (isManualCreation) TransactionType.EXPENSE
-            else initialTransaction?.let { runCatching { TransactionType.valueOf(it.type) }.getOrNull() } ?: TransactionType.EXPENSE
+            if (isManualCreation) initialType
+            else initialTransaction?.let { runCatching { TransactionType.valueOf(it.type) }.getOrNull() } ?: initialType
         )
     }
     var amountText by remember {
@@ -908,6 +908,11 @@ fun TransactionEditorSheet(
                         tagsCsv = tags.joinToString(","),
                         warrantyUntilMillis = if (selectedType == TransactionType.EXPENSE) warrantyUntilMillis else null
                     )
+                    val validation = com.example.domain.engine.LedgerValidator.validateTransaction(entity)
+                    if (validation is com.example.domain.engine.LedgerValidationResult.Invalid) {
+                        errorMsg = validation.message
+                        return@Button
+                    }
                     if (onSaveWithSplits != null) {
                         onSaveWithSplits(entity, resolvedSplits)
                     } else {
@@ -920,7 +925,7 @@ fun TransactionEditorSheet(
                     .heightIn(min = 50.dp)
                     .testTag("tx_save_button")
             ) {
-                Text(if (isManualCreation) "Save Expense" else "Update Transaction")
+                Text(if (isManualCreation) "Save ${selectedType.label}" else "Update Transaction")
             }
         }
     }

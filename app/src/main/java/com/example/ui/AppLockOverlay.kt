@@ -117,11 +117,17 @@ fun PinBoxes(
 fun AppLockOverlay(
     onVerifyPin: (String, onResult: (Boolean, String?) -> Unit) -> Unit,
     /** Shown as a fingerprint button only when the user turned on fingerprint unlock in Settings. */
-    onBiometric: (() -> Unit)? = null
+    onBiometric: (() -> Unit)? = null,
+    /**
+     * Fails closed: triggers Android device-credential verification before removing the App Lock PIN.
+     * Null when device-credential verification is unavailable on the current OS version.
+     */
+    onRecoverWithDeviceCredential: (() -> Unit)? = null
 ) {
     var pinInput by remember { mutableStateOf("") }
     var errorMsg by remember { mutableStateOf<String?>(null) }
     var errorPulse by remember { mutableStateOf(0) }
+    var showRecoveryDialog by remember { mutableStateOf(false) }
     val haptic = rememberHaptics()
 
     Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
@@ -183,6 +189,64 @@ fun AppLockOverlay(
                 Spacer(Modifier.height(6.dp))
                 Text("Use fingerprint", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
+            Spacer(Modifier.height(20.dp))
+            androidx.compose.material3.TextButton(
+                onClick = { showRecoveryDialog = true },
+                modifier = Modifier.heightIn(min = 48.dp)
+            ) {
+                Text("Forgot PIN?")
+            }
         }
+    }
+
+    if (showRecoveryDialog) {
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { showRecoveryDialog = false },
+            title = { Text("App Lock PIN recovery") },
+            text = {
+                Text(
+                    buildString {
+                        append("Your 4-digit PIN does not encrypt your database or your .ofbak backup files. ")
+                        if (onRecoverWithDeviceCredential != null) {
+                            append("Verify your phone's screen lock (biometric or device passcode) to remove the OpenFinance PIN. ")
+                        } else {
+                            append("To recover access without your PIN, clear OpenFinance storage in Android Settings → Apps and restore from a saved .ofbak backup. ")
+                        }
+                        append("External backups you saved are never deleted.")
+                    },
+                    style = MaterialTheme.typography.bodyMedium
+                )
+            },
+            confirmButton = {
+                if (onRecoverWithDeviceCredential != null) {
+                    Button(
+                        onClick = {
+                            showRecoveryDialog = false
+                            onRecoverWithDeviceCredential()
+                        },
+                        modifier = Modifier.heightIn(min = 48.dp)
+                    ) {
+                        Text("Verify device lock")
+                    }
+                } else {
+                    Button(
+                        onClick = { showRecoveryDialog = false },
+                        modifier = Modifier.heightIn(min = 48.dp)
+                    ) {
+                        Text("Got it")
+                    }
+                }
+            },
+            dismissButton = if (onRecoverWithDeviceCredential != null) {
+                {
+                    androidx.compose.material3.TextButton(
+                        onClick = { showRecoveryDialog = false },
+                        modifier = Modifier.heightIn(min = 48.dp)
+                    ) {
+                        Text("Cancel")
+                    }
+                }
+            } else null
+        )
     }
 }

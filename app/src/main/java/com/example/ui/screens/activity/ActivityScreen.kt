@@ -378,6 +378,7 @@ fun ActivityScreen(
                             onTypeFilterChange = { t -> viewModel.updateFilters { it.copy(typeFilter = t) } },
                             onSortChange = { s -> viewModel.updateFilters { it.copy(sortOption = s) } },
                             onAccountFilterChange = { id -> viewModel.updateFilters { it.copy(accountFilterId = id) } },
+                            onSourceFilterChange = { src -> viewModel.updateFilters { it.copy(sourceFilter = src) } },
                             onTagFilterChange = { tag -> viewModel.updateFilters { it.copy(tagFilter = if (it.tagFilter == tag) null else tag) } },
                             onClearFilters = { viewModel.clearFilters() },
                             onCreateExpense = { creatingType = TransactionType.EXPENSE }
@@ -649,16 +650,32 @@ fun ActivityScreen(
                     warrantyUntilMillis = tx.warrantyUntilMillis
                 )
 
-                androidx.compose.material3.FilledTonalButton(
-                    onClick = {
-                        iouPrefillTx = tx
-                        inspectingTx = null
-                        showAddDebtDialog = true
-                    },
-                    shapes = appButtonShapes(),
-                    modifier = Modifier.fillMaxWidth()
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    Text("Track Friend IOU from this entry")
+                    androidx.compose.material3.FilledTonalButton(
+                        onClick = {
+                            haptic(ExpressiveHaptic.Confirm)
+                            viewModel.duplicateTransaction(tx)
+                            inspectingTx = null
+                        },
+                        shapes = appButtonShapes(),
+                        modifier = Modifier.weight(1f).heightIn(min = 48.dp)
+                    ) {
+                        Text("Duplicate")
+                    }
+                    androidx.compose.material3.FilledTonalButton(
+                        onClick = {
+                            iouPrefillTx = tx
+                            inspectingTx = null
+                            showAddDebtDialog = true
+                        },
+                        shapes = appButtonShapes(),
+                        modifier = Modifier.weight(1f).heightIn(min = 48.dp)
+                    ) {
+                        Text("Track IOU")
+                    }
                 }
 
                 Row(
@@ -931,6 +948,7 @@ private fun TransactionsLedgerTab(
     onTypeFilterChange: (TransactionType?) -> Unit,
     onSortChange: (TransactionSortOption) -> Unit,
     onAccountFilterChange: (String?) -> Unit,
+    onSourceFilterChange: (TransactionSource?) -> Unit = {},
     onTagFilterChange: (String?) -> Unit,
     onClearFilters: () -> Unit,
     onCreateExpense: () -> Unit
@@ -1044,6 +1062,7 @@ private fun TransactionsLedgerTab(
                     shape = CircleShape
                 )
                 if (state.filters.typeFilter != null || state.filters.accountFilterId != null ||
+                    state.filters.sourceFilter != null ||
                     state.filters.tagFilter != null ||
                     state.filters.uncategorizedOnly || state.filters.startDateMillis != null ||
                     state.filters.searchQuery.isNotBlank()
@@ -1089,6 +1108,26 @@ private fun TransactionsLedgerTab(
                             selected = state.filters.sortOption,
                             onSelect = onSortChange
                         )
+                        Text("SOURCE", style = ExpressiveTextStyles.eyebrow, color = MaterialTheme.colorScheme.primary)
+                        Row(
+                            modifier = Modifier.horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            FilterChip(
+                                selected = state.filters.sourceFilter == null,
+                                onClick = { onSourceFilterChange(null) },
+                                label = { Text("All sources") },
+                                shape = CircleShape
+                            )
+                            TransactionSource.entries.forEach { src ->
+                                FilterChip(
+                                    selected = state.filters.sourceFilter == src,
+                                    onClick = { onSourceFilterChange(if (state.filters.sourceFilter == src) null else src) },
+                                    label = { Text(src.label) },
+                                    shape = CircleShape
+                                )
+                            }
+                        }
                         if (state.accounts.isNotEmpty()) {
                             Text("ACCOUNT", style = ExpressiveTextStyles.eyebrow, color = MaterialTheme.colorScheme.primary)
                             Row(

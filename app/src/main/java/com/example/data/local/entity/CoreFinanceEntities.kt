@@ -103,6 +103,7 @@ data class CreditCardEntity(
     val minimumDuePaise: Long = 0L,
     val manualOutstandingAdjustmentPaise: Long = 0L,
     val lastStatementMillis: Long? = null,
+    val isArchived: Boolean = false,
     val isDemoData: Boolean = false,
     val createdAt: Long = System.currentTimeMillis(),
     val updatedAt: Long = System.currentTimeMillis(),
@@ -133,6 +134,7 @@ data class LoanEntity @Ignore constructor(
     val revision: Int = 1,
     val isDeleted: Boolean = false,
     val verifiedAsOfMillis: Long? = null,
+    val status: String = "ACTIVE",
     /** Populated from confirmed debits by the DAO; backups carry the links on the transactions. */
     @field:Ignore @Transient val installmentPayments: Map<Int, TransactionEntity>? = null
 ) {
@@ -158,10 +160,11 @@ data class LoanEntity @Ignore constructor(
         revision: Int,
         isDeleted: Boolean,
         verifiedAsOfMillis: Long?,
+        status: String
     ) : this(
         id, name, lender, loanType, originalPrincipalPaise, verifiedOutstandingPaise, interestRateBps,
         rateType, emiAmountPaise, startDateMillis, tenureMonths, paidInstallments, paymentDayOfMonth,
-        linkedAccountId, isDemoData, createdAt, updatedAt, revision, isDeleted, verifiedAsOfMillis, null
+        linkedAccountId, isDemoData, createdAt, updatedAt, revision, isDeleted, verifiedAsOfMillis, status, null
     )
 
     fun isInstallmentPaid(number: Int): Boolean =
