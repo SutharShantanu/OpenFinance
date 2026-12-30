@@ -963,8 +963,6 @@ class SettingsViewModel(
         }
     }
 
-    suspend fun exportJsonBackup(): String = repo.exportJsonBackupString(plainText = true)
-    suspend fun exportCsv(): String = repo.exportCsvString()
 
     fun showStatusMessage(msg: String) {
         messageFlow.value = msg

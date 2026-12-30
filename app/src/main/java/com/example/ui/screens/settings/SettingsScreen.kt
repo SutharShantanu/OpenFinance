@@ -185,8 +185,11 @@ private enum class SettingsSection(
 fun SettingsScreen(
     viewModel: SettingsViewModel,
     dataViewModel: com.example.ui.screens.data.DataViewModel,
+    reportsViewModel: com.example.ui.screens.data.ReportsViewModel,
     openAiConfigImmediately: Boolean = false,
     onConsumedAiShortcut: () -> Unit = {},
+    openReportsImmediately: Boolean = false,
+    onConsumedReportsShortcut: () -> Unit = {},
     openSalaryImmediately: Boolean = false,
     onConsumedSalaryShortcut: () -> Unit = {},
     openAccountsImmediately: Boolean = false,
@@ -221,6 +224,13 @@ fun SettingsScreen(
             showAiConfig = true
             activeSection = SettingsSection.DETECTION
             onConsumedAiShortcut()
+        }
+    }
+
+    LaunchedEffect(openReportsImmediately) {
+        if (openReportsImmediately) {
+            openData("reports")
+            onConsumedReportsShortcut()
         }
     }
 
@@ -305,38 +315,6 @@ fun SettingsScreen(
         }
     }
 
-    val exportJsonLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.CreateDocument("application/json")
-    ) { uri: Uri? ->
-        uri?.let {
-            scope.launch {
-                val json = viewModel.exportJsonBackup()
-                val ok = withContext(Dispatchers.IO) {
-                    runCatching {
-                        context.contentResolver.openOutputStream(uri)!!.use { out -> out.write(json.toByteArray()) }
-                    }.isSuccess
-                }
-                viewModel.showStatusMessage(if (ok) "JSON backup exported." else "Failed to export JSON.")
-            }
-        }
-    }
-
-    val exportCsvLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.CreateDocument("text/csv")
-    ) { uri: Uri? ->
-        uri?.let {
-            scope.launch {
-                val csv = viewModel.exportCsv()
-                val ok = withContext(Dispatchers.IO) {
-                    runCatching {
-                        context.contentResolver.openOutputStream(uri)!!.use { out -> out.write(csv.toByteArray()) }
-                    }.isSuccess
-                }
-                viewModel.showStatusMessage(if (ok) "CSV ledger exported." else "Failed to export CSV.")
-            }
-        }
-    }
-
     val notifPermissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
     ) { granted ->
@@ -385,6 +363,7 @@ fun SettingsScreen(
                         state = state,
                         viewModel = viewModel,
                         dataViewModel = dataViewModel,
+                        reportsViewModel = reportsViewModel,
                         dataStart = dataStart to dataVisit,
                         onOpenDrive = { activeSection = SettingsSection.SECURITY },
                         showBack = false,
@@ -409,8 +388,6 @@ fun SettingsScreen(
                         onExportEncrypted = { showBackupExportPassphrase = true },
                         onExportOfbak = { openData("create") },
                         onRestoreEncrypted = { openData("select") },
-                        onExportCsv = { exportCsvLauncher.launch("openfinance_export.csv") },
-                        onExportJson = { exportJsonLauncher.launch("openfinance_full.json") },
                         onOpenOnboarding = onOpenOnboarding,
                         modifier = Modifier
                             .weight(0.58f)
@@ -450,6 +427,7 @@ fun SettingsScreen(
                             state = state,
                             viewModel = viewModel,
                             dataViewModel = dataViewModel,
+                            reportsViewModel = reportsViewModel,
                             dataStart = dataStart to dataVisit,
                             onOpenDrive = { activeSection = SettingsSection.SECURITY },
                             showBack = true,
@@ -474,8 +452,6 @@ fun SettingsScreen(
                             onExportEncrypted = { showBackupExportPassphrase = true },
                             onExportOfbak = { openData("create") },
                             onRestoreEncrypted = { openData("select") },
-                            onExportCsv = { exportCsvLauncher.launch("openfinance_export.csv") },
-                            onExportJson = { exportJsonLauncher.launch("openfinance_full.json") },
                             onOpenOnboarding = onOpenOnboarding,
                             modifier = Modifier
                                 .fillMaxSize()
@@ -939,6 +915,7 @@ private fun SettingsDetailPane(
     state: SettingsUiState,
     viewModel: SettingsViewModel,
     dataViewModel: com.example.ui.screens.data.DataViewModel,
+    reportsViewModel: com.example.ui.screens.data.ReportsViewModel,
     dataStart: Pair<String, Int>,
     onOpenDrive: () -> Unit,
     showBack: Boolean,
@@ -959,8 +936,6 @@ private fun SettingsDetailPane(
     onExportEncrypted: () -> Unit,
     onExportOfbak: () -> Unit = {},
     onRestoreEncrypted: () -> Unit,
-    onExportCsv: () -> Unit,
-    onExportJson: () -> Unit,
     onOpenOnboarding: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
@@ -980,8 +955,8 @@ private fun SettingsDetailPane(
     if (section == SettingsSection.IMPORT_EXPORT) {
         androidx.compose.runtime.key(dataStart) {
             com.example.ui.screens.data.DataScreen(
-                dataViewModel, if (showBack) onBack else null,
-                com.example.ui.screens.data.DataActions(onExportCsv, onExportJson, onExportEncrypted, onOpenDrive, viewModel::showStatusMessage), modifier, dataStart.first
+                dataViewModel, reportsViewModel, if (showBack) onBack else null,
+                com.example.ui.screens.data.DataActions(onExportEncrypted, onOpenDrive, viewModel::showStatusMessage), modifier, dataStart.first
             )
         }
         return

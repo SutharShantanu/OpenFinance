@@ -216,6 +216,8 @@ object ReportEngine {
         val splitsByTx = splits.filter { !it.isDeleted }.groupBy { it.transactionId }
         val catTotals = mutableMapOf<String?, Long>()
         for (tx in filtered) {
+            // Same rule as the monthly cash flow, so a one-month report shows the same figures as Insights.
+            if (tx.categoryId in AccountingEngine.TRANSFER_ONLY_CATEGORIES) continue
             when (tx.type) {
                 TransactionType.INCOME.name -> income += tx.amountPaise
                 TransactionType.EXPENSE.name -> {

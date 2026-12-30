@@ -2502,11 +2502,8 @@ class FinanceRepository(
     }
 
     suspend fun exportCsvString(): String {
-        return CsvStatementEngine.exportTransactionsCsv(
-            transactions = dao.getTransactionsOnce(),
-            accounts = dao.getAccountsOnce(),
-            categories = dao.getCategoriesOnce()
-        )
+        val all = backupPayload()
+        return com.example.domain.engine.RecordExport.rows(com.example.domain.engine.ExportKind.TRANSACTIONS, all).let { (header, rows) -> com.example.domain.engine.Csv.table(header, rows) }
     }
 
     suspend fun processOutboxDryRun() {

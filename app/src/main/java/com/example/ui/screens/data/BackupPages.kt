@@ -199,9 +199,8 @@ internal fun BackupOverviewPage(
         item { LinkRow("Google Drive backup", "Encrypted copy of your records in your own Drive, without documents", "backup_drive", actions.openDrive) }
         item { StitchSectionHeader("Move data in and out", modifier = Modifier.padding(top = 16.dp)); StitchHairline() }
         item { LinkRow("Data import", "Bank statement CSV, with checks before anything is added", "import_csv") { go("import") } }
-        item { LinkRow("Export transactions (CSV)", "Opens in Excel or Google Sheets. Not encrypted.", "export_csv", actions.exportCsv) }
-        item { LinkRow("Export everything (JSON)", "All records as readable text. Not encrypted.", "export_json", actions.exportJson) }
-        item { LinkRow("Export legacy backup (.pwbackup)", "Password-protected, for older OpenFinance versions", "export_legacy", actions.exportLegacy) }
+        item { LinkRow("Data export", "CSV, JSON and PDF. Not encrypted", "data_export") { go("export") } }
+        item { LinkRow("Financial reports", "Monthly, yearly and topic statements", "data_reports") { go("reports") } }
     }
     if (undoing) ConfirmDestructiveDialog("Undo the last restore?", "Everything goes back to how it was before the restore. Changes made since then are lost.", confirmLabel = "Undo restore", onConfirm = { undoing = false; onUndo(); onUndoStarted() }, onDismiss = { undoing = false })
 }

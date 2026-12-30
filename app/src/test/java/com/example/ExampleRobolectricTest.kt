@@ -510,7 +510,7 @@ class ExampleRobolectricTest {
 
         composeTestRule.setContent {
             OpenFinanceTheme(darkTheme = false, dynamicColor = false) {
-                SettingsScreen(viewModel = settingsVm, dataViewModel = dataVm)
+                SettingsScreen(viewModel = settingsVm, dataViewModel = dataVm, reportsViewModel = com.example.ui.screens.data.ReportsViewModel(repo, prefsRepo))
             }
         }
         composeTestRule.waitForIdle()

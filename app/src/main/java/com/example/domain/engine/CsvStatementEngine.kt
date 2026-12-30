@@ -143,7 +143,7 @@ object CsvStatementEngine {
         return file.rows.map { r ->
             val raw = r.cells.filter { it.isNotEmpty() }.joinToString(" | ")
             fun bad(why: String) = ImportRow(r.line, raw, error = why)
-            val date = cell(r, CsvField.DATE)
+            val date = cell(r, CsvField.DATE) + if (file.ownExport) file.header.indexOf("Time").let { r.cells.getOrNull(it) }?.let { " $it" }.orEmpty() else ""
             val at = parseDate(date, plan.datePattern) ?: parseDate(date)
                 ?: return@map bad(if (date.isEmpty()) "No date" else "\"${date.take(24)}\" is not a calendar date")
             val type = cell(r, CsvField.TYPE).lowercase()
@@ -166,7 +166,7 @@ object CsvStatementEngine {
                 }
             }
             ImportRow(
-                r.line, raw, at.first, at.second, paise, moneyIn, cell(r, CsvField.DESCRIPTION).replace(Regex("\\s+"), " ").ifBlank { "CSV entry" },
+                r.line, raw, at.first, at.second, paise, moneyIn, cell(r, CsvField.DESCRIPTION).let { if (it.length > 1 && it[0] == '\'' && it[1] in "=+-@") it.drop(1) else it }.replace(Regex("\\s+"), " ").ifBlank { "CSV entry" },
                 cell(r, CsvField.CATEGORY), cell(r, CsvField.NOTES)
             )
         }
@@ -279,43 +279,7 @@ object CsvStatementEngine {
         return markDuplicates(rows(file, plan), existingTransactions).filter { it.error == null }.map { toDetection(it, categories) }
     }
 
-    fun exportTransactionsCsv(
-        transactions: List<TransactionEntity>,
-        accounts: List<AccountEntity>,
-        categories: List<CategoryEntity>
-    ): String {
-        val accountMap = accounts.associateBy { it.id }
-        val categoryMap = categories.associateBy { it.id }
-        val sb = StringBuilder()
-        sb.appendLine("Date,Type,AmountINR,Account,Category,Merchant,PaymentMethod,Status,Source,Notes")
-        for (tx in transactions.filter { !it.isDeleted }) {
-            val dateStr = DateUtils.formatShortDate(tx.timestampMillis)
-            val amt = MoneyFormatter.paiseToEditableString(tx.amountPaise)
-            val acctName = tx.accountId?.let { accountMap[it]?.name }.orEmpty()
-            val catName = tx.categoryId?.let { categoryMap[it]?.name }.orEmpty()
-            val row = listOf(
-                dateStr,
-                tx.type,
-                amt,
-                acctName,
-                catName,
-                tx.merchant,
-                tx.paymentMethod,
-                tx.status,
-                tx.source,
-                tx.notes
-            ).joinToString(",") { escapeCsv(it) }
-            sb.appendLine(row)
-        }
-        return sb.toString()
-    }
-
-    private fun escapeCsv(value: String): String {
-        val clean = value.replace("\"", "\"\"")
-        return if (clean.contains(',') || clean.contains('"') || clean.contains('\n')) {
-            "\"$clean\""
-        } else {
-            clean
-        }
-    }
+    /** Every transaction as CSV. [read] and [rows] read it back. */
+    fun exportTransactionsCsv(transactions: List<TransactionEntity>, accounts: List<AccountEntity>, categories: List<CategoryEntity>): String =
+        RecordExport.rows(ExportKind.TRANSACTIONS, com.example.data.local.entity.OpenFinanceBackupPayload(transactions = transactions, accounts = accounts, categories = categories)).let { (header, rows) -> Csv.table(header, rows) }
 }

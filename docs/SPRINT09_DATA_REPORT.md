@@ -121,3 +121,51 @@ Rows go to an account, a card, or the review queue as before. Everything is adde
 | Import into a card and into the review queue | PASS for cards in a unit test; review queue NOT TESTED on the emulator | |
 | 175% text | PASS | Emulator |
 | Statements from real banks | NOT TESTED | Column names follow common Indian formats |
+
+Full suite after part B: 306 of 306 tests pass.
+
+## Part C: Export and reports (2026-12-31)
+
+8 Stitch screens are built and 7 were seen on the emulator in light and dark. `export_options` and `report_preview` have no page of their own; their content is on the pages listed here.
+
+### What is new
+
+- Six statements: financial report, income, expenses, budgets, net worth and debts. Each can be saved as PDF or CSV, and the screen, PDF and CSV show the same rows.
+- Period: any of the last twelve months, any April to March year, or any two dates. Income, expense and summary reports can be narrowed to one account or card and one category.
+- Records export: twelve kinds of records as CSV (a zip when several are chosen), everything as JSON, or a PDF summary. The first lines are shown before saving, and the saved file is read back.
+- PDFs print ₹ and names in any script. The older monthly and annual PDFs in Insights stay as they were.
+
+### Problems fixed
+
+- The date-range report counted money lent and borrowed as spending and income, unlike the rest of the app. A one-month report now equals the monthly cash flow.
+- A payee name starting with `=`, `+`, `-` or `@` could run as a formula in a spreadsheet. Such cells are now marked as text.
+- The transaction export now has time, card, second account and tags, and dates as YYYY-MM-DD. An exported file can be imported again.
+
+### Screens
+
+| Stitch screen | Compose | Path | Light | Dark | Screenshots | Differences |
+|---|---|---|---|---|---|---|
+| `data_export_overview` | ReportPages.kt (ExportOverviewPage) | Backup & data → Data export | Yes | Yes | data_export_overview_light.png, data_export_overview_dark.png | Links to reports and both backup formats added |
+| `export_format_selection` | ReportPages.kt (ExportFormatPage) | Data export → Records | Yes | Yes | export_format_selection_light.png, export_format_selection_dark.png | Encrypted archive is on the page before |
+| `export_configuration` | ReportPages.kt (ExportScopePage) | Export format → Continue | Yes | Yes | export_configuration_light.png, export_configuration_dark.png | Period and "leave out transfers" added; documents and preferences only go into an encrypted backup |
+| `export_preview` | ReportPages.kt (ExportFilePage) | Export scope → Preview | Yes | Yes | export_preview_light.png, export_preview_dark.png | none found |
+| `export_complete` | ReportPages.kt (ExportFilePage) | After saving | Yes | Yes | export_complete_light.png, export_complete_dark.png | The place is chosen in the system picker, so no path is shown |
+| `export_progress` | ReportPages.kt (ExportFilePage) | While saving | No | No | none | No percentage. Too quick to capture |
+| `reports_overview` | ReportPages.kt (ReportsOverviewPage) | Backup & data → Financial reports, or Insights → Reports → All reports | Yes | Yes | reports_overview_light.png, reports_overview_dark.png | none found |
+| `monthly_financial_report` | ReportPages.kt (ReportPage) | Financial reports → Monthly financial report | Yes | Yes | monthly_financial_report_light.png, monthly_financial_report_dark.png | Period, account and category filters added; net worth is its own statement |
+
+### Checks
+
+| Check | Result | How |
+|---|---|---|
+| Report totals equal the monthly cash flow, budget and net worth figures | PASS | Unit test; net worth also compared on the emulator |
+| Refunds and split entries land in the right category and add up | PASS | Unit test |
+| Custom dates include both days in full | PASS | Unit test. The date picker was opened on the emulator, but no dates were chosen there |
+| PDF saved, opened and read on a computer | PASS | Emulator |
+| CSV saved from the emulator, and an export read back by the importer | PASS | Emulator and unit test |
+| 175% text | PASS after a fix to the date picker heading; the fix itself was not seen on the emulator | Emulator |
+| Zip with several CSV files, JSON export, filters | Built; NOT TESTED on the emulator. The zip is covered by a UI test up to the preview | |
+
+Net worth and debts are always today's. Past balances are not stored, so there is no statement for an earlier day, and the page says so.
+
+Full suite after part C: 313 of 313 tests pass.

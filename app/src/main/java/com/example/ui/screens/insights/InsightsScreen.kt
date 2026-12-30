@@ -83,6 +83,7 @@ import kotlinx.coroutines.launch
 fun InsightsScreen(
     viewModel: InsightsViewModel,
     onOpenSalarySettings: () -> Unit = {},
+    onOpenReports: () -> Unit = {},
     onOpenPlanning: () -> Unit = {}
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -213,6 +214,7 @@ fun InsightsScreen(
                         onExportJson = ::exportJson,
                         onExportMonthlyPdf = ::exportMonthlyPdf,
                         onExportAnnualPdf = ::exportAnnualPdf,
+                        onOpenReports = onOpenReports,
                         onShareText = { summaryText ->
                             val intent = Intent(Intent.ACTION_SEND).apply {
                                 type = "text/plain"
@@ -286,6 +288,7 @@ private fun OverviewTab(
     onExportJson: () -> Unit,
     onExportMonthlyPdf: () -> Unit,
     onExportAnnualPdf: () -> Unit,
+    onOpenReports: () -> Unit,
     onShareText: (String) -> Unit
 ) {
     val currentFlow = state.monthlyTrend.lastOrNull()
@@ -502,6 +505,7 @@ private fun OverviewTab(
             item {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     SectionHeader(title = "Export & PDF reports")
+                    com.example.ui.screens.salary.LinkRow("All reports", "Choose dates, accounts and categories. Save as PDF or CSV", "insights_all_reports", onOpenReports)
                     ExpressiveSplitButton(
                         primaryLabel = "Monthly PDF Statement",
                         primaryIcon = Icons.Filled.Description,

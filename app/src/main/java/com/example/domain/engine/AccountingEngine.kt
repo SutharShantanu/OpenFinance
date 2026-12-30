@@ -56,6 +56,9 @@ data class MonthlyCashFlowSummary(
 )
 
 object AccountingEngine {
+    /** Money lent, borrowed, settled or moved to PF: neither income nor spending. */
+    val TRANSFER_ONLY_CATEGORIES = setOf("cat_lent", "cat_borrowed", "cat_settlement", "cat_pf")
+
 
     /**
      * Resolves the effective category of a REFUND transaction by inheriting the original
@@ -233,11 +236,10 @@ object AccountingEngine {
         var grossExpense = 0L
         var refunds = 0L
 
-        val transferOnlyCategories = setOf("cat_lent", "cat_borrowed", "cat_settlement", "cat_pf")
         for (tx in transactions) {
             if (tx.isDeleted || tx.status != TransactionStatus.CONFIRMED.name) continue
             if (tx.timestampMillis !in start..end) continue
-            if (tx.categoryId in transferOnlyCategories) continue
+            if (tx.categoryId in TRANSFER_ONLY_CATEGORIES) continue
             val type = runCatching { TransactionType.valueOf(tx.type) }.getOrNull() ?: continue
             when (type) {
                 TransactionType.INCOME -> income += tx.amountPaise

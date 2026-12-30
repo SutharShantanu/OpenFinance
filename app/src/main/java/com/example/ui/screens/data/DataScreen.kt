@@ -21,6 +21,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.domain.engine.ReportKind
 import com.example.platform.backup.BackupTarget
 import com.example.platform.backup.LocalBackups
 import com.example.ui.components.StitchSubHeader
@@ -32,13 +33,12 @@ private val TITLES = mapOf(
     "preferences" to "Backup preferences", "schedule" to "Scheduled backups", "security" to "Backup security", "restore" to "Restore & recovery", "select" to "Select backup",
     "unlock" to "Unlock archive", "preview" to "Restore preview", "conflicts" to "Resolve conflicts", "confirm" to "Confirm restore", "restoring" to "Restoring data",
     "import" to "Data import", "importFile" to "File analysis", "importColumns" to "Column mapping", "importCheck" to "Import validation", "importDuplicates" to "Duplicate review",
-    "importConfirm" to "Confirm import", "importDone" to "Importing records", "importHistory" to "Import history", "importRecord" to "Import details"
+    "importConfirm" to "Confirm import", "importDone" to "Importing records", "importHistory" to "Import history", "importRecord" to "Import details",
+    "reports" to "Financial reports", "export" to "Data export", "exportFormat" to "Export format", "exportScope" to "Export scope", "exportFile" to "Export preview"
 )
 
 /** Things the settings screen still owns. */
 class DataActions(
-    val exportCsv: () -> Unit = {},
-    val exportJson: () -> Unit = {},
     val exportLegacy: () -> Unit = {},
     val openDrive: () -> Unit = {},
     val message: (String) -> Unit = {}
@@ -46,7 +46,7 @@ class DataActions(
 
 /** Backup, restore, import and export. Pages are a back stack of "name" or "name:id"; [start] opens one directly. */
 @Composable
-fun DataScreen(viewModel: DataViewModel, onBack: (() -> Unit)?, actions: DataActions, modifier: Modifier = Modifier, start: String = "") {
+fun DataScreen(viewModel: DataViewModel, reports: ReportsViewModel, onBack: (() -> Unit)?, actions: DataActions, modifier: Modifier = Modifier, start: String = "") {
     val context = LocalContext.current
     val config by viewModel.config.collectAsStateWithLifecycle()
     val contents by viewModel.contents.collectAsStateWithLifecycle()
@@ -56,6 +56,8 @@ fun DataScreen(viewModel: DataViewModel, onBack: (() -> Unit)?, actions: DataAct
     val imports by viewModel.importHistory.collectAsStateWithLifecycle()
     val targets by viewModel.importTargets.collectAsStateWithLifecycle()
     val prefs by viewModel.preferences.collectAsStateWithLifecycle()
+    val reportData by reports.data.collectAsStateWithLifecycle()
+    val export by reports.export.collectAsStateWithLifecycle()
     val saved by viewModel.savedPassphrase.collectAsStateWithLifecycle()
     val checking by viewModel.checking.collectAsStateWithLifecycle()
     val message by viewModel.message.collectAsStateWithLifecycle()
@@ -65,6 +67,7 @@ fun DataScreen(viewModel: DataViewModel, onBack: (() -> Unit)?, actions: DataAct
     LifecycleResumeEffect(config.folderUri) {
         folderOk = viewModel.hasFolderAccess(context, config)
         viewModel.refresh()
+        reports.refresh()
         onPauseOrDispose { }
     }
 
@@ -82,13 +85,15 @@ fun DataScreen(viewModel: DataViewModel, onBack: (() -> Unit)?, actions: DataAct
             busy -> actions.message(when (name) { "progress" -> "Cancel the backup first."; "importDone" -> "Wait until the import is done."; else -> "Wait until the restore is done." })
             name == "progress" || name == "restoring" -> { viewModel.closeRestore(); home() }
             name == "importDone" -> { viewModel.closeImport(); home() }
+            name == "exportFile" -> { reports.close(); stack = if (export.savedAs != null) arrayListOf("") else ArrayList(stack.dropLast(1)) }
             stack.size > 1 -> stack = ArrayList(stack.dropLast(1))
         }
     }
     BackHandler(enabled = stack.size > 1, onBack = pop)
     // The opened archive and any typed password live in memory only, so after a restart these pages start over.
-    LaunchedEffect(here, restore.opened, restore.name, creating, import) {
+    LaunchedEffect(here, restore.opened, restore.name, creating, import, export) {
         when {
+            name == "exportFile" && !export.busy && export.ready == null && export.error == null -> stack = arrayListOf("", "export")
             name in setOf("importFile", "importColumns", "importCheck", "importDuplicates", "importConfirm", "importDone") && import.name.isEmpty() -> stack = arrayListOf("", "import")
             name in setOf("preview", "conflicts", "confirm") && restore.opened == null && !restore.restoring && restore.result == null -> stack = arrayListOf("", "restore")
             name == "unlock" && restore.name.isEmpty() -> stack = arrayListOf("", "restore")
@@ -107,6 +112,7 @@ fun DataScreen(viewModel: DataViewModel, onBack: (() -> Unit)?, actions: DataAct
     }
     // Some file apps label a CSV as plain text or as unknown data.
     val pickCsv = { csv.launch(arrayOf("text/*", "application/csv", "application/vnd.ms-excel", "application/octet-stream")) }
+    val saveExport = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("*/*")) { uri: Uri? -> if (uri != null) reports.save(context, uri) }
     var oneFile by rememberSaveable { mutableStateOf(false) }
     var waiting by remember { mutableStateOf<Pair<String?, Boolean>?>(null) }
     val document = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri: Uri? ->
@@ -133,6 +139,9 @@ fun DataScreen(viewModel: DataViewModel, onBack: (() -> Unit)?, actions: DataAct
             title = when {
                 name == "progress" && creating.result != null -> "Backup verification"
                 name == "progress" && creating.error != null -> "Backup stopped"
+                name == "report" -> ReportKind.valueOf(arg.substringBefore(':')).title
+                name == "exportFile" && export.savedAs != null -> "Export complete"
+                name == "exportFile" && export.busy -> "Exporting data"
                 name == "importDone" && import.result != null -> "Import complete"
                 name == "importDone" && import.error != null -> "Import stopped"
                 name == "restoring" && restore.result != null -> "Restore complete"
@@ -170,6 +179,12 @@ fun DataScreen(viewModel: DataViewModel, onBack: (() -> Unit)?, actions: DataAct
                 "preview" -> RestorePreviewPage(restore, viewModel::setReplace, go)
                 "conflicts" -> ConflictsPage(restore, viewModel::choose) { go("confirm") }
                 "confirm" -> ConfirmRestorePage(restore, { viewModel.restore(); replace("restoring") }) { viewModel.closeRestore(); home() }
+                "reports" -> ReportsOverviewPage(reportData, prefs.hideBalances, go)
+                "report" -> ReportPage(ReportKind.valueOf(arg.substringBefore(':')), arg.substringAfter(':'), reportData, prefs.hideBalances) { s, f -> reports.prepare(s, f); go("exportFile") }
+                "export" -> ExportOverviewPage(go, actions)
+                "exportFormat" -> ExportFormatPage(export, { f -> reports.change { it.copy(format = f) } }) { go("exportScope") }
+                "exportScope" -> ExportScopePage(export, reportData, reports::change) { reports.prepareRecords(); go("exportFile") }
+                "exportFile" -> ExportFilePage(export, { saveExport.launch(export.ready!!.name) }) { reports.close(); home() }
                 "import" -> ImportOverviewPage(imports, pickCsv, { go("restore") }) { go("importHistory") }
                 "importFile" -> ImportFilePage(import, targets, viewModel::setImportPlan, viewModel::setImportTarget, pickCsv, { go("importColumns") }) { viewModel.checkImport(); go("importCheck") }
                 "importColumns" -> ImportColumnsPage(import, viewModel::setImportPlan, pop)

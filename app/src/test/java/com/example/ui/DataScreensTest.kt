@@ -26,6 +26,7 @@ import com.example.platform.backup.LocalBackups
 import com.example.ui.screens.data.DataActions
 import com.example.ui.screens.data.DataScreen
 import com.example.ui.screens.data.DataViewModel
+import com.example.ui.screens.data.ReportsViewModel
 import com.example.ui.theme.OpenFinanceTheme
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
@@ -60,7 +61,8 @@ class DataScreensTest {
         db.dao().upsertTransactions(listOf(tx("t1", 100)))
         val same = { b: ByteArray -> b }
         val vm = DataViewModel(repo, prefs, LocalBackups(context, repo, prefs, same, same))
-        rule.setContent { OpenFinanceTheme(darkTheme = false, dynamicColor = false) { DataScreen(vm, {}, DataActions()) } }
+        val reports = ReportsViewModel(repo, prefs)
+        rule.setContent { OpenFinanceTheme(darkTheme = false, dynamicColor = false) { DataScreen(vm, reports, {}, DataActions()) } }
     }
 
     @After
@@ -156,5 +158,21 @@ class DataScreensTest {
         tap("prefs_schedule", "backup_preferences_page")
         rule.onNodeWithTag("cadence_7").assertIsNotEnabled()
         assertTrue(rule.onAllNodesWithTag("schedule_passphrase").fetchSemanticsNodes().isNotEmpty())
+    }
+
+    @Test
+    fun `an export shows its rows before it can be saved`(): Unit = runBlocking {
+        tap("data_export", "backup_overview")
+        tap("export_records", "export_overview")
+        tap("format_next", "export_format_page")
+        tap("kind_ACCOUNTS", "export_scope_page")
+        tap("scope_next", "export_scope_page")
+        waitFor("export_save")
+        rule.onNodeWithText("2 rows in 2 CSV files").assertExists()
+        rule.onNodeWithContentDescription("Back").performClick()
+        tap("kind_TRANSACTIONS", "export_scope_page")
+        tap("scope_next", "export_scope_page")
+        waitFor("export_save")
+        rule.onNodeWithText("1 row").assertExists()
     }
 }

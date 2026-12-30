@@ -336,6 +336,7 @@ private fun OpenFinanceMainShell(
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentDestination = backStackEntry?.destination
     var openAiInSettings by remember { mutableStateOf(false) }
+    var openReportsInSettings by remember { mutableStateOf(false) }
     var openSalaryInSettings by remember { mutableStateOf(false) }
     var openAccountsInSettings by remember { mutableStateOf(false) }
     var openIousInActivity by remember { mutableStateOf(false) }
@@ -443,6 +444,10 @@ private fun OpenFinanceMainShell(
                         composable<OpenFinanceRoute.Insights> {
                             InsightsScreen(
                                 viewModel = sharedInsightsVm,
+                                onOpenReports = {
+                                    openReportsInSettings = true
+                                    navigateTopLevel(OpenFinanceRoute.Settings)
+                                },
                                 onOpenSalarySettings = {
                                     openSalaryInSettings = true
                                     navigateTopLevel(OpenFinanceRoute.Settings)
@@ -470,6 +475,9 @@ private fun OpenFinanceMainShell(
                             SettingsScreen(
                                 viewModel = vm,
                                 dataViewModel = viewModel(factory = factory),
+                                reportsViewModel = viewModel(factory = factory),
+                                openReportsImmediately = openReportsInSettings,
+                                onConsumedReportsShortcut = { openReportsInSettings = false },
                                 openAiConfigImmediately = openAiInSettings,
                                 onConsumedAiShortcut = { openAiInSettings = false },
                                 openSalaryImmediately = openSalaryInSettings,

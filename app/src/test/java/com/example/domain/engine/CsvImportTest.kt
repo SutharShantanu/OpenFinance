@@ -158,7 +158,7 @@ class CsvImportTest {
         val out = CsvStatementEngine.exportTransactionsCsv(
             listOf(tx("1", "2026-12-01", 640_00L, "Swiggy, \"Blr\""), tx("2", "2026-12-02", 10_00L, "Pay", type = "INCOME"), tx("3", "2026-12-03", 5_00L, "Move", type = "TRANSFER")), emptyList(), emptyList()
         )
-        val r = rows(out)
+        val r = rows(out).reversed() // the export lists the newest first
         assertEquals("Swiggy, \"Blr\"", r[0].merchant)
         assertEquals(listOf(false, true), r.take(2).map { it.moneyIn })
         assertNotNull(r[2].error)
