@@ -243,7 +243,13 @@ object SmsInsightEngine {
             if (!lower.contains("debit card")) {
                 val digits = accountDigitsRegex.find(body.replace(Regex("""(?i)cust(?:omer)?\s*id\s*\S+"""), ""))?.let { m -> m.groupValues[1].ifBlank { m.groupValues[2] } }?.takeLast(4)
                 if (digits != null && digits.length >= 3) {
-                    val key = "$bank|${digits.takeLast(3)}" // "XX321" and "XXXXXXXX4321" are the same account
+                    // "XX321" and "XXXXXXXX4321" are the same account; "XX321" fits neither when 4321 and 9321 both exist.
+                    val known = accounts.filterValues { it.bankName == bank && AccountMatcher.sameDigits(it.digits, digits) }.keys
+                    if (known.size > 1) {
+                        if (transactional) txMessages += msg
+                        continue
+                    }
+                    val key = known.singleOrNull() ?: "$bank|$digits"
                     val prev = accounts[key]
                     val bal = balanceRegex.find(body)?.let { m -> m.groupValues[1].ifBlank { m.groupValues[2] } }
                         ?.takeIf { it.isNotBlank() }?.let(MoneyFormatter::parseRupeesToPaise)
@@ -260,10 +266,10 @@ object SmsInsightEngine {
         }
 
         // A UPI app of one bank can report another bank's account ("SBI UPI User, ur A/cX1234");
-        // keep only the most recently seen owner of the same digits.
+        // that app never states a balance, so banks that do are real owners. Without any, keep the most recent.
         val dedupedAccounts = accounts.values
             .groupBy { it.digits.takeLast(4) }
-            .map { (_, same) -> same.maxBy { it.lastSeenMillis } }
+            .flatMap { (_, same) -> same.filter { it.balancePaise != null }.ifEmpty { listOf(same.maxBy { it.lastSeenMillis }) } }
 
         // A statement whose due date passed long ago says nothing about today's bill (the bank stopped
         // sending SMS statements); fall back to spends since the last payment.

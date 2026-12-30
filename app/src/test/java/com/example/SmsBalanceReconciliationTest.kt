@@ -54,7 +54,7 @@ class SmsBalanceReconciliationTest {
     @Test
     fun latestSmsBalanceOverridesStaleReconciledProvenance() = runBlocking {
         val account = AccountEntity(
-            id = "acct-hdfc",
+            id = "sms-test-hdfc",
             name = "HDFC Bank ••1423",
             type = AccountType.SAVINGS.name,
             institution = "HDFC Bank",
@@ -95,7 +95,7 @@ class SmsBalanceReconciliationTest {
         val cardSpendAt = now - 24 * 3_600_000L
         db.dao().upsertAccount(
             AccountEntity(
-                id = "acct-hdfc",
+                id = "sms-test-hdfc",
                 name = "HDFC Bank ••1423",
                 type = AccountType.SAVINGS.name,
                 institution = "HDFC Bank",
@@ -119,7 +119,7 @@ class SmsBalanceReconciliationTest {
                 amountPaise = 59_500L,
                 type = TransactionType.EXPENSE.name,
                 timestampMillis = cardSpendAt,
-                accountId = "acct-hdfc",
+                accountId = "sms-test-hdfc",
                 merchant = "HDFC Bank",
                 source = TransactionSource.SMS_INBOX.name,
                 isReviewed = false
@@ -157,7 +157,7 @@ class SmsBalanceReconciliationTest {
     fun hdfcSharedLimitUnrestrictedLinkingAndYearInReviewMerchantExclusion() = runBlocking {
         repo.ensureDefaultCategories()
         val acct = AccountEntity(
-            id = "acct-hdfc",
+            id = "sms-test-hdfc",
             name = "HDFC Bank ••1423",
             institution = "HDFC Bank",
             lastFourDigits = "1423",
@@ -202,7 +202,7 @@ class SmsBalanceReconciliationTest {
             id = "tx-pay-more",
             amountPaise = 2_000_000L,
             type = TransactionType.TRANSFER.name,
-            accountId = "acct-hdfc",
+            accountId = "sms-test-hdfc",
             destinationAccountId = "acct-other",
             merchant = "CRED BBPS",
             timestampMillis = now - 2 * 86_400_000L

@@ -83,8 +83,9 @@ object WhatsAppBalanceParser {
         if (a != null && b != null) return a == b
         val na = normalize(first)
         val nb = normalize(second)
-        if (na.isBlank() || nb.isBlank()) return false
-        return na == nb || na.contains(nb) || nb.contains(na)
+        // "Bank" alone names no bank, and names are compared as whole words.
+        if (na.isBlank() || nb.isBlank() || na == "bank" || nb == "bank") return false
+        return " $na ".contains(" $nb ") || " $nb ".contains(" $na ")
     }
 
     fun parse(title: String, messageText: String): WhatsAppBankBalance? {

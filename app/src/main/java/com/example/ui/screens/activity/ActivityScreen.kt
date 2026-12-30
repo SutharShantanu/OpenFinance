@@ -334,7 +334,8 @@ fun ActivityScreen(
                         state = state,
                         onQuickApprove = { det ->
                             haptic(ExpressiveHaptic.Confirm)
-                            viewModel.quickApproveDetection(det)
+                            // Without a clear account the user picks one; it is never guessed.
+                            if (viewModel.matchFor(det) == (null to null)) editingDetection = det else viewModel.quickApproveDetection(det)
                         },
                         onEditDetection = { editingDetection = it },
                         onDismissDetection = { det ->
@@ -545,6 +546,7 @@ fun ActivityScreen(
     editingDetection?.let { det ->
         EditApproveDetectionSheet(
             det = det,
+            match = viewModel.matchFor(det),
             accounts = state.accounts,
             cards = state.creditCards,
             categories = state.categories,
@@ -1251,6 +1253,7 @@ private fun CategoriesManagerTab(
 @Composable
 private fun EditApproveDetectionSheet(
     det: DetectionRecordEntity,
+    match: Pair<String?, String?>,
     accounts: List<AccountEntity>,
     cards: List<CreditCardEntity>,
     categories: List<CategoryEntity>,
@@ -1258,24 +1261,9 @@ private fun EditApproveDetectionSheet(
     onDismiss: () -> Unit
 ) {
     val activeAccounts = remember(accounts) { accounts.filter { !it.isArchived } }
-    val hintDigits = remember(det.accountHint) { det.accountHint.filter(Char::isDigit) }
-    val matchedCard = remember(cards, hintDigits, det.sourceLabel) {
-        cards.filter { !it.isDeleted }.firstOrNull { c ->
-            (hintDigits.length >= 2 && c.lastFourDigits.endsWith(hintDigits.takeLast(minOf(3, hintDigits.length)))) &&
-                (hintDigits.length >= 3 || c.bankName.contains(det.sourceLabel, true) || det.sourceLabel.contains(c.bankName, true))
-        }
-    }
-    val matchedAccount = remember(activeAccounts, hintDigits, det.sourceLabel) {
-        if (matchedCard != null) null
-        else activeAccounts.firstOrNull { a ->
-            hintDigits.length >= 3 && a.lastFourDigits.endsWith(hintDigits.takeLast(3))
-        } ?: activeAccounts.firstOrNull { a ->
-            det.sourceLabel.isNotBlank() && (a.institution.contains(det.sourceLabel, true) || det.sourceLabel.contains(a.institution, true))
-        } ?: activeAccounts.firstOrNull()
-    }
     var merchant by remember { mutableStateOf(det.merchant) }
-    var selectedAccountId by remember(matchedAccount) { mutableStateOf(matchedAccount?.id) }
-    var selectedCardId by remember(matchedCard) { mutableStateOf(matchedCard?.id) }
+    var selectedAccountId by remember(det) { mutableStateOf(match.first) }
+    var selectedCardId by remember(det) { mutableStateOf(match.second) }
     var selectedType by remember(det) {
         mutableStateOf(
             when {
@@ -1286,7 +1274,7 @@ private fun EditApproveDetectionSheet(
         )
     }
     var selectedCategoryId by remember { mutableStateOf(det.suggestedCategoryId) }
-    var isCcBillPayment by remember { mutableStateOf(matchedCard != null && selectedType == TransactionType.TRANSFER) }
+    var isCcBillPayment by remember { mutableStateOf(match.second != null && selectedType == TransactionType.TRANSFER) }
     val filteredCats = remember(categories, selectedType) {
         val wantIncome = selectedType == TransactionType.INCOME || selectedType == TransactionType.REFUND
         categories.filter { !it.isArchived && it.type == if (wantIncome) CategoryType.INCOME.name else CategoryType.EXPENSE.name }
@@ -1343,7 +1331,7 @@ private fun EditApproveDetectionSheet(
                 scrollable = true
             )
             if (activeAccounts.isNotEmpty() || cards.isNotEmpty()) {
-                Text("TARGET ACCOUNT OR CARD", style = ExpressiveTextStyles.eyebrow, color = MaterialTheme.colorScheme.primary)
+                Text(if (selectedAccountId == null && selectedCardId == null) "PICK ACCOUNT OR CARD" else "ACCOUNT OR CARD", style = ExpressiveTextStyles.eyebrow, color = MaterialTheme.colorScheme.primary)
                 Row(
                     modifier = Modifier.horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)

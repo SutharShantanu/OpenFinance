@@ -356,27 +356,19 @@ class ActivityViewModel(
     }
 
     fun quickApproveDetection(det: DetectionRecordEntity) {
-        val currentState = uiState.value
-        val activeAccounts = currentState.accounts.filter { !it.isArchived }
-        val digits = det.accountHint.filter { it.isDigit() }
-        val matchedCard = currentState.creditCards.filter { !it.isDeleted }.firstOrNull { c ->
-            digits.length >= 2 &&
-                c.lastFourDigits.endsWith(digits.takeLast(minOf(3, digits.length))) &&
-                (digits.length >= 3 || c.bankName.contains(det.sourceLabel, true) || det.sourceLabel.contains(c.bankName, true))
-        }
-        val matchedAccount = if (matchedCard == null && digits.length >= 3) {
-            activeAccounts.firstOrNull { it.lastFourDigits.endsWith(digits.takeLast(3)) }
-        } else null
-        val fallbackAccountId = matchedAccount?.id ?: activeAccounts.firstOrNull()?.id
-
+        val (accountId, cardId) = matchFor(det)
         approveDetection(
             det = det,
-            accountId = if (matchedCard != null) null else fallbackAccountId,
-            creditCardId = matchedCard?.id,
+            accountId = accountId,
+            creditCardId = cardId,
             categoryId = det.suggestedCategoryId,
             merchant = det.merchant
         )
     }
+
+    /** The account or card a detected entry clearly belongs to, as (accountId, cardId). */
+    fun matchFor(det: DetectionRecordEntity): Pair<String?, String?> =
+        com.example.domain.engine.AccountMatcher.matchEntry(det.accountHint, det.sourceLabel, uiState.value.accounts, uiState.value.creditCards)
 
     fun approveDetection(
         det: DetectionRecordEntity,

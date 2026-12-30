@@ -48,6 +48,7 @@ class WhatsAppBalanceImportTest {
                 name = "HDFC Bank ••1423",
                 type = AccountType.SAVINGS.name,
                 institution = "HDFC Bank",
+                createdAt = now - 86_400_000L,
                 lastFourDigits = "1423",
                 openingBalancePaise = 0L,
                 balanceProvenance = BalanceProvenance.CALCULATED.name

@@ -191,7 +191,7 @@ object BankDiscoveryEngine {
                 ifscCode = bank?.ifscPrefix.orEmpty(),
                 balancePaise = acc.balancePaise ?: 0L,
                 simCarrier = sim.carrierName,
-                isAlreadyLinked = existingAccounts.any { it.lastFourDigits.endsWith(acc.digits.takeLast(3)) }
+                isAlreadyLinked = existingAccounts.any { AccountMatcher.isSameAccount(it, acc.bankName, acc.digits) }
             )
         }
     }

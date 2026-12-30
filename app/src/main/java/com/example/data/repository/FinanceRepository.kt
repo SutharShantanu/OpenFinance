@@ -41,6 +41,8 @@ import com.example.domain.engine.canLinkPayment
 import com.example.domain.engine.installmentNear
 import com.example.domain.engine.LoanEmiCalculator
 import com.example.domain.engine.TransactionParserEngine
+import com.example.domain.engine.AccountEngine
+import com.example.domain.engine.AccountMatcher
 import com.example.domain.engine.AccountingEngine
 import com.example.domain.engine.SmsInsightEngine
 import com.example.domain.engine.SmsInsights
@@ -236,6 +238,7 @@ class FinanceRepository(
     /**
      * Saves account details together with the balance the user sees. A new account opens with [balancePaise]; for an
      * existing one a changed balance becomes a dated adjustment entry, so earlier entries and balances stay as they were.
+     * Bank messages older than this moment no longer change it; see [AccountMatcher].
      */
     suspend fun saveAccountWithBalance(account: AccountEntity, balancePaise: Long) = runInTransaction {
         val stored = dao.getAccountsOnce().firstOrNull { it.id == account.id }
@@ -245,6 +248,9 @@ class FinanceRepository(
             saveAccount(account)
             val delta = balancePaise - AccountingEngine.computeAccountBalancePaise(stored, dao.getTransactionsOnce())
             if (delta != 0L) recordBalanceAdjustment(account.id, delta, "Balance corrected by you")
+            if (AccountMatcher.keepsManualBalance(account) && !AccountMatcher.keepsManualBalance(stored)) {
+                prefsRepo.recordConfirmedBalanceTimestamp(account.id, System.currentTimeMillis())
+            }
         }
     }
 
@@ -290,29 +296,19 @@ class FinanceRepository(
     /** Finds the one active account a bank WhatsApp balance belongs to, or null when ambiguous. */
     suspend fun matchAccountForWhatsAppBalance(bankName: String, digits: String): AccountEntity? {
         val accounts = dao.getAccountsOnce().filter { !it.isArchived && !it.isDeleted }
-        val sameBank = accounts.filter {
-            it.institution.isNotBlank() && WhatsAppBalanceParser.bankNamesMatch(it.institution, bankName)
-        }
         val tail = digits.filter { it.isDigit() }.takeLast(4)
-        if (tail.length >= 3) {
-            val digitsTail = tail.takeLast(3)
-            val matching = accounts.filter { it.lastFourDigits.isNotBlank() && it.lastFourDigits.endsWith(digitsTail) }
-            val bankMatch = matching.filter { it in sameBank }
-            if (bankMatch.isNotEmpty()) return bankMatch.singleOrNull()
-            // A manually added account may not have an institution yet; only use that as a fallback
-            // when the named bank has no competing accounts.
-            return matching.filter { it.institution.isBlank() }.singleOrNull()
-        }
-        return sameBank.singleOrNull()
+        return if (tail.length >= 3) AccountMatcher.findUnique(accounts, bankName, tail)
+        else accounts.filter { AccountMatcher.sameBank(it, bankName) }.singleOrNull()
     }
 
     /** Applies a balance snapshot at [timestampMillis] without undoing transactions after it or regressing a newer snapshot. */
     suspend fun applyConfirmedBalance(accountId: String, balancePaise: Long, timestampMillis: Long): AccountEntity? {
         if (balancePaise < 0L) return null
-        val prevConfirmedAt = prefsRepo.preferences.first().whatsappBalanceTimestamps[accountId]
-        if (prevConfirmedAt != null && timestampMillis <= prevConfirmedAt) return null
         val account = dao.getAccountsOnce().firstOrNull { it.id == accountId } ?: return null
         val transactions = dao.getTransactionsOnce()
+        val messageAt = prefsRepo.preferences.first().whatsappBalanceTimestamps[accountId]
+        if (AccountMatcher.keepsManualBalance(account)) return null
+        if (timestampMillis <= AccountMatcher.balanceKnownAtMillis(account, transactions, messageAt)) return null
         val computedWithoutOffset = AccountingEngine.computeAccountBalancePaise(
             account.copy(reconciliationOffsetPaise = 0L),
             transactions.filter { it.timestampMillis <= timestampMillis }
@@ -1444,7 +1440,7 @@ class FinanceRepository(
             record.suggestedCategoryId != null
 
         if (shouldAutoPost) {
-            val (defaultAccountId, defaultCardId) = matchAccountOrCardByHint(record.accountHint)
+            val (defaultAccountId, defaultCardId) = matchAccountOrCardByHint(record.accountHint, record.sourceLabel)
             runInTransaction {
                 saveTransaction(
                     TransactionEntity(
@@ -1539,36 +1535,9 @@ class FinanceRepository(
         dao.upsertDetection(detection.copy(status = DetectionStatus.DISMISSED.name))
     }
 
-    private suspend fun matchAccountOrCardByHint(hint: String, bankLabel: String = ""): Pair<String?, String?> {
-        val accounts = dao.getAccountsOnce().filter { !it.isArchived && !it.isDeleted }
-        val cards = dao.getCreditCardsOnce().filter { !it.isDeleted }
-        val digits = hint.filter { it.isDigit() }
-        if (digits.length == 2 && bankLabel.isNotBlank()) {
-            val bankCards = cards.filter {
-                it.bankName.contains(bankLabel, ignoreCase = true) ||
-                    bankLabel.contains(it.bankName, ignoreCase = true)
-            }
-            val hit = bankCards.filter { it.lastFourDigits.endsWith(digits) }
-            if (hit.size == 1) return null to hit.first().id
-        }
-        if (digits.length >= 3) {
-            val tail = digits.takeLast(3)
-            // Prefer a same-bank card/account. Only fall back to another bank when its digits are unique.
-            val cardHits = cards.filter { it.lastFourDigits.endsWith(tail) }
-            val matchedCard = cardHits.firstOrNull {
-                bankLabel.isNotBlank() && (it.bankName.contains(bankLabel, true) || bankLabel.contains(it.bankName, true))
-            } ?: cardHits.singleOrNull()
-            if (matchedCard != null) return null to matchedCard.id
-
-            val acctHits = accounts.filter { it.lastFourDigits.endsWith(tail) }
-            val matchedAcct = acctHits.firstOrNull {
-                bankLabel.isNotBlank() && (it.institution.contains(bankLabel, true) || bankLabel.contains(it.institution, true))
-            } ?: acctHits.singleOrNull()
-            if (matchedAcct != null) return matchedAcct.id to null
-        }
-        // No safe match: leave it unassigned rather than corrupting the first account's balance.
-        return null to null
-    }
+    /** No safe match leaves the entry unassigned rather than changing the wrong account's balance. */
+    private suspend fun matchAccountOrCardByHint(hint: String, bankLabel: String): Pair<String?, String?> =
+        AccountMatcher.matchEntry(hint, bankLabel, dao.getAccountsOnce(), dao.getCreditCardsOnce())
 
     /**
      * Reads what bank SMS say about the user's money and mirrors it into the ledger:
@@ -1585,6 +1554,18 @@ class FinanceRepository(
         var emisTouched = 0
         var detectionsAdded = 0
 
+        // Balances the user or a bank message already settled, so older entries found by this scan don't shift them.
+        val settled = run {
+            val stored = dao.getTransactionsOnce()
+            val messageAt = prefsRepo.preferences.first().whatsappBalanceTimestamps
+            dao.getAccountsOnce().associate { account ->
+                val at = AccountMatcher.balanceKnownAtMillis(account, stored, messageAt[account.id])
+                account.id to (at to AccountEngine.balanceAsOfMillis(account, stored, at))
+            }.filterValues { it.first > 0L }
+        }
+        // Accounts whose balance comes from an SMS in this scan, with that SMS's time.
+        val balanceSmsAt = mutableMapOf<String, Long>()
+
         // Entities are mirrored twice: first so new accounts/cards exist for transaction matching,
         // then again so balances reconcile to SMS after the transactions are posted.
         suspend fun mirrorEntities() = runInTransaction {
@@ -1595,12 +1576,17 @@ class FinanceRepository(
             val allAccounts = dao.getAllAccountsIncludingDeleted()
             val existingAccounts = allAccounts.filter { !it.isDeleted }.toMutableList()
             for (acc in insights.accounts.filter { nowMillis - it.lastSeenMillis <= 400 * dayMs }) {
-                val tail = acc.digits.takeLast(3)
-                val sameDigits = allAccounts.filter { it.lastFourDigits.isNotBlank() && it.lastFourDigits.endsWith(tail) }
+                val candidates = allAccounts.filter { AccountMatcher.isSameAccount(it, acc.bankName, acc.digits) }
+                val live = existingAccounts.filter { a -> candidates.any { it.id == a.id } }
+                // Several accounts fit and the message can't say which one: change nothing.
+                if (live.count(AccountMatcher::isTyped) > 1 ||
+                    live.any { a -> live.any { !AccountMatcher.sameDigits(a.lastFourDigits, it.lastFourDigits) } }
+                ) continue
                 // A deleted row still owns the history; reuse it (undeleted) and fold duplicates into it,
-                // otherwise a fresh row would sit frozen at the last SMS balance.
-                var existing = existingAccounts.firstOrNull { it.lastFourDigits.isNotBlank() && it.lastFourDigits.endsWith(tail) }
-                    ?: sameDigits.maxByOrNull { a -> transactions.count { it.accountId == a.id } }?.copy(isDeleted = false)
+                // otherwise a fresh row would sit frozen at the last SMS balance. An account the user typed is always kept.
+                val existing = live.firstOrNull(AccountMatcher::isTyped) ?: live.firstOrNull()
+                    ?: candidates.maxByOrNull { a -> transactions.count { it.accountId == a.id } }?.copy(isDeleted = false)
+                val sameDigits = candidates.filter { existing != null && AccountMatcher.sameDigits(it.lastFourDigits, existing.lastFourDigits) }
                 if (existing != null) {
                     val existingItem = existing
                     val strays = sameDigits.map { it.id }.toSet() - existingItem.id
@@ -1630,13 +1616,15 @@ class FinanceRepository(
                 )
                 if (entity.lastFourDigits.length < acc.digits.length) entity = entity.copy(lastFourDigits = acc.digits)
                 val smsBalance = acc.balancePaise
-                val confirmedAt = confirmedTimestamps[entity.id] ?: 0L
-                // The latest bank SMS is authoritative unless a newer WhatsApp balance snapshot exists.
+                val knownAt = if (existing == null) 0L
+                else AccountMatcher.balanceKnownAtMillis(entity, transactions, confirmedTimestamps[entity.id])
+                // The latest bank SMS is authoritative unless a newer balance was typed, corrected or read from WhatsApp.
                 // RECONCILED was set by old builds and used to freeze the balance forever; treat it like any other discovered balance.
                 if (smsBalance != null &&
-                    entity.balanceProvenance != BalanceProvenance.MANUAL.name &&
-                    acc.balanceAtMillis >= confirmedAt
+                    !AccountMatcher.keepsManualBalance(entity) &&
+                    acc.balanceAtMillis >= knownAt
                 ) {
+                    balanceSmsAt[entity.id] = acc.balanceAtMillis
                     // The SMS balance is a snapshot at that message; later transactions must still move it.
                     val computedWithoutOffset = AccountingEngine.computeAccountBalancePaise(
                         entity.copy(reconciliationOffsetPaise = 0L),
@@ -1962,6 +1950,16 @@ class FinanceRepository(
         }
         reconcileEmiReceipts(insights.paymentReceipts)
         if (toPost.isNotEmpty()) mirrorEntities()
+        runInTransaction {
+            val stored = dao.getTransactionsOnce()
+            for (account in dao.getAccountsOnce()) {
+                if (account.id in balanceSmsAt) continue
+                val (at, before) = settled[account.id] ?: continue
+                val shift = before - AccountEngine.balanceAsOfMillis(account, stored, at)
+                if (shift != 0L) saveAccount(account.copy(reconciliationOffsetPaise = account.reconciliationOffsetPaise + shift))
+            }
+        }
+        balanceSmsAt.forEach { (id, at) -> prefsRepo.recordConfirmedBalanceTimestamp(id, at) }
         applyMerchantRules()
         runCatching { aiCategorize() }
 

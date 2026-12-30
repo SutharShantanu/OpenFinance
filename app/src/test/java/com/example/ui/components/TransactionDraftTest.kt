@@ -122,14 +122,32 @@ class TransactionDraftTest {
     }
 
     @Test
-    fun `account form refuses digits the SMS scan would merge`() {
-        val others = listOf(AccountEntity(id = "x", name = "HDFC", lastFourDigits = "4821"))
-        assertNotNull(accountFormError("New", "9821", 0, null, others))
-        assertNull(accountFormError("HDFC", "4821", 0, "x", others))
-        assertNull(accountFormError("New", "", -500, null, others))
-        assertNotNull(accountFormError("New", "12", 0, null, others))
-        assertNotNull(accountFormError(" ", "", 0, null, others))
-        assertNotNull(accountFormError("New", "", null, null, others))
+    fun `account form refuses what bank messages could not tell apart`() {
+        val others = listOf(AccountEntity(id = "x", name = "Salary", institution = "HDFC Bank", lastFourDigits = "4821"))
+        fun error(name: String, bank: String, digits: String, balance: Long? = 0, id: String? = null) = accountFormError(name, bank, digits, balance, id, others)
+        assertNotNull(error("New", "HDFC", "4821"))
+        assertNull("another bank may use the same digits", error("New", "SBI", "4821"))
+        assertNull(error("New", "HDFC", "9821"))
+        assertNull(error("Salary", "HDFC Bank", "4821", id = "x"))
+        assertNotNull("digits need a bank", error("New", "", "4821"))
+        assertNull(error("New", "", "", -500))
+        assertNotNull(error("New", "HDFC", "12"))
+        assertNotNull(error(" ", "", ""))
+        assertNotNull(error("New", "", "", null))
         assertEquals("-12.50", editableBalance(-1_250))
+    }
+
+    @Test
+    fun `balance note names the newest source`() {
+        val account = AccountEntity(id = "a", name = "A", createdAt = at(2026, 12, 1))
+        fun note(source: com.example.data.local.entity.BalanceProvenance, messageAt: Long?, vararg txs: TransactionEntity) =
+            com.example.ui.screens.accounts.balanceNote(account.copy(balanceProvenance = source.name), txs.toList(), messageAt).substringBefore(",")
+        val typed = com.example.data.local.entity.BalanceProvenance.CALCULATED
+        val linked = com.example.data.local.entity.BalanceProvenance.DISCOVERED
+        val correction = tx(TransactionType.ADJUSTMENT, "a").copy(timestampMillis = at(2026, 12, 10))
+        assertEquals("Entered by you", note(typed, null))
+        assertEquals("From a bank message", note(linked, at(2026, 12, 12), correction))
+        assertEquals("Corrected by you", note(linked, at(2026, 12, 5), correction))
+        assertEquals("Kept manual since 05 Dec", note(com.example.data.local.entity.BalanceProvenance.MANUAL, at(2026, 12, 5)))
     }
 }

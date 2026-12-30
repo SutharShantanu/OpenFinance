@@ -140,7 +140,7 @@ class DetectionPipelineSecurityTest {
         val discovered = BankDiscoveryEngine.scanDeviceSmsForBankAccounts(
             dataSource = source,
             sim = fakeSim,
-            existingAccounts = listOf(AccountEntity(name = "Existing", lastFourDigits = "4321"))
+            existingAccounts = listOf(AccountEntity(name = "Existing", institution = "HDFC Bank", lastFourDigits = "4321"))
         )
         assertEquals(1, discovered.size)
         assertEquals("4321", discovered.first().last4)

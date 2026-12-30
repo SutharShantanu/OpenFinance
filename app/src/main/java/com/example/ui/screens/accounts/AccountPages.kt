@@ -49,7 +49,10 @@ import com.example.data.local.entity.TransactionType
 import com.example.domain.engine.AccountBalanceSummary
 import com.example.domain.engine.AccountEngine
 import com.example.domain.engine.AccountLedgerEntry
+import com.example.domain.engine.AccountMatcher
 import com.example.domain.engine.AccountingEngine
+import com.example.data.local.entity.TransactionEntity
+import com.example.ui.components.StitchSwitchRow
 import com.example.ui.components.ConfirmDestructiveDialog
 import com.example.ui.components.EmptyStateCard
 import com.example.ui.components.StitchAmount
@@ -84,17 +87,32 @@ private fun typeLabel(account: AccountEntity) = AccountType.entries.firstOrNull 
 private fun balanceSource(account: AccountEntity) = when (account.balanceProvenance) {
     BalanceProvenance.DISCOVERED.name -> "Balance from bank messages"
     BalanceProvenance.RECONCILED.name -> "Balance set earlier"
-    BalanceProvenance.MANUAL.name -> "Balance set by you"
-    else -> "Balance from your entries"
+    BalanceProvenance.MANUAL.name -> "Manual balance"
+    else -> "Balance entered by you"
 }
 
-/** Why the account can't be saved, or null. Two accounts with the same digits would be merged by the next SMS scan. */
-internal fun accountFormError(name: String, digits: String, balancePaise: Long?, id: String?, others: List<AccountEntity>): String? = when {
+/** Where the balance came from and when: the newest of a bank message, a correction and the balance first typed in. */
+internal fun balanceNote(account: AccountEntity, transactions: List<TransactionEntity>, messageAt: Long?): String {
+    val correctedAt = AccountMatcher.correctedAtMillis(account, transactions)
+    val manual = AccountMatcher.keepsManualBalance(account)
+    val knownAt = DateUtils.formatFriendlyDateTime(AccountMatcher.balanceKnownAtMillis(account, transactions, messageAt))
+    return when {
+        correctedAt > (messageAt ?: 0L) -> "Corrected by you, $knownAt" + if (manual) " · stays manual" else ""
+        manual -> "Kept manual since $knownAt"
+        AccountMatcher.isTyped(account) -> "Entered by you, $knownAt"
+        messageAt != null -> "From a bank message, $knownAt"
+        else -> balanceSource(account)
+    }
+}
+
+/** Why the account can't be saved, or null. Bank messages can't tell two accounts with the same bank and digits apart. */
+internal fun accountFormError(name: String, bank: String, digits: String, balancePaise: Long?, id: String?, others: List<AccountEntity>): String? = when {
     balancePaise == null -> "Enter the current balance in INR."
     name.isBlank() -> "Give the account a name."
     digits.isNotEmpty() && (digits.length != 4 || !digits.all(Char::isDigit)) -> "Enter exactly the last 4 digits, or leave it empty."
-    digits.isNotEmpty() && others.any { it.id != id && !it.isDeleted && it.lastFourDigits.isNotBlank() && it.lastFourDigits.takeLast(3) == digits.takeLast(3) } ->
-        "Another account already ends in ${digits.takeLast(3)}. Edit that one instead."
+    digits.isNotEmpty() && bank.isBlank() -> "Add the bank name, so messages from other banks can't match these digits."
+    digits.isNotEmpty() && others.any { it.id != id && !it.isDeleted && AccountMatcher.isSameAccount(it, bank, digits) } ->
+        "You already have a $bank account ending in $digits. Edit that one instead."
     else -> null
 }
 
@@ -173,6 +191,7 @@ internal fun AccountFormSheet(
     var bank by remember { mutableStateOf(existing?.institution.orEmpty()) }
     var type by remember { mutableStateOf(existing?.type ?: AccountType.SAVINGS.name) }
     var digits by remember { mutableStateOf(existing?.lastFourDigits.orEmpty()) }
+    var followsBank by remember { mutableStateOf(existing == null || !AccountMatcher.keepsManualBalance(existing)) }
     var error by remember { mutableStateOf<String?>(null) }
     val entered = MoneyFormatter.parseRupeesToPaise(balanceText)
     StitchFormSheet(title = if (existing == null) "Add bank account" else "Edit account", onDismiss = onDismiss) {
@@ -192,8 +211,10 @@ internal fun AccountFormSheet(
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), testTag = "account_digits_input"
             )
         }
+        StitchSwitchRow("Update balance from bank messages", followsBank) { followsBank = it }
         Text(
-            "The digits let OpenFinance match bank SMS to this account. A balance in a later bank SMS replaces the one entered here.",
+            if (followsBank) "Only messages from this bank about these digits count. The newest balance wins, so an older message never replaces the one you enter."
+            else "The balance stays as you set it. Bank messages can still add entries, which move it.",
             style = StitchTextStyles.bodySm, color = MaterialTheme.colorScheme.onSurfaceVariant
         )
         error?.let {
@@ -209,11 +230,16 @@ internal fun AccountFormSheet(
             )
             StitchPillButton("Save account", {
                 // Digits found by an SMS scan can be shorter than four; leave them alone unless edited.
-                val checkedDigits = if (digits == existing?.lastFourDigits) "" else digits
-                error = accountFormError(name, checkedDigits, entered, existing?.id, accounts)
+                val checkedDigits = if (digits == existing?.lastFourDigits && bank.trim() == existing.institution) "" else digits
+                error = accountFormError(name.trim(), bank.trim(), checkedDigits, entered, existing?.id, accounts)
                 if (error == null) {
                     val base = existing ?: AccountEntity(name = name.trim())
-                    onSave(base.copy(name = name.trim(), institution = bank.trim(), type = type, lastFourDigits = digits), entered!!)
+                    val source = when {
+                        !followsBank -> BalanceProvenance.MANUAL.name
+                        AccountMatcher.keepsManualBalance(base) -> BalanceProvenance.CALCULATED.name
+                        else -> base.balanceProvenance
+                    }
+                    onSave(base.copy(balanceProvenance = source, name = name.trim(), institution = bank.trim(), type = type, lastFourDigits = digits), entered!!)
                 }
             }, Modifier.weight(1f).testTag("account_save"))
         }
@@ -287,7 +313,7 @@ fun AccountScreen(
                     modifier = Modifier.testTag("account_details"),
                     contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 32.dp)
                 ) {
-                    item { AccountHead(account, "${account.name}${if (account.isArchived) " · Archived" else ""}", balance, masked, balanceSource(account)) }
+                    item { AccountHead(account, "${account.name}${if (account.isArchived) " · Archived" else ""}", balance, masked, balanceNote(account, state.allTransactions, state.prefs.whatsappBalanceTimestamps[account.id])) }
                     if (months.size > 1) item {
                         StitchTonalBand(modifier = Modifier.padding(top = 20.dp)) {
                             Column(modifier = Modifier.padding(20.dp)) {
@@ -319,7 +345,11 @@ fun AccountScreen(
                         StitchHairline()
                         StitchKeyValue("Account type", typeLabel(account))
                         StitchKeyValue("Counted in net worth", if (account.isArchived) "No, archived" else "Yes")
-                        StitchKeyValue("Bank SMS matching", if (account.lastFourDigits.isBlank()) "Off, no digits saved" else "Ending in ${account.lastFourDigits}")
+                        StitchKeyValue(
+                            "Bank message matching",
+                            if (account.lastFourDigits.isBlank()) "Off, no digits saved" else "${account.institution.ifBlank { account.name }}, ending in ${account.lastFourDigits}"
+                        )
+                        StitchKeyValue("Balance updates", if (AccountMatcher.keepsManualBalance(account)) "Only by you" else "Newest bank message or your correction")
                         if (!account.isArchived) {
                             StitchListRow("Check balance with bank", supporting = "Ask the bank by SMS, WhatsApp or missed call", onClick = { onCheckBalance(account) }, showBottomDivider = true, trailing = { StitchChevron() })
                             StitchListRow("Check balance in UPI app", onClick = onOpenUpi, showBottomDivider = true, trailing = { StitchChevron() })
