@@ -5,18 +5,30 @@
 **Recommended Target:** **Internal Testing / GitHub Pre-Release APK** (NOT public Google Play submission yet)
 
 
-## Outstanding before release (2026-12-30)
+## Outstanding before release (2026-12-31)
 
 These are separate from the Stitch UI milestones. None of them is covered by UI work, and earlier results came from a build made before the redesign.
 
-- [ ] New minified release build with the redesigned UI
-- [ ] Upgrade test from v1.0.52 to that build
-- [ ] Complete record-by-record comparison of the 51-record backup restore, including after a restart
-- [ ] Wrong-password and corrupted-archive rejection on that build (passed on the build made before the redesign)
-- [ ] Merge and Replace restore, with undo, on that build (passed on a debug build on 2026-12-31)
+Checked on 2026-12-31 with a minified build of commit `6a428aa`, locally signed, on the emulator with sample data:
+
+| Check | Result |
+|---|---|
+| Minified release build | PASS |
+| Upgrade over 1.0.53-rc, database v9 to v11, data kept | PASS |
+| Encrypted backup, wrong password refused, Replace restore: 52 of 52 records and all balances equal | PASS |
+| PDF report saved | PASS |
+
+Still open. The checks above have to be repeated on the final build:
+
+- [ ] Upgrade test from the released v1.0.52. The step tested here started from 1.0.53-rc. An unencrypted export made by v1.0.52 does restore completely in the debug build
+- [ ] Corrupted archive on a minified build (passes in unit tests)
+- [ ] Merge restore and undo on a minified build (pass on a debug build)
+- [ ] Encrypted backup, wiped app, restore on a minified build (passes on a debug build: 80 of 80 records, 1 document)
 - [ ] Restore of a backup made on another phone
 - [ ] Google Drive payslip import with a real account
-- [ ] On-screen keyboard, tablet, large text and TalkBack checks for every screen. Done on a debug build for the salary, income, payslip and EPF screens only, and without TalkBack speech
+- [ ] TalkBack speech on every screen
+- [ ] On-screen keyboard on every form, tablet layout and large text for the screens not listed as checked in the sprint reports. Bottom navigation labels are fixed at 175% text
+- [ ] Release signing key
 
 ## 1. Release-Gate Summary
 
