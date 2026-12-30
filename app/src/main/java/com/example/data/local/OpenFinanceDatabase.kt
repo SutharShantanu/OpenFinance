@@ -21,6 +21,7 @@ import com.example.data.local.entity.InvestmentEntity
 import com.example.data.local.entity.LoanEntity
 import com.example.data.local.entity.PayslipRecordEntity
 import com.example.data.local.entity.PersonDebtEntity
+import com.example.data.local.entity.PfAccountEntity
 import com.example.data.local.entity.RecurringPaymentEntity
 import com.example.data.local.entity.SalaryRecordEntity
 import com.example.data.local.entity.SavingsGoalEntity
@@ -48,9 +49,10 @@ import com.example.data.local.entity.TransactionSplitEntity
         IncomeSourceEntity::class,
         IncomeEntryEntity::class,
         PayslipRecordEntity::class,
-        EpfContributionEntity::class
+        EpfContributionEntity::class,
+        PfAccountEntity::class
     ],
-    version = 9,
+    version = 10,
     exportSchema = true
 )
 abstract class OpenFinanceDatabase : RoomDatabase() {
@@ -162,6 +164,16 @@ abstract class OpenFinanceDatabase : RoomDatabase() {
             }
         }
 
+        /** Adds the optional PF account facts and makes the income categories written by v9 builds valid. */
+        val MIGRATION_9_10 = object : Migration(9, 10) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """CREATE TABLE IF NOT EXISTS `pf_accounts` (`id` TEXT NOT NULL, `establishmentName` TEXT NOT NULL, `uanLastFour` TEXT, `openingBalancePaise` INTEGER, `openingBalanceDate` TEXT, `isDemoData` INTEGER NOT NULL, `createdAt` INTEGER NOT NULL, `updatedAt` INTEGER NOT NULL, `revision` INTEGER NOT NULL, `isDeleted` INTEGER NOT NULL, PRIMARY KEY(`id`))"""
+                )
+                repairIncomeCategories(db)
+            }
+        }
+
         internal val ALL_MIGRATIONS: Array<Migration> = arrayOf(
             MIGRATION_1_2,
             MIGRATION_2_3,
@@ -170,7 +182,8 @@ abstract class OpenFinanceDatabase : RoomDatabase() {
             MIGRATION_5_6,
             MIGRATION_6_7,
             MIGRATION_7_8,
-            MIGRATION_8_9
+            MIGRATION_8_9,
+            MIGRATION_9_10
         )
 
         fun getInstance(context: Context): OpenFinanceDatabase {

@@ -18,3 +18,17 @@
 
 ## 4. Duplicate Detection
 Before inserting a ledger transaction on receipt, `IncomeEngine.findPotentialDuplicateTransaction` checks for existing non-deleted `INCOME` transactions with matching `amountPaise`, optional matching `accountId`, and timestamp within `±3 days`. When found, the UI offers **Link existing** instead of posting a duplicate transaction.
+
+## Categories
+
+Every income type files under a built-in category; a test checks all of them.
+
+| Type | Category |
+|---|---|
+| Salary | `cat_salary` |
+| Freelance, Business, Bonus | `cat_freelance` |
+| Interest, Dividends | `cat_interest` |
+| Reimbursement | `cat_refund` |
+| Rental, Other | `cat_other_income` |
+
+One bank entry can be linked to one expected payment only.

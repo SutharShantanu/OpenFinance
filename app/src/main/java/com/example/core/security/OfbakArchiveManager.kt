@@ -66,7 +66,7 @@ object OfbakArchiveManager {
     const val CURRENT_FORMAT_VERSION = 1
     const val CURRENT_PAYLOAD_SCHEMA_VERSION = 3
     const val MAX_SUPPORTED_PAYLOAD_SCHEMA_VERSION = 3
-    const val CURRENT_DB_SCHEMA_VERSION = 9
+    const val CURRENT_DB_SCHEMA_VERSION = 10
     const val KDF_PBKDF2_SHA256 = "PBKDF2WithHmacSHA256"
 
     const val MIN_PASSWORD_LENGTH = 8

@@ -63,7 +63,7 @@ object SalarySlips {
     private val grossRx = Regex("""(?i)(?:gross\s*(?:earnings|salary|pay|total)?|total\s*earnings?)[^\d\n]{0,40}$amount""")
     private val pfRx = Regex("""(?i)(?:provident\s*fund|\bepf\b|\bp\.?f\.?\b)(?:\s*contribution)?[^\d\n]{0,40}$amount""")
 
-    private fun paise(s: String): Long? = s.replace(",", "").toDoubleOrNull()?.let { (it * 100).toLong() }?.takeIf { it > 0 }
+    private fun paise(s: String): Long? = com.example.core.util.MoneyFormatter.parsePositiveRupeesToPaise(s)
 
     fun parse(fileId: String, fileName: String, text: String): SalarySlip? {
         val key = monthKeyFromName(fileName) ?: monthKeyFromName(text.take(600)) ?: return null

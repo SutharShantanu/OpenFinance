@@ -392,7 +392,7 @@ fun StitchSectionHeader(
             style = StitchTextStyles.headlineMd,
             color = MaterialTheme.colorScheme.onSurface,
             modifier = Modifier.weight(1f),
-            maxLines = 1,
+            maxLines = 2,
             overflow = TextOverflow.Ellipsis
         )
         if (actionLabel != null && onActionClick != null) {
@@ -477,7 +477,7 @@ fun StitchListRow(
                     text = title,
                     style = titleStyle,
                     color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1,
+                    maxLines = if (largeText()) 3 else 1,
                     overflow = TextOverflow.Ellipsis
                 )
                 if (!supporting.isNullOrBlank()) {
@@ -486,7 +486,7 @@ fun StitchListRow(
                         text = supporting,
                         style = StitchTextStyles.bodySm,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 2,
+                        maxLines = if (largeText()) 6 else 2,
                         overflow = TextOverflow.Ellipsis
                     )
                 }
@@ -955,11 +955,18 @@ fun StitchFigure(label: String, value: String, modifier: Modifier = Modifier) {
 fun StitchFigure(label: String, paise: Long, masked: Boolean, modifier: Modifier = Modifier) =
     StitchFigure(label, MoneyFormatter.formatPaise(paise, masked), modifier)
 
-/** One fact in a list: label on the left, value on the right. */
+/** True from 140% text size on, where side-by-side values no longer fit and amounts would break mid-number. */
+@Composable
+fun largeText(): Boolean = androidx.compose.ui.platform.LocalDensity.current.fontScale >= 1.4f
+
+/** One fact in a list: label on the left, value on the right; stacked at large text sizes. */
 @Composable
 fun StitchKeyValue(label: String, value: String, color: Color = MaterialTheme.colorScheme.onSurface) {
     Column(modifier = Modifier.semantics(mergeDescendants = true) {}) {
-        Row(
+        if (largeText()) Column(modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp)) {
+            Text(label, style = StitchTextStyles.bodyMd, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(value, style = StitchTextStyles.labelLg, color = color)
+        } else Row(
             modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(16.dp)

@@ -12,7 +12,8 @@ These are separate from the Stitch UI milestones. None of them is covered by UI 
 - [ ] New minified release build with the redesigned UI
 - [ ] Upgrade test from v1.0.52 to that build
 - [ ] Complete record-by-record comparison of the 51-record backup restore, including after a restart
-- [ ] On-screen keyboard, tablet, large text and TalkBack checks
+- [ ] Wrong-password and corrupted-archive rejection on that build (passed on the build made before the redesign)
+- [ ] On-screen keyboard, tablet, large text and TalkBack checks for every screen. Done on a debug build for the salary, income, payslip and EPF screens only, and without TalkBack speech
 
 ## 1. Release-Gate Summary
 

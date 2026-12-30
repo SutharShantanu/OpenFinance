@@ -14,3 +14,12 @@ OpenFinance maintains three separate statutory retirement buckets and **never** 
 - Balances and interest rates are **never** invented; estimated entries must set `isEstimated = true` and are labeled `ESTIMATED` in UI and annual summaries.
 - Manual corrections record an explanation in `auditNote`.
 - Privacy: UAN, Member ID, Member Name, and Date of Birth are never persisted by `EpfoPassbookParser`. `hideBalances` masking applies across all EPF/EPS surfaces including `PfPanel`.
+
+## Opening balance, UAN digits and yearly totals
+
+- The opening balance is a starting point with a date. It is never a contribution and never part of yearly totals.
+- EPF balance = opening balance + employee and employer EPF from the opening month on − withdrawals from that day on. EPS and interest are not included.
+- Recorded months before the opening month stay in the history and count as already inside the opening balance.
+- Without an opening balance no balance is shown.
+- Only the last four UAN digits can be stored. They are shown as `•••• •••• ••42`, never put back on screen, never logged, left out of plain JSON exports and the sync outbox, and never used to unlock anything.
+- Yearly totals run from 1 April to 31 March. A month is reported as missing only between the first recorded month and last month.

@@ -155,7 +155,7 @@ class OpenFinanceEngineTest {
     @Test
     fun `parser ignores OTPs and detects Indian UPI debits and duplicates`() {
         val cats = DemoDataSeeder.defaultCategories()
-        assertEquals(24, cats.size)
+        assertEquals(25, cats.size)
 
         val otp = TransactionParserEngine.parseText(
             "482910 is your OTP for INR 5,000 transaction. Do not share.",

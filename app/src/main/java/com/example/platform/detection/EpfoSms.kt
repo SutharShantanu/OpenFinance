@@ -18,7 +18,7 @@ object EpfoSms {
     private val passbookBalance = Regex("""(?i)balance[^.]{0,60}?\bis\s*rs\.?\s*([\d,]+(?:\.\d+)?)""")
     private val contribution = Regex("""(?i)contribution of rs\.?\s*([\d,]+(?:\.\d+)?)[^.]{0,40}?due month\s*(\d{2})[-/]?(\d{4})""")
 
-    private fun paise(s: String) = ((s.replace(",", "").toDoubleOrNull() ?: 0.0) * 100).toLong()
+    private fun paise(s: String) = com.example.core.util.MoneyFormatter.parseNonNegativeRupeesToPaise(s) ?: 0L
 
     /** [messages] = body to received-at millis, any order. */
     fun parse(messages: List<Pair<String, Long>>): PfSnapshot {

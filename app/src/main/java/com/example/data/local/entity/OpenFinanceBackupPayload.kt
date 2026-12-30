@@ -23,5 +23,7 @@ data class OpenFinanceBackupPayload(
     val incomeSources: List<IncomeSourceEntity> = emptyList(),
     val incomeEntries: List<IncomeEntryEntity> = emptyList(),
     val payslipRecords: List<PayslipRecordEntity> = emptyList(),
-    val epfContributions: List<EpfContributionEntity> = emptyList()
+    val epfContributions: List<EpfContributionEntity> = emptyList(),
+    /** Optional PF account facts; absent in backups made before schema v10. */
+    val pfAccounts: List<PfAccountEntity> = emptyList()
 )

@@ -498,6 +498,25 @@ class SettingsViewModel(
     val epfContributions: StateFlow<List<com.example.data.local.entity.EpfContributionEntity>> = repo.epfContributions
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
+    val pfAccount: StateFlow<com.example.data.local.entity.PfAccountEntity?> = repo.pfAccount
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
+
+    fun savePfAccount(account: com.example.data.local.entity.PfAccountEntity) {
+        viewModelScope.launch {
+            runCatching { repo.savePfAccount(account) }
+                .onSuccess { showStatusMessage("PF details saved.") }
+                .onFailure { showStatusMessage(it.message ?: "Could not save PF details.") }
+        }
+    }
+
+    /** Files an unfiled bank credit as salary, only when the user picks it. The amount and account stay the same. */
+    fun useAsSalaryCredit(tx: TransactionEntity) {
+        viewModelScope.launch {
+            repo.saveTransaction(tx.copy(categoryId = "cat_salary", isReviewed = true))
+            showStatusMessage("Filed under Salary.")
+        }
+    }
+
     val allTransactionsForIncome: StateFlow<List<TransactionEntity>> = repo.transactions
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
@@ -518,7 +537,7 @@ class SettingsViewModel(
                 it.categoryId == "cat_salary" || (isPayDay(it.timestampMillis) && it.categoryId.isNullOrBlank())
             }.groupBy { workedMonth(it.timestampMillis) }
             val bonusCreditsByMonth = incomeTxs.filter {
-                it.categoryId == "cat_freelance" || it.categoryId == "cat_refunds"
+                it.categoryId == "cat_freelance" || it.categoryId == "cat_refund"
             }.groupBy { workedMonth(it.timestampMillis) }
 
             val months = (localSlipByMonth.keys + driveSlipByMonth.keys + salaryCreditsByMonth.keys + bonusCreditsByMonth.keys)
@@ -615,7 +634,11 @@ class SettingsViewModel(
 
     fun savePayslipRecord(record: com.example.data.local.entity.PayslipRecordEntity) {
         viewModelScope.launch {
-            runCatching { repo.savePayslipRecord(record) }
+            runCatching {
+                val path = record.localFilePath
+                check(path == null || java.io.File(path).exists() || payslipRecords.value.any { it.id == record.id }) { "The PDF could not be stored. Import it again." }
+                repo.savePayslipRecord(record)
+            }
                 .onSuccess { showStatusMessage("Payslip record saved for ${record.monthKey}.") }
                 .onFailure { showStatusMessage(it.message ?: "Could not save payslip record.") }
         }
@@ -624,6 +647,7 @@ class SettingsViewModel(
     fun deletePayslipRecord(record: com.example.data.local.entity.PayslipRecordEntity) {
         viewModelScope.launch {
             repo.deletePayslipRecordSoft(record)
+            record.localFilePath?.let { java.io.File(it).delete() }
             showStatusMessage("Payslip removed.")
         }
     }
@@ -636,14 +660,16 @@ class SettingsViewModel(
         context: android.content.Context,
         uri: android.net.Uri,
         password: String = ""
-    ): com.example.data.local.entity.PayslipRecordEntity? = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+    ): Result<com.example.data.local.entity.PayslipRecordEntity> = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
         runCatching {
             val resolver = context.contentResolver
             val displayName = resolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
                 if (c.moveToFirst()) c.getString(0) else null
             } ?: "payslip_${System.currentTimeMillis()}.pdf"
-            val bytes = resolver.openInputStream(uri)?.use { it.readBytes() } ?: return@runCatching null
-            if (bytes.isEmpty()) return@runCatching null
+            val bytes = runCatching { resolver.openInputStream(uri)?.use { it.readBytes() } }.getOrNull()
+                ?: error("The file can't be opened. It may have been moved, or access was withdrawn.")
+            if (bytes.isEmpty()) error("That file is empty.")
+            if (!String(bytes.copyOf(minOf(1024, bytes.size)), Charsets.ISO_8859_1).contains("%PDF")) error("That file isn't a PDF.")
 
             val dir = java.io.File(context.filesDir, "payslips_local").apply { mkdirs() }
             val id = java.util.UUID.randomUUID().toString()
@@ -684,7 +710,12 @@ class SettingsViewModel(
                 isLocked = locked,
                 reviewedByUser = false
             )
-        }.getOrNull()
+        }
+    }
+
+    /** Removes the PDF copied for a draft the user didn't save. */
+    fun discardPayslipDraft(draft: com.example.data.local.entity.PayslipRecordEntity) {
+        if (payslipRecords.value.none { it.localFilePath == draft.localFilePath }) draft.localFilePath?.let { java.io.File(it).delete() }
     }
 
     fun saveEpfContribution(entry: com.example.data.local.entity.EpfContributionEntity) {
@@ -980,7 +1011,7 @@ class SettingsViewModel(
         }
     }
 
-    suspend fun exportJsonBackup(): String = repo.exportJsonBackupString()
+    suspend fun exportJsonBackup(): String = repo.exportJsonBackupString(plainText = true)
     suspend fun exportCsv(): String = repo.exportCsvString()
 
     fun restoreEncryptedBackup(envelope: String, passphrase: String) {

@@ -4,15 +4,16 @@ import com.example.data.local.entity.TransactionEntity
 import com.example.data.local.entity.TransactionType
 import kotlin.math.abs
 
+/** [defaultCategoryId] must be one of the built-in categories; a test checks every kind. */
 enum class IncomeSourceKind(val label: String, val defaultCategoryId: String) {
     SALARY("Salary", "cat_salary"),
     FREELANCE("Freelance", "cat_freelance"),
     BUSINESS("Business", "cat_freelance"),
     RENTAL("Rental", "cat_other_income"),
-    INTEREST("Interest", "cat_other_income"),
-    DIVIDENDS("Dividends", "cat_other_income"),
+    INTEREST("Interest", "cat_interest"),
+    DIVIDENDS("Dividends", "cat_interest"),
     BONUS("Bonus", "cat_freelance"),
-    REIMBURSEMENT("Reimbursement", "cat_refunds"),
+    REIMBURSEMENT("Reimbursement", "cat_refund"),
     OTHER("Other Income", "cat_other_income")
 }
 

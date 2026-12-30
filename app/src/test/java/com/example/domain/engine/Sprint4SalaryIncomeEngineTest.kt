@@ -236,7 +236,7 @@ class Sprint4SalaryIncomeEngineTest {
             val archive = repo.exportOfbakArchive("StrongPass#2026", "StrongPass#2026")
             val header = OfbakArchiveManager.readHeader(archive)
             assertEquals(3, header.payloadSchemaVersion)
-            assertEquals(9, header.dbSchemaVersion)
+            assertEquals(10, header.dbSchemaVersion)
 
             val preview = repo.previewOfbakRestore(archive, "StrongPass#2026")
             assertEquals(1, preview.incomeSourceCount)

@@ -20,6 +20,7 @@ import com.example.data.local.entity.InvestmentEntity
 import com.example.data.local.entity.LoanEntity
 import com.example.data.local.entity.PayslipRecordEntity
 import com.example.data.local.entity.PersonDebtEntity
+import com.example.data.local.entity.PfAccountEntity
 import com.example.data.local.entity.RecurringPaymentEntity
 import com.example.data.local.entity.SalaryRecordEntity
 import com.example.data.local.entity.SavingsGoalEntity
@@ -433,6 +434,18 @@ interface OpenFinanceDao {
 
     @Query("DELETE FROM payslip_records")
     suspend fun clearPayslipRecords()
+
+    @Query("SELECT * FROM pf_accounts WHERE isDeleted = 0 LIMIT 1")
+    fun observePfAccount(): Flow<PfAccountEntity?>
+
+    @Query("SELECT * FROM pf_accounts")
+    suspend fun getAllPfAccountsIncludingDeleted(): List<PfAccountEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertPfAccounts(accounts: List<PfAccountEntity>)
+
+    @Query("DELETE FROM pf_accounts")
+    suspend fun clearPfAccounts()
 
     // EPF & EPS Contributions (Sprint 4)
     @Query("SELECT * FROM epf_contributions WHERE isDeleted = 0 ORDER BY monthKey DESC, updatedAt DESC")

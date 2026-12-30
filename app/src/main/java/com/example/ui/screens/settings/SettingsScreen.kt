@@ -5,7 +5,6 @@
 
 package com.example.ui.screens.settings
 
-import androidx.compose.material.icons.filled.Archive
 import android.Manifest
 import android.app.Activity
 import android.content.Intent
@@ -57,9 +56,6 @@ import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Work
-import androidx.compose.material.icons.filled.Savings
-import androidx.compose.material.icons.filled.Description
-import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Email
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Link
@@ -74,7 +70,6 @@ import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.Sms
 import androidx.compose.material.icons.filled.Sync
-import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
@@ -86,7 +81,6 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
@@ -106,7 +100,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
@@ -116,8 +109,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.unit.dp
 import androidx.core.app.NotificationManagerCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -145,8 +136,6 @@ import com.example.ui.components.AmountText
 import com.example.ui.components.MoreActionsButton
 import com.example.ui.screens.accounts.AccountFormSheet
 import com.example.ui.screens.accounts.accountsOverview
-import com.example.ui.components.ConfirmDestructiveDialog
-import com.example.ui.components.ExpressiveLoadingIndicator
 import com.example.ui.components.ConnectedChoiceGroup
 import com.example.ui.components.ConnectedGroupOption
 import com.example.ui.components.EmptyStateCard
@@ -154,7 +143,6 @@ import com.example.ui.components.ExpressiveConnectedButtonGroup
 import com.example.ui.components.ExpressiveSegmentedItem
 import com.example.ui.components.ExpressiveSwitch
 import com.example.ui.components.ProvenanceBadge
-import com.example.ui.components.RoundBackButton
 import com.example.ui.components.SectionHeader
 import com.example.ui.theme.ExpressiveHaptic
 import com.example.ui.theme.ExpressiveMotion
@@ -1118,9 +1106,6 @@ private fun SettingsDetailPane(
 ) {
     val p = state.prefs
     val context = LocalContext.current
-    // Salary & PF header buttons ask the section below to act (its sheets and Drive sign-in live there).
-    var addSalaryRequest by remember { mutableStateOf(0) }
-    var slipSyncRequest by remember { mutableStateOf(0) }
     var statementsSyncRequest by remember { mutableStateOf(0) }
     val isDark = when (p.themeMode) {
         ThemeMode.LIGHT -> false
@@ -1128,6 +1113,10 @@ private fun SettingsDetailPane(
         ThemeMode.SYSTEM -> isSystemInDarkTheme()
     }
 
+    if (section == SettingsSection.SALARY) {
+        com.example.ui.screens.salary.SalaryScreen(viewModel, if (showBack) onBack else null, modifier)
+        return
+    }
     var addMcpOpen by remember { mutableStateOf(false) }
     var addingAccount by remember { mutableStateOf(false) }
     if (addingAccount) AccountFormSheet(
@@ -1155,30 +1144,6 @@ private fun SettingsDetailPane(
                             icon = Icons.Filled.Sync,
                             label = if (p.gmailConnected) "Sync all (SMS + statements)" else "Sync all from SMS",
                             onClick = { if (p.gmailConnected) viewModel.syncEmailStatements() else viewModel.syncFromSms() }
-                        )
-                    ),
-                    modifier = Modifier.padding(end = 8.dp)
-                )
-                if (section == SettingsSection.SALARY) com.example.ui.components.HeaderButtonGroup(
-                    actions = listOf(
-                        com.example.ui.components.MenuAction(
-                            icon = Icons.Filled.Add,
-                            label = "Add salary record",
-                            testTag = "btn_add_salary",
-                            onClick = { addSalaryRequest++ }
-                        ),
-                        com.example.ui.components.MenuAction(
-                            icon = Icons.Filled.Sync,
-                            label = "Sync salary slips",
-                            spinTrigger = slipSyncRequest,
-                            onClick = { slipSyncRequest++ }
-                        ),
-                        com.example.ui.components.MenuAction(
-                            icon = Icons.Filled.Savings,
-                            label = "Check PF balance (EPFO missed call)",
-                            onClick = {
-                                context.startActivity(Intent(Intent.ACTION_DIAL, android.net.Uri.parse("tel:${com.example.platform.detection.EpfoSms.MISSED_CALL_NUMBER}")))
-                            }
                         )
                     ),
                     modifier = Modifier.padding(end = 8.dp)
@@ -1395,154 +1360,7 @@ private fun SettingsDetailPane(
                     }
                 }
 
-                SettingsSection.SALARY -> {
-                    item {
-                        val salaries by viewModel.salaryRecords.collectAsStateWithLifecycle()
-                        var editing by remember { mutableStateOf<com.example.data.local.entity.SalaryRecordEntity?>(null) }
-                        var editingComponents by remember { mutableStateOf<com.example.data.local.entity.SalaryRecordEntity?>(null) }
-                        var creating by remember { mutableStateOf(false) }
-                        var deleting by remember { mutableStateOf<com.example.data.local.entity.SalaryRecordEntity?>(null) }
-                        var showArchivedSalaries by remember { mutableStateOf(false) }
-                        val activeSalaries = salaries.filter { !it.isArchived }
-                        val visibleSalaries = salaries.filter { showArchivedSalaries || !it.isArchived }
-                        val latest = activeSalaries.firstOrNull() ?: salaries.firstOrNull()
-                        var salaryTab by rememberSaveable { mutableStateOf(0) }
-                        androidx.compose.runtime.LaunchedEffect(addSalaryRequest) { if (addSalaryRequest > 0) creating = true }
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .horizontalScroll(rememberScrollState())
-                                .padding(bottom = 12.dp),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            listOf(
-                                0 to "Salary",
-                                1 to "Income",
-                                2 to "Payslips",
-                                3 to "Reconcile",
-                                4 to "EPF/EPS",
-                                5 to "Annual"
-                            ).forEach { (idx, label) ->
-                                androidx.compose.material3.FilterChip(
-                                    selected = salaryTab == idx,
-                                    onClick = { salaryTab = idx },
-                                    label = { Text(label) }
-                                )
-                            }
-                        }
-                        when (salaryTab) {
-                            1 -> IncomeManagementTab(viewModel = viewModel, masked = p.hideBalances)
-                            2 -> PayslipsManagementTab(
-                                viewModel = viewModel,
-                                masked = p.hideBalances,
-                                expectedInHandPaise = latest?.actualInHandPaise ?: 0L,
-                                syncRequest = slipSyncRequest
-                            )
-                            3 -> ReconciliationTab(viewModel = viewModel, masked = p.hideBalances)
-                            4 -> {
-                                val withdrawals by viewModel.pfWithdrawals.collectAsStateWithLifecycle()
-                                EpfEpsManagementTab(
-                                    viewModel = viewModel,
-                                    latestSalary = latest,
-                                    withdrawals = withdrawals,
-                                    masked = p.hideBalances
-                                )
-                            }
-                            5 -> AnnualIncomeSummaryTab(viewModel = viewModel, masked = p.hideBalances)
-                            else -> {
-                                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                                    if (salaries.any { it.isArchived }) {
-                                        OutlinedButton(
-                                            onClick = { showArchivedSalaries = !showArchivedSalaries },
-                                            shapes = appButtonShapes()
-                                        ) {
-                                            Text(if (showArchivedSalaries) "Hide archived revisions" else "Show archived revisions (${salaries.count { it.isArchived }})")
-                                        }
-                                    }
-                                    Column(verticalArrangement = Arrangement.spacedBy(ListStyle.Segmented.gap)) {
-                                        visibleSalaries.forEachIndexed { i, rec ->
-                                            val prevRec = visibleSalaries.getOrNull(i + 1)
-                                            val deltaBadge = if (prevRec != null && prevRec.annualCtcPaise > 0L) {
-                                                val bps = com.example.domain.engine.SalaryEngine.computeChangeBps(prevRec.annualCtcPaise, rec.annualCtcPaise)
-                                                " · ${com.example.domain.engine.SalaryEngine.formatBpsPercent(bps)}"
-                                            } else ""
-                                            val overlineText = when {
-                                                rec.isArchived -> "Archived · ${rec.payFrequency}"
-                                                i == 0 -> "Current · ${rec.payFrequency}$deltaBadge"
-                                                else -> "${rec.payFrequency}$deltaBadge"
-                                            }
-                                            val epfEmp = if (rec.employeeEpfPaise > 0L) rec.employeeEpfPaise else rec.pfContributionPaise
-                                            val epfLine = if (epfEmp > 0L || rec.employerEpfPaise > 0L || rec.epsPaise > 0L) {
-                                                "\nEmp EPF ${com.example.core.util.MoneyFormatter.formatPaise(epfEmp, p.hideBalances)} · Empr EPF ${com.example.core.util.MoneyFormatter.formatPaise(rec.employerEpfPaise, p.hideBalances)} · EPS ${com.example.core.util.MoneyFormatter.formatPaise(rec.epsPaise, p.hideBalances)}"
-                                            } else ""
-                                            ExpressiveSegmentedItem(
-                                                index = i,
-                                                count = visibleSalaries.size,
-                                                overline = overlineText,
-                                                headline = listOf(rec.employerName, rec.designation).filter { it.isNotBlank() }.joinToString(" · ").ifBlank { "Salary" },
-                                                supporting = "In-hand ${com.example.core.util.MoneyFormatter.formatPaise(rec.actualInHandPaise, masked = p.hideBalances)}/mo · CTC ${com.example.core.util.MoneyFormatter.formatCompactPaise(rec.annualCtcPaise, p.hideBalances)}$epfLine",
-                                                onClick = { editing = rec },
-                                                leading = { Icon(Icons.Filled.Work, contentDescription = null) },
-                                                trailing = {
-                                                    MoreActionsButton(
-                                                        "More actions for salary record",
-                                                        listOf(
-                                                            com.example.ui.components.RowAction("Edit", Icons.Filled.Edit) { editing = rec },
-                                                            com.example.ui.components.RowAction("Components", Icons.Filled.Tune) { editingComponents = rec },
-                                                            if (!rec.isArchived) {
-                                                                com.example.ui.components.RowAction("Archive", Icons.Filled.Archive) { viewModel.archiveSalary(rec) }
-                                                            } else {
-                                                                com.example.ui.components.RowAction("Reactivate", Icons.Filled.Restore) { viewModel.reactivateSalary(rec) }
-                                                            },
-                                                            com.example.ui.components.RowAction("Delete", Icons.Filled.Delete, destructive = true) { deleting = rec }
-                                                        )
-                                                    )
-                                                }
-                                            )
-                                        }
-                                    }
-                                    MonthlyPaySection(
-                                        viewModel = viewModel,
-                                        expectedInHandPaise = latest?.actualInHandPaise ?: 0L,
-                                        syncRequest = slipSyncRequest,
-                                        masked = p.hideBalances
-                                    )
-                                }
-                            }
-                        }
-                        if (creating) {
-                            com.example.ui.screens.planning.CreateSalarySheet(
-                                previousCtcPaise = latest?.annualCtcPaise,
-                                onSave = { viewModel.saveSalary(it); creating = false },
-                                onDismiss = { creating = false }
-                            )
-                        }
-                        editing?.let { rec ->
-                            com.example.ui.screens.planning.CreateSalarySheet(
-                                previousCtcPaise = salaries.firstOrNull { it.id != rec.id }?.annualCtcPaise,
-                                initialRecord = rec,
-                                onSave = { viewModel.saveSalary(it); editing = null },
-                                onDismiss = { editing = null }
-                            )
-                        }
-                        editingComponents?.let { rec ->
-                            SalaryComponentsDialog(
-                                record = rec,
-                                masked = p.hideBalances,
-                                onSave = { viewModel.saveSalary(it); editingComponents = null },
-                                onDismiss = { editingComponents = null }
-                            )
-                        }
-                        deleting?.let { rec ->
-                            ConfirmDestructiveDialog(
-                                title = "Delete salary record?",
-                                message = "Health will fall back to other salary records or credited income.",
-                                onConfirm = { viewModel.deleteSalary(rec); deleting = null },
-                                onDismiss = { deleting = null }
-                            )
-                        }
-                    }
-                }
+                SettingsSection.SALARY -> Unit // its own screen, above
 
                 SettingsSection.STATEMENTS -> {
                     item {
@@ -2588,264 +2406,3 @@ private fun CardSummaryRow(
     }
 }
 
-/**
- * PF: EPFO balance (missed-call SMS reply), monthly contributions EPFO texted, and withdrawals
- * (credits filed under PF Withdrawal).
- */
-@Composable
-internal fun PfPanel(
-    monthlyPfPaise: Long,
-    withdrawals: List<com.example.data.local.entity.TransactionEntity>,
-    masked: Boolean = false
-) {
-    val context = LocalContext.current
-    val money = { paise: Long -> com.example.core.util.MoneyFormatter.formatPaise(paise, masked = masked) }
-    val dateFmt = remember { java.text.SimpleDateFormat("d MMM yyyy", java.util.Locale.getDefault()) }
-    val monthFmt = remember { java.text.SimpleDateFormat("MMM yyyy", java.util.Locale.getDefault()) }
-    val keyFmt = remember { java.text.SimpleDateFormat("yyyy-MM", java.util.Locale.ROOT) }
-    val scope = rememberCoroutineScope()
-    var pf by remember { mutableStateOf(com.example.platform.detection.PfSnapshot(null, null, emptyList())) }
-    // Re-read on every return to the app: EPFO's reply SMS lands a minute after the missed call.
-    androidx.lifecycle.compose.LifecycleResumeEffect(Unit) {
-        val job = scope.launch(kotlinx.coroutines.Dispatchers.IO) { pf = com.example.platform.detection.EpfoSms.read(context) }
-        onPauseOrDispose { job.cancel() }
-    }
-    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Column(verticalArrangement = Arrangement.spacedBy(ListStyle.Segmented.gap)) {
-            ExpressiveSegmentedItem(
-                index = 0, count = 3,
-                headline = "PF balance",
-                supporting = pf.balanceAtMillis?.let { "EPFO SMS · ${dateFmt.format(java.util.Date(it))}" }
-                    ?: "Tap the PF button at the top to give EPFO a missed call from your UAN mobile",
-                leading = { Icon(Icons.Filled.Savings, contentDescription = null) },
-                trailing = {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        pf.balancePaise?.let { AmountText(paise = it, masked = masked, style = MaterialTheme.typography.titleSmallEmphasized) }
-                    }
-                }
-            )
-            ExpressiveSegmentedItem(
-                index = 1, count = 3,
-                headline = "Monthly contribution",
-                supporting = if (monthlyPfPaise > 0) "${money(monthlyPfPaise * 12)} a year, from your salary record" else "Set PF / mo in your salary record",
-                leading = { Icon(Icons.Filled.Work, contentDescription = null) },
-                trailing = { AmountText(paise = monthlyPfPaise, masked = masked, style = MaterialTheme.typography.titleSmallEmphasized) }
-            )
-            ExpressiveSegmentedItem(
-                index = 2, count = 3,
-                headline = "Withdrawn",
-                supporting = "${withdrawals.size} withdrawal${if (withdrawals.size == 1) "" else "s"}",
-                leading = { Icon(Icons.Filled.AccountBalance, contentDescription = null) },
-                trailing = { AmountText(paise = withdrawals.sumOf { it.amountPaise }, masked = masked, style = MaterialTheme.typography.titleSmallEmphasized) }
-            )
-        }
-
-        SectionHeader(title = "Contributions", subtitle = "Each month EPFO confirms by SMS")
-        if (pf.contributions.isEmpty()) {
-            Text(
-                "No EPFO contribution SMS yet. EPFO texts your UAN mobile when your employer deposits a month's PF; those show up here.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-        } else {
-            Column(verticalArrangement = Arrangement.spacedBy(ListStyle.Segmented.gap)) {
-                pf.contributions.forEachIndexed { i, c ->
-                    val month = runCatching { keyFmt.parse(c.monthKey)?.let { monthFmt.format(it) } }.getOrNull() ?: c.monthKey
-                    val gap = c.amountPaise - monthlyPfPaise
-                    ExpressiveSegmentedItem(
-                        index = i, count = pf.contributions.size,
-                        headline = month,
-                        supporting = "Credited ${dateFmt.format(java.util.Date(c.atMillis))}" +
-                            if (monthlyPfPaise > 0 && gap != 0L) " · ${money(kotlin.math.abs(gap))} ${if (gap < 0) "less" else "more"} than expected" else "",
-                        trailing = { AmountText(paise = c.amountPaise, masked = masked, style = MaterialTheme.typography.titleSmallEmphasized) }
-                    )
-                }
-            }
-        }
-
-        SectionHeader(title = "Withdrawals", subtitle = "Credits filed under PF Withdrawal in Activity")
-        if (withdrawals.isEmpty()) {
-            Text(
-                "No PF withdrawals yet. EPFO credits are filed here automatically.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-        } else {
-            Column(verticalArrangement = Arrangement.spacedBy(ListStyle.Segmented.gap)) {
-                withdrawals.forEachIndexed { i, tx ->
-                    ExpressiveSegmentedItem(
-                        index = i, count = withdrawals.size,
-                        headline = dateFmt.format(java.util.Date(tx.timestampMillis)),
-                        supporting = tx.merchant.ifBlank { "PF withdrawal" },
-                        trailing = { AmountText(paise = tx.amountPaise, masked = masked, style = MaterialTheme.typography.titleSmallEmphasized) }
-                    )
-                }
-            }
-        }
-    }
-}
-
-/**
- * One list per pay month: the payslip from Google Drive (auto-synced; folders shared with this
- * account count), the salary credit for it and variable pay. Tapping a month opens its slip.
- */
-@Composable
-internal fun MonthlyPaySection(
-    viewModel: SettingsViewModel,
-    expectedInHandPaise: Long,
-    syncRequest: Int,
-    masked: Boolean = false
-) {
-    val context = LocalContext.current
-    val months by viewModel.payMonths.collectAsStateWithLifecycle()
-    val loading by viewModel.slipsLoading.collectAsStateWithLifecycle()
-    val needConsent by viewModel.slipsNeedConsent.collectAsStateWithLifecycle()
-    val money = { paise: Long -> com.example.core.util.MoneyFormatter.formatPaise(paise, masked = masked) }
-    val keyFmt = remember { java.text.SimpleDateFormat("yyyy-MM", java.util.Locale.ROOT) }
-    val monthFmt = remember { java.text.SimpleDateFormat("MMMM", java.util.Locale.getDefault()) }
-    val dayFmt = remember { java.text.SimpleDateFormat("d MMM", java.util.Locale.getDefault()) }
-    val client = remember { com.google.android.gms.auth.api.identity.Identity.getAuthorizationClient(context) }
-    var viewing by remember { mutableStateOf<com.example.platform.drive.SalarySlip?>(null) }
-    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { res ->
-        val token = if (res.resultCode == android.app.Activity.RESULT_OK) runCatching {
-            client.getAuthorizationResultFromIntent(res.data).accessToken
-        }.getOrNull() else null
-        viewModel.fetchSalarySlips(context, token)
-    }
-    fun sync() {
-        client.authorize(com.example.platform.drive.SalarySlips.authorizationRequest())
-            .addOnSuccessListener { r ->
-                val pi = r.pendingIntent
-                if (r.hasResolution() && pi != null) {
-                    launcher.launch(androidx.activity.result.IntentSenderRequest.Builder(pi.intentSender).build())
-                } else viewModel.fetchSalarySlips(context, r.accessToken)
-            }
-            .addOnFailureListener { viewModel.showStatusMessage("Google Drive sign-in failed: ${it.message}") }
-    }
-    androidx.compose.runtime.LaunchedEffect(Unit) {
-        viewModel.loadCachedSlips(context)
-        viewModel.autoSyncSlips(context)
-    }
-    androidx.compose.runtime.LaunchedEffect(syncRequest) { if (syncRequest > 0) sync() }
-    viewing?.let { slip -> SlipViewer(slip, onDismiss = { viewing = null }) }
-
-    Column(modifier = Modifier.padding(top = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            SectionHeader(
-                title = "Monthly pay",
-                subtitle = when {
-                    needConsent -> "Tap sync at the top to read your salary slips from Google Drive"
-                    else -> "Slip, salary credit (around the ${SALARY_PAY_DAY}rd of next month) and variable pay"
-                },
-                modifier = Modifier.weight(1f)
-            )
-            if (loading) ExpressiveLoadingIndicator(size = 40.dp)
-        }
-        if (months.isEmpty()) {
-            Text(
-                "Nothing yet. Salary credits appear once filed under \"Salary\" in Activity, and slips once Drive is synced.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-        }
-        months.groupBy { it.monthKey.take(4) }.forEach { (year, yearMonths) ->
-            Text(year, style = ExpressiveTextStyles.eyebrow, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(top = 8.dp, start = 4.dp))
-            Column(verticalArrangement = Arrangement.spacedBy(ListStyle.Segmented.gap)) {
-                yearMonths.forEachIndexed { i, m ->
-                    val slip = m.slip
-                    val net = slip?.netPaise
-                    val lines = buildList {
-                        val bank = m.salaryPaise
-                        val salaryDateText = m.salaryAtMillis?.let { dayFmt.format(java.util.Date(it)) }
-                        add(
-                            when {
-                                bank == null && slip != null -> "Salary not credited yet"
-                                bank == null -> "No salary credit"
-                                net == null -> "Credited ${money(bank)}${salaryDateText?.let { " on $it" }.orEmpty()}"
-                                bank == net -> "${salaryDateText?.let { "Credited on $it · " } ?: ""}matches slip"
-                                else -> "Credited ${money(bank)}${salaryDateText?.let { " on $it" }.orEmpty()} · ${money(kotlin.math.abs(bank - net))} ${if (bank < net) "less" else "more"} than slip"
-                            }
-                        )
-                        m.variable.forEach { (p, at) -> add("Variable ${money(p)} on ${dayFmt.format(java.util.Date(at))}") }
-                        when {
-                            slip == null -> add("No slip in Drive")
-                            slip.locked -> add("Slip is password-protected")
-                            else -> listOfNotNull(slip.grossPaise?.let { "Gross ${money(it)}" }, slip.pfPaise?.let { "PF ${money(it)}" })
-                                .takeIf { it.isNotEmpty() }?.let { add(it.joinToString(" · ")) }
-                        }
-                    }
-                    ExpressiveSegmentedItem(
-                        index = i, count = yearMonths.size,
-                        headline = runCatching { keyFmt.parse(m.monthKey)?.let { monthFmt.format(it) } }.getOrNull() ?: m.monthKey,
-                        supporting = lines.joinToString("\n"),
-                        onClick = slip?.let { { viewing = it } },
-                        leading = { Icon(if (slip != null) Icons.Filled.Description else Icons.Filled.Work, contentDescription = null) },
-                        trailing = {
-                            (net ?: m.salaryPaise)?.let { AmountText(paise = it + m.variable.sumOf { v -> v.first }, masked = masked, style = MaterialTheme.typography.titleSmallEmphasized) }
-                        }
-                    )
-                }
-            }
-        }
-    }
-}
-
-/** Full-screen view of a saved payslip PDF, rendered with the platform PdfRenderer. */
-@Composable
-private fun SlipViewer(slip: com.example.platform.drive.SalarySlip, onDismiss: () -> Unit) {
-    val context = LocalContext.current
-    val widthPx = with(androidx.compose.ui.platform.LocalDensity.current) {
-        androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp.dp.roundToPx()
-    }
-    val pages by androidx.compose.runtime.produceState<List<android.graphics.Bitmap>?>(null, slip.fileId) {
-        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-            runCatching {
-                val file = com.example.platform.drive.SalarySlips.pdfFile(context, slip.fileId) ?: return@runCatching emptyList()
-                android.os.ParcelFileDescriptor.open(file, android.os.ParcelFileDescriptor.MODE_READ_ONLY).use { fd ->
-                    android.graphics.pdf.PdfRenderer(fd).use { r ->
-                        (0 until r.pageCount).map { i ->
-                            r.openPage(i).use { page ->
-                                val bmp = android.graphics.Bitmap.createBitmap(widthPx, widthPx * page.height / page.width, android.graphics.Bitmap.Config.ARGB_8888)
-                                bmp.eraseColor(android.graphics.Color.WHITE)
-                                page.render(bmp, null, null, android.graphics.pdf.PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
-                                bmp
-                            }
-                        }
-                    }
-                }
-            }.getOrDefault(emptyList())
-        }
-    }
-    androidx.compose.ui.window.Dialog(
-        onDismissRequest = onDismiss,
-        properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)
-    ) {
-        Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-            Column {
-                TopAppBar(
-                    title = { Text(slip.fileName.removeSuffix(".pdf"), maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                    navigationIcon = { RoundBackButton(onClick = onDismiss) }
-                )
-                when (val loadedPages = pages) {
-                    null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { ExpressiveLoadingIndicator() }
-                    else -> if (loadedPages.isEmpty()) {
-                        Box(Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
-                            Text("This slip isn't saved on the phone yet. Tap Refresh payslips, then open it again.", textAlign = TextAlign.Center)
-                        }
-                    } else {
-                        LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            items(loadedPages.size, key = { i -> "${slip.fileName}_$i" }) { i ->
-                                androidx.compose.foundation.Image(
-                                    bitmap = loadedPages[i].asImageBitmap(),
-                                    contentDescription = "Page ${i + 1} of ${slip.fileName}",
-                                    modifier = Modifier.fillMaxWidth(),
-                                    contentScale = androidx.compose.ui.layout.ContentScale.FillWidth
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-}

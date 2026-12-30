@@ -7,16 +7,17 @@ import java.util.Locale
 
 object DateUtils {
 
-    private val monthKeyFormat = SimpleDateFormat("yyyy-MM", Locale.US)
-    private val monthLabelFormat = SimpleDateFormat("MMMM yyyy", Locale.US)
-    private val shortMonthFormat = SimpleDateFormat("MMM yyyy", Locale.US)
-    private val shortDateFormat = SimpleDateFormat("dd MMM yyyy", Locale.US)
-    private val dayMonthFormat = SimpleDateFormat("dd MMM", Locale.US)
-    private val dateTimeFormat = SimpleDateFormat("dd MMM, hh:mm a", Locale.US)
-    private val timeOnlyFormat = SimpleDateFormat("hh:mm a", Locale.US)
+    // Made per call: SimpleDateFormat isn't thread-safe and would keep the time zone the app started in.
+    private val monthKeyFormat get() = SimpleDateFormat("yyyy-MM", Locale.US)
+    private val monthLabelFormat get() = SimpleDateFormat("MMMM yyyy", Locale.US)
+    private val shortMonthFormat get() = SimpleDateFormat("MMM yyyy", Locale.US)
+    private val shortDateFormat get() = SimpleDateFormat("dd MMM yyyy", Locale.US)
+    private val dayMonthFormat get() = SimpleDateFormat("dd MMM", Locale.US)
+    private val dateTimeFormat get() = SimpleDateFormat("dd MMM, hh:mm a", Locale.US)
+    private val timeOnlyFormat get() = SimpleDateFormat("hh:mm a", Locale.US)
 
     fun currentMonthKey(nowMillis: Long = System.currentTimeMillis()): String {
-        return monthKeyFormat.format(Date(nowMillis))
+        return monthKeyFromMillis(nowMillis)
     }
 
     fun shiftMonthKey(monthKey: String, offsetMonths: Int): String {
@@ -66,10 +67,19 @@ object DateUtils {
     }
 
     fun monthKeyFromMillis(millis: Long): String {
-        return monthKeyFormat.format(Date(millis))
+        val cal = Calendar.getInstance().apply { timeInMillis = millis }
+        return "%04d-%02d".format(Locale.US, cal.get(Calendar.YEAR), cal.get(Calendar.MONTH) + 1)
     }
 
     fun formatShortDate(millis: Long): String = shortDateFormat.format(Date(millis))
+
+    /** yyyy-MM-dd in the phone's time zone. */
+    fun isoDay(millis: Long): String = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date(millis))
+
+    /** Local midnight of a yyyy-MM-dd day, or null when it isn't a real one. */
+    fun isoDayToMillis(day: String): Long? = runCatching {
+        SimpleDateFormat("yyyy-MM-dd", Locale.US).apply { isLenient = false }.parse(day)?.time
+    }.getOrNull()?.takeIf { isoDay(it) == day }
 
     fun formatDayMonth(millis: Long): String = dayMonthFormat.format(Date(millis))
 

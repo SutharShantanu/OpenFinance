@@ -22,6 +22,7 @@ import com.example.data.local.entity.OpenFinanceBackupPayload
 import com.example.data.local.entity.PaymentMethod
 import com.example.data.local.entity.PayslipRecordEntity
 import com.example.data.local.entity.PersonDebtEntity
+import com.example.data.local.entity.PfAccountEntity
 import com.example.data.local.entity.RecurringPaymentEntity
 import com.example.data.local.entity.SalaryRecordEntity
 import com.example.data.local.entity.SavingsGoalEntity
@@ -113,6 +114,7 @@ class FinanceRepository(
     val incomeEntries: Flow<List<IncomeEntryEntity>> = dao.observeIncomeEntries()
     val payslipRecords: Flow<List<PayslipRecordEntity>> = dao.observePayslipRecords()
     val epfContributions: Flow<List<EpfContributionEntity>> = dao.observeEpfContributions()
+    val pfAccount: Flow<PfAccountEntity?> = dao.observePfAccount()
 
     suspend fun ensureDefaultCategories() {
         val existingIds = dao.getCategoriesOnce().map { it.id }.toSet()
@@ -1046,6 +1048,12 @@ class FinanceRepository(
     ): IncomeEntryEntity = runInTransaction {
         val errors = com.example.domain.engine.IncomeEngine.validateReceipt(amountPaise)
         require(errors.isEmpty()) { errors.joinToString(" ") }
+        ensureDefaultCategories()
+        if (!existingTransactionId.isNullOrBlank()) {
+            require(dao.getIncomeEntriesOnce().none { it.linkedTransactionId == existingTransactionId }) {
+                "That transaction already counts as received income."
+            }
+        }
 
         val linkedTxId = when {
             !existingTransactionId.isNullOrBlank() -> existingTransactionId
@@ -1113,6 +1121,15 @@ class FinanceRepository(
     }
 
     // EPF / EPS Contributions (Sprint 4)
+    suspend fun savePfAccount(account: PfAccountEntity) {
+        val errors = com.example.domain.engine.EpfEpsEngine.validatePfAccount(account)
+        require(errors.isEmpty()) { errors.joinToString(" ") }
+        val updated = account.copy(updatedAt = System.currentTimeMillis(), revision = account.revision + 1)
+        dao.upsertPfAccounts(listOf(updated))
+        // The outbox gets no UAN digits.
+        recordOutbox("PfAccount", updated.id, "UPSERT", json.encodeToString(updated.copy(uanLastFour = null)), updated.revision)
+    }
+
     suspend fun saveEpfContribution(entry: EpfContributionEntity) {
         val errors = com.example.domain.engine.EpfEpsEngine.validateContribution(entry)
         require(errors.isEmpty()) { errors.joinToString(" ") }
@@ -2059,7 +2076,8 @@ class FinanceRepository(
     }
 
     // Export & Encrypted Backup / Restore
-    suspend fun exportJsonBackupString(): String {
+    /** [plainText] marks an export that leaves the app unencrypted: it carries no UAN digits. */
+    suspend fun exportJsonBackupString(plainText: Boolean = false): String {
         val payload = runInTransaction {
             OpenFinanceBackupPayload(
                 accounts = dao.getAllAccountsIncludingDeleted(),
@@ -2078,7 +2096,8 @@ class FinanceRepository(
                 incomeSources = dao.getAllIncomeSourcesIncludingDeleted(),
                 incomeEntries = dao.getAllIncomeEntriesIncludingDeleted(),
                 payslipRecords = dao.getAllPayslipRecordsIncludingDeleted(),
-                epfContributions = dao.getAllEpfContributionsIncludingDeleted()
+                epfContributions = dao.getAllEpfContributionsIncludingDeleted(),
+                pfAccounts = dao.getAllPfAccountsIncludingDeleted().map { if (plainText) it.copy(uanLastFour = null) else it }
             )
         }
         return json.encodeToString(payload)
@@ -2126,6 +2145,7 @@ class FinanceRepository(
             incomeEntryCount = payload.incomeEntries.size,
             payslipCount = payload.payslipRecords.size,
             epfContributionCount = payload.epfContributions.size,
+            hasPfAccount = payload.pfAccounts.any { !it.isDeleted },
             conflictingAccountCount = conflictingAccountCount,
             conflictingTransactionCount = conflictingTxCount
         )
@@ -2186,6 +2206,7 @@ class FinanceRepository(
                 dao.clearIncomeEntries()
                 dao.clearPayslipRecords()
                 dao.clearEpfContributions()
+                dao.clearPfAccounts()
 
                 if (payload.categories.isNotEmpty()) dao.upsertCategories(payload.categories) else ensureDefaultCategories()
                 if (payload.accounts.isNotEmpty()) dao.upsertAccounts(payload.accounts)
@@ -2204,14 +2225,16 @@ class FinanceRepository(
                 if (payload.incomeEntries.isNotEmpty()) dao.upsertIncomeEntries(payload.incomeEntries)
                 if (payload.payslipRecords.isNotEmpty()) dao.upsertPayslipRecords(payload.payslipRecords)
                 if (payload.epfContributions.isNotEmpty()) dao.upsertEpfContributions(payload.epfContributions)
+                if (payload.pfAccounts.isNotEmpty()) dao.upsertPfAccounts(payload.pfAccounts)
                 addedOrUpdated = payload.categories.size + payload.accounts.size + payload.creditCards.size +
                     payload.transactions.size + payload.loans.size + payload.salaryRecords.size +
                     payload.budgets.size + payload.savingsGoals.size + payload.goalContributions.size +
                     payload.recurringPayments.size + payload.transactionSplits.size +
                     payload.investments.size + payload.personDebts.size +
                     payload.incomeSources.size + payload.incomeEntries.size +
-                    payload.payslipRecords.size + payload.epfContributions.size
+                    payload.payslipRecords.size + payload.epfContributions.size + payload.pfAccounts.size
                 com.example.data.local.migratePaymentNotes(database.openHelper.writableDatabase)
+                com.example.data.local.repairIncomeCategories(database.openHelper.writableDatabase)
                 return@runInTransaction
             }
 
@@ -2293,7 +2316,14 @@ class FinanceRepository(
 
             val epfContribs = mergeByVersion(dao.getAllEpfContributionsIncludingDeleted(), payload.epfContributions, { it.id }, { it.updatedAt }, { it.revision })
             if (epfContribs.isNotEmpty()) dao.upsertEpfContributions(epfContribs)
+
+            val localPf = dao.getAllPfAccountsIncludingDeleted()
+            val pfAccounts = mergeByVersion(localPf, payload.pfAccounts, { it.id }, { it.updatedAt }, { it.revision })
+                // A plain-text export has no digits, so their absence must not wipe the ones stored here.
+                .map { incoming -> incoming.copy(uanLastFour = incoming.uanLastFour ?: localPf.firstOrNull { it.id == incoming.id }?.uanLastFour) }
+            if (pfAccounts.isNotEmpty()) dao.upsertPfAccounts(pfAccounts)
             com.example.data.local.migratePaymentNotes(database.openHelper.writableDatabase)
+            com.example.data.local.repairIncomeCategories(database.openHelper.writableDatabase)
         }
         return BackupRestoreSummary(addedOrUpdated = addedOrUpdated, skippedOlder = skippedOlder, replaced = replaceExisting)
     }
@@ -2357,13 +2387,14 @@ data class BackupRestorePreview(
     val incomeEntryCount: Int = 0,
     val payslipCount: Int = 0,
     val epfContributionCount: Int = 0,
+    val hasPfAccount: Boolean = false,
     val conflictingAccountCount: Int,
     val conflictingTransactionCount: Int
 ) {
     val totalRecords: Int
         get() = accountCount + transactionCount + creditCardCount + loanCount +
             salaryRecordCount + budgetCount + goalCount + recurringCount + investmentCount +
-            incomeSourceCount + incomeEntryCount + payslipCount + epfContributionCount
+            incomeSourceCount + incomeEntryCount + payslipCount + epfContributionCount + (if (hasPfAccount) 1 else 0)
 }
 
 data class SmsSyncResult(

@@ -15,7 +15,7 @@
 - No database key is ever hardcoded in source code or stored in plaintext preferences.
 - If the Android Keystore is unavailable or the wrapped key is missing for an existing encrypted database, initialization **fails closed** by throwing `IllegalStateException`.
 
-## Tables (19)
+## Tables (20)
 
 | Table | Purpose | Key Indices |
 |---|---|---|
@@ -38,6 +38,7 @@
 | `investments` | FD, EPF, PPF, NPS, MF, stocks | PK `id` |
 | `person_debts` | Peer lending/borrowing tracker | PK `id` |
 | `sync_outbox` | Local revision log for future sync | PK `id` |
+| `pf_accounts` | Optional PF opening balance and last four UAN digits (one row) | PK `id` |
 
 ## Migration History
 
@@ -49,6 +50,13 @@
 - **6 → 7:** Added `employeeEpfPaise`, `employerEpfPaise`, and `epsPaise` (`INTEGER NOT NULL DEFAULT 0`) to `salary_records`; backfilled `employeeEpfPaise` from legacy `pfContributionPaise` where present.
 - **7 → 8:** Added `isArchived` (`INTEGER NOT NULL DEFAULT 0`) to `credit_cards` and `status` (`TEXT NOT NULL DEFAULT 'ACTIVE'`) to `loans`.
 - **8 → 9:** Added `effectiveToMillis`, `payFrequency`, `payDayOfMonth`, `isArchived`, `componentsJson` to `salary_records`; created `income_sources`, `income_entries`, `payslip_records`, and `epf_contributions` with indices on `sourceId` and `monthKey`.
+
+- **9 → 10:** Created `pf_accounts` and repaired income categories.
+
+- New table `pf_accounts` (one row): employer, optional last four UAN digits, optional opening EPF balance and its date.
+- Income categories: `cat_other_income` is added when old entries use it, and `cat_refunds` becomes `cat_refund`. Existing income entries keep their amounts, dates and versions.
+
+`DatabaseMigrationTest` fills every table of an exact v9 database and compares each row after the upgrade.
 
 ## Plaintext-to-Encrypted Migration
 

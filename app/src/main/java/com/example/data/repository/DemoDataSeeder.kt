@@ -58,6 +58,7 @@ object DemoDataSeeder {
         CategoryEntity(id = "cat_freelance", name = "Bonus & Side Income", type = CategoryType.INCOME.name, iconName = "trending_up", colorHex = 0xFF1B5E20, isDefault = true, accountingRole = CategoryAccountingRole.INCOME.name, sortOrder = 2),
         CategoryEntity(id = "cat_interest", name = "Interest & Dividends", type = CategoryType.INCOME.name, iconName = "account_balance", colorHex = 0xFF006064, isDefault = true, accountingRole = CategoryAccountingRole.INCOME.name, sortOrder = 3),
         CategoryEntity(id = "cat_gifts", name = "Gifts & Family", type = CategoryType.INCOME.name, iconName = "card_giftcard", colorHex = 0xFF7B1FA2, isDefault = true, accountingRole = CategoryAccountingRole.INCOME.name, sortOrder = 4),
+        CategoryEntity(id = "cat_other_income", name = "Other Income", type = CategoryType.INCOME.name, iconName = "payments", colorHex = 0xFF546E73, isDefault = true, accountingRole = CategoryAccountingRole.INCOME.name),
         CategoryEntity(id = "cat_refund", name = "Refunds & Cashback", type = CategoryType.INCOME.name, iconName = "replay", colorHex = 0xFF00695C, isDefault = true, accountingRole = CategoryAccountingRole.INCOME.name, sortOrder = 5)
     )
 

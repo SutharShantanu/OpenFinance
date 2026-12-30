@@ -853,7 +853,7 @@ class InsightsViewModel(
     }
 
     suspend fun generateCsvReport(): String = repo.exportCsvString()
-    suspend fun generateJsonReport(): String = repo.exportJsonBackupString()
+    suspend fun generateJsonReport(): String = repo.exportJsonBackupString(plainText = true)
 
     suspend fun generateMonthlyPdfBytes(context: android.content.Context): ByteArray =
         kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {

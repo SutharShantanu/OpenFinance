@@ -66,29 +66,54 @@ object AnnualIncomeSummaryEngine {
         epfContributions: List<EpfContributionEntity>,
         includePriorYearComparison: Boolean = true
     ): AnnualIncomeSummary {
+        fun calendarYear(y: Int) = (1..12).map { "%04d-%02d".format(y, it) }
+        return summarize(year, calendarYear(year), calendarYear(year - 1), transactions, payslips, incomeEntries, epfContributions, includePriorYearComparison)
+    }
+
+    /**
+     * April to March. Cash counts in the month it was credited, payslips and EPF in the month worked, so a
+     * March salary paid in April is in the next year's cash but this year's payslips.
+     */
+    fun buildFinancialYearSummary(
+        fy: FinancialYear,
+        transactions: List<TransactionEntity>,
+        payslips: List<PayslipRecordEntity>,
+        incomeEntries: List<IncomeEntryEntity>,
+        epfContributions: List<EpfContributionEntity>
+    ): AnnualIncomeSummary = summarize(fy.startYear, fy.monthKeys, fy.previous.monthKeys, transactions, payslips, incomeEntries, epfContributions, true)
+
+    private fun summarize(
+        year: Int,
+        monthKeys: List<String>,
+        priorMonthKeys: List<String>,
+        transactions: List<TransactionEntity>,
+        payslips: List<PayslipRecordEntity>,
+        incomeEntries: List<IncomeEntryEntity>,
+        epfContributions: List<EpfContributionEntity>,
+        includePriorYearComparison: Boolean
+    ): AnnualIncomeSummary {
         val monthFmt = SimpleDateFormat("yyyy-MM", Locale.ROOT)
-        val yearPrefix = "%04d-".format(year)
+        val inYear = monthKeys.toSet()
 
         val yearIncomeTxs = transactions.filter {
             !it.isDeleted &&
                 it.type == TransactionType.INCOME.name &&
-                monthFmt.format(Date(it.timestampMillis)).startsWith(yearPrefix)
+                monthFmt.format(Date(it.timestampMillis)) in inYear
         }
-        val yearPayslips = payslips.filter { !it.isDeleted && it.monthKey.startsWith(yearPrefix) }
+        val yearPayslips = payslips.filter { !it.isDeleted && it.monthKey in inYear }
         val yearEntries = incomeEntries.filter {
             !it.isDeleted &&
-                it.periodKey.startsWith(yearPrefix) &&
+                it.periodKey in inYear &&
                 it.status != IncomeEntryStatus.CANCELLED.name
         }
-        val yearEpf = epfContributions.filter { !it.isDeleted && it.monthKey.startsWith(yearPrefix) }
+        val yearEpf = epfContributions.filter { !it.isDeleted && it.monthKey in inYear }
 
         val txByMonth = yearIncomeTxs.groupBy { monthFmt.format(Date(it.timestampMillis)) }
         val slipByMonth = yearPayslips.groupBy { it.monthKey }
         val entriesByMonth = yearEntries.groupBy { it.periodKey }
         val epfByMonth = yearEpf.groupBy { it.monthKey }
 
-        val months = (1..12).map { m ->
-            val mk = "%04d-%02d".format(year, m)
+        val months = monthKeys.map { mk ->
             val mtx = txByMonth[mk].orEmpty()
             val mSlips = slipByMonth[mk].orEmpty()
             val mEntries = entriesByMonth[mk].orEmpty()
@@ -102,7 +127,7 @@ object AnnualIncomeSummaryEngine {
                 when (tx.categoryId) {
                     "cat_salary" -> salaryNet += tx.amountPaise
                     "cat_freelance" -> varBonus += tx.amountPaise
-                    "cat_refunds" -> reimb += tx.amountPaise
+                    "cat_refund" -> reimb += tx.amountPaise
                     else -> other += tx.amountPaise
                 }
             }
@@ -140,11 +165,11 @@ object AnnualIncomeSummaryEngine {
         val totalEps = months.sumOf { it.epsPaise }
 
         val priorCash = if (includePriorYearComparison) {
-            val prevPrefix = "%04d-".format(year - 1)
+            val inPriorYear = priorMonthKeys.toSet()
             val prevTxs = transactions.filter {
                 !it.isDeleted &&
                     it.type == TransactionType.INCOME.name &&
-                    monthFmt.format(Date(it.timestampMillis)).startsWith(prevPrefix)
+                    monthFmt.format(Date(it.timestampMillis)) in inPriorYear
             }
             if (prevTxs.isEmpty()) null else prevTxs.sumOf { it.amountPaise }
         } else null

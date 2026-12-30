@@ -95,6 +95,35 @@ data class PayslipRecordEntity(
 )
 
 /**
+ * Optional facts about the user's provident fund account. One row, [PfAccountEntity.PRIMARY_ID].
+ *
+ * The opening balance is a starting point, never a contribution. [openingBalanceDate] is a yyyy-MM-dd day,
+ * so it doesn't move between time zones. Only the last four UAN digits are ever stored: they identify the
+ * account to its owner, are shown masked, and are left out of plain-text exports and [toString].
+ */
+@Serializable
+@Entity(tableName = "pf_accounts")
+data class PfAccountEntity(
+    @PrimaryKey val id: String = PRIMARY_ID,
+    val establishmentName: String = "",
+    val uanLastFour: String? = null,
+    val openingBalancePaise: Long? = null,
+    val openingBalanceDate: String? = null,
+    val isDemoData: Boolean = false,
+    val createdAt: Long = System.currentTimeMillis(),
+    val updatedAt: Long = System.currentTimeMillis(),
+    val revision: Int = 1,
+    val isDeleted: Boolean = false
+) {
+    override fun toString(): String =
+        "PfAccountEntity(id=$id, hasUan=${uanLastFour != null}, hasOpeningBalance=${openingBalancePaise != null}, revision=$revision)"
+
+    companion object {
+        const val PRIMARY_ID = "pf_primary"
+    }
+}
+
+/**
  * Monthly statutory EPF/EPS contribution record with strictly separated buckets:
  * Employee EPF, Employer EPF, and EPS (pension).
  * Audit trail is recorded in [auditNote] for manual corrections.

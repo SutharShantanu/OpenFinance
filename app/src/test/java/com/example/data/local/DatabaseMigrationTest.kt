@@ -157,10 +157,80 @@ class DatabaseMigrationTest {
             assertEquals(0, dao.getIncomeEntriesOnce().size)
             assertEquals(0, dao.getPayslipRecordsOnce().size)
             assertEquals(0, dao.getEpfContributionsOnce().size)
-            assertEquals(9, roomDb.openHelper.readableDatabase.version)
+            assertEquals(10, roomDb.openHelper.readableDatabase.version)
         } finally {
             roomDb.close()
         }
+    }
+
+    /** Builds the exact v9 database from its exported schema, fills it, and opens it with today's code. */
+    @Test
+    fun migrateFrom9To10KeepsEveryRowAndRepairsIncomeCategories() = runBlocking {
+        val ctx = context()
+        ctx.deleteDatabase(dbName)
+        val schema = org.json.JSONObject(File("schemas/com.example.data.local.OpenFinanceDatabase/9.json").readText()).getJSONObject("database")
+        val tables = schema.getJSONArray("entities")
+        val rowsBefore = mutableMapOf<String, List<String?>>()
+        FrameworkSQLiteOpenHelperFactory().create(
+            SupportSQLiteOpenHelper.Configuration.builder(ctx).name(dbName).callback(object : SupportSQLiteOpenHelper.Callback(9) {
+                override fun onCreate(db: SupportSQLiteDatabase) {
+                    for (i in 0 until tables.length()) {
+                        val t = tables.getJSONObject(i)
+                        val name = t.getString("tableName")
+                        db.execSQL(t.getString("createSql").replace("\${TABLE_NAME}", name))
+                        t.optJSONArray("indices")?.let { ix -> for (k in 0 until ix.length()) db.execSQL(ix.getJSONObject(k).getString("createSql").replace("\${TABLE_NAME}", name)) }
+                        // One filled row per table, every column set.
+                        val fields = t.getJSONArray("fields")
+                        val cols = (0 until fields.length()).map { fields.getJSONObject(it) }
+                        val values = cols.map { c ->
+                            val col = c.getString("columnName")
+                            when {
+                                col == "id" -> "$name-1"
+                                col == "categoryId" -> if (name == "income_sources") "cat_other_income" else "cat_refunds"
+                                col == "kind" && name == "income_sources" -> "INTEREST"
+                                col == "isDeleted" || col == "isDemoData" -> 0
+                                c.getString("affinity") == "TEXT" -> "v-$col"
+                                else -> 12345
+                            }
+                        }
+                        db.execSQL("INSERT INTO $name (${cols.joinToString { it.getString("columnName") }}) VALUES (${cols.joinToString { "?" }})", values.toTypedArray())
+                    }
+                    db.execSQL("INSERT INTO transactions SELECT 'rent', amountPaise, type, timestampMillis, accountId, destinationAccountId, creditCardId, 'cat_other_income', merchant, description, paymentMethod, source, status, linkedTransactionId, receiptUri, isReviewed, notes, isCreditCardBillPayment, isDemoData, createdAt, updatedAt, revision, isDeleted, tagsCsv, warrantyUntilMillis, paymentTarget, paymentInstallment FROM transactions")
+                }
+
+                override fun onUpgrade(db: SupportSQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
+            }).build()
+        ).use { helper ->
+            val db = helper.writableDatabase
+            for (i in 0 until tables.length()) tables.getJSONObject(i).getString("tableName").let { rowsBefore[it] = dump(db, it) }
+        }
+
+        val room = Room.databaseBuilder(ctx, OpenFinanceDatabase::class.java, dbName).addMigrations(*OpenFinanceDatabase.ALL_MIGRATIONS).allowMainThreadQueries().build()
+        try {
+            val db = room.openHelper.writableDatabase
+            assertEquals(10, db.version)
+            for ((table, before) in rowsBefore) {
+                val after = dump(db, table)
+                if (table == "categories") {
+                    assertTrue(after.containsAll(before))
+                    assertEquals("only the category old entries point to is added", before.size + 1, after.size)
+                } else {
+                    val expected = before.map { it!!.replace("cat_refunds", "cat_refund").let { row -> if (table == "income_sources") row.replace("cat_other_income", "cat_interest") else row } }
+                    // The names differ only in tables that carry a repaired category.
+                    val untouched = table !in setOf("transactions", "transaction_splits", "income_sources")
+                    assertEquals(table, if (untouched) before else expected, after)
+                }
+            }
+            assertEquals("cat_other_income", room.dao().getTransactionById("rent")!!.categoryId)
+            assertEquals(0, room.dao().getAllPfAccountsIncludingDeleted().size)
+        } finally {
+            room.close()
+            ctx.deleteDatabase(dbName)
+        }
+    }
+
+    private fun dump(db: SupportSQLiteDatabase, table: String): List<String> = db.query("SELECT * FROM $table ORDER BY id").use { c ->
+        buildList { while (c.moveToNext()) add((0 until c.columnCount).joinToString("|") { "${c.getColumnName(it)}=${c.getString(it)}" }) }
     }
 
     @Test
