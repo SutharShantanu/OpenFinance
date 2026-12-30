@@ -106,6 +106,11 @@ object GmailStatements {
                 ).execute().close()
             }
         }
+        clearCache(context)
+    }
+
+    /** Forgets statements already read. New ones are read again if Gmail stays connected. */
+    fun clearCache(context: Context) {
         File(context.filesDir, CACHE_ENC).delete()
         File(context.filesDir, EMI_CACHE_ENC).delete()
         File(context.filesDir, CARD_ALERTS_CACHE_ENC).delete()

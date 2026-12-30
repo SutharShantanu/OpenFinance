@@ -1,6 +1,6 @@
 # Sprint 9: Backup, import, export and reports
 
-Branch `stitch_revamp`, debug build, Android emulator 1080×2400, sample data only. The sprint is built in four parts. This file covers part A; B (import), C (export and reports) and D (data management) follow.
+Branch `stitch_revamp`, debug build, Android emulator 1080×2400, sample data only. The sprint is built in four parts: backup and restore, import, export and reports, and storage and personal data. 
 
 ## Part A: Backup and restore (2026-12-31)
 
@@ -52,6 +52,8 @@ Google Drive backups and `.pwbackup` exports work as before and hold records onl
 
 | Check | Result | How |
 |---|---|---|
+| Backup to a folder, full app reset, restore on the empty app: 80 of 80 records, 1 document and every net worth figure equal | PASS | Emulator, with part D |
+| Unencrypted export made by the released v1.0.52 (47 records), Replace, then undo | PASS | Emulator, with part D |
 | Full backup, wiped database, Replace, compare all records and files | PASS | Unit test |
 | Same on the encrypted emulator database (75 records, 1 document), then undo to 77 | PASS | Emulator |
 | Old `.ofbak`, `.pwbackup` and JSON files restore | PASS | Unit test, with files built in the old format |
@@ -169,3 +171,46 @@ Full suite after part B: 306 of 306 tests pass.
 Net worth and debts are always today's. Past balances are not stored, so there is no statement for an earlier day, and the page says so.
 
 Full suite after part C: 313 of 313 tests pass.
+
+## Part D: Storage and personal data (2026-12-31)
+
+10 Stitch screens are built and seen on the emulator, 8 of them in dark mode too.
+
+### Behaviour
+
+- Storage use is measured per kind. Temporary files and unused documents can be removed. A file counts as unused only when no record points to it, not even a deleted one, and it is more than a day old.
+- Records can be deleted by kind after typing DELETE. What stays keeps its figures: account balances, card dues and the PF balance do not move when only the transactions behind them go.
+- Entries deleted this way do not come back from old bank messages. The user can choose to read them again. Restoring an earlier backup moves that limit back to the time of the backup.
+- The safety copy for undoing a restore is deleted too, since it holds the same records. Backup files stay.
+- Reset uses Android's own "clear app data". It is not offered in the decoy profile.
+
+### Screens
+
+| Stitch screen | Compose | Path | Light | Dark | Screenshots | Differences |
+|---|---|---|---|---|---|---|
+| `personal_data_management` | StoragePages.kt (PersonalDataPage) | Backup & data → Storage & personal data | Yes | Yes | personal_data_management_light.png, personal_data_management_dark.png | Row to read older bank messages again after a deletion |
+| `storage_data_usage` | StoragePages.kt (StorageUsagePage) | Personal data → Storage & data usage | Yes | Yes | storage_data_usage_light.png, storage_data_usage_dark.png | Statement data added; files in the user's own folders are not counted |
+| `document_management` | StoragePages.kt (DocumentsPage) | Personal data → Documents | Yes | Yes | document_management_light.png, document_management_dark.png | Lists files here; no Form 16 or passbook files, since the app does not store them |
+| `storage_cleanup_confirmation` | StoragePages.kt (CleanupPage) | Storage → Unused documents | Yes | Yes | storage_cleanup_confirmation_light.png, storage_cleanup_confirmation_dark.png | Seen only when empty. Removes payslip and receipt files no record uses; backup files are managed on their own page |
+| `clear_application_cache` | StoragePages.kt (ClearCachePage) | Personal data → Clear temporary files | Yes | Yes | clear_application_cache_light.png, clear_application_cache_dark.png | none found |
+| `data_collection_diagnostics` | StoragePages.kt (DiagnosticsPage) | Personal data → Data & diagnostics | Yes | Yes | data_collection_diagnostics_light.png, data_collection_diagnostics_dark.png | No diagnostic log switch: the app keeps no log. Database check, task results and a copyable summary instead |
+| `delete_financial_records` | StoragePages.kt (DeleteRecordsPage) | Personal data → Delete financial records | Yes | Yes | delete_financial_records_light.png, delete_financial_records_dark.png | Six kinds instead of four |
+| `delete_confirmation` | StoragePages.kt (TypedConfirmPage) | Delete → Continue | Yes | No | delete_confirmation_light.png | Lists what goes; single items elsewhere keep their short dialog |
+| `data_deletion_complete` | StoragePages.kt (DeletedPage) | After a deletion | Yes | No | data_deletion_complete_light.png | After a full reset Android closes the app, so there is no page then |
+| `reset_application` | StoragePages.kt (ResetPage) | Personal data → Reset OpenFinance | Yes | Yes | reset_application_light.png, reset_application_dark.png | Says when backups in app storage go too |
+
+### Checks
+
+| Check | Result | How |
+|---|---|---|
+| Deleting all transactions leaves accounts, cards, PF and net worth unchanged, also after a restart | PASS | Unit test and emulator |
+| Old bank messages do not bring deleted entries back; new ones arrive | PASS | Unit test |
+| Other kinds delete only their own records and files | PASS | Unit test |
+| Nothing is deleted until the word is typed | PASS | UI test |
+| Unused files: only unreferenced ones older than a day | PASS | Unit test |
+| Full reset, first start, then restore from a file | PASS | Emulator |
+| 175% text | PASS | Emulator |
+| Clearing real temporary files | Unit test only; the emulator had none | |
+| The scheduled backup check at its set time, 3:00 | PASS: ran by itself and found nothing due | Emulator |
+
+Full suite after part D: 319 of 319 tests pass.

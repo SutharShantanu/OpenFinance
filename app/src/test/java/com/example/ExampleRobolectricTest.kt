@@ -506,7 +506,9 @@ class ExampleRobolectricTest {
     fun `settings screen opens appearance subpage with haptics switch`(): Unit = runBlocking {
         repo.ensureDefaultCategories()
         val settingsVm = SettingsViewModel(repo, prefsRepo)
-        val dataVm = com.example.ui.screens.data.DataViewModel(repo, prefsRepo, com.example.platform.backup.LocalBackups(androidx.test.core.app.ApplicationProvider.getApplicationContext(), repo, prefsRepo))
+        val appContext = androidx.test.core.app.ApplicationProvider.getApplicationContext<android.content.Context>()
+        val backups = com.example.platform.backup.LocalBackups(appContext, repo, prefsRepo)
+        val dataVm = com.example.ui.screens.data.DataViewModel(repo, prefsRepo, backups, com.example.platform.files.AppStorage(appContext, repo, db, backups))
 
         composeTestRule.setContent {
             OpenFinanceTheme(darkTheme = false, dynamicColor = false) {

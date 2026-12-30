@@ -197,6 +197,7 @@ internal fun BackupOverviewPage(
         item { LinkRow("Backup storage", "${size(config.history.sumOf { it.sizeBytes })} in backup files", "backup_storage") { go("storage") } }
         item { LinkRow("Encryption", "Passphrase and what happens if you lose it", "backup_security") { go("security") } }
         item { LinkRow("Google Drive backup", "Encrypted copy of your records in your own Drive, without documents", "backup_drive", actions.openDrive) }
+        item { LinkRow("Storage & personal data", "Space used, documents, cleanup and deletion", "data_personal") { go("personal") } }
         item { StitchSectionHeader("Move data in and out", modifier = Modifier.padding(top = 16.dp)); StitchHairline() }
         item { LinkRow("Data import", "Bank statement CSV, with checks before anything is added", "import_csv") { go("import") } }
         item { LinkRow("Data export", "CSV, JSON and PDF. Not encrypted", "data_export") { go("export") } }

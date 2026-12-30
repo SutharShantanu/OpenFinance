@@ -23,6 +23,7 @@ import com.example.data.preferences.UserPreferencesRepository
 import com.example.data.repository.FinanceRepository
 import com.example.platform.backup.BackupConfig
 import com.example.platform.backup.LocalBackups
+import com.example.platform.files.AppStorage
 import com.example.ui.screens.data.DataActions
 import com.example.ui.screens.data.DataScreen
 import com.example.ui.screens.data.DataViewModel
@@ -60,7 +61,8 @@ class DataScreensTest {
         db.dao().upsertAccounts(listOf(AccountEntity(id = "a", name = "Main", type = "SAVINGS")))
         db.dao().upsertTransactions(listOf(tx("t1", 100)))
         val same = { b: ByteArray -> b }
-        val vm = DataViewModel(repo, prefs, LocalBackups(context, repo, prefs, same, same))
+        val backups = LocalBackups(context, repo, prefs, same, same)
+        val vm = DataViewModel(repo, prefs, backups, AppStorage(context, repo, db, backups))
         val reports = ReportsViewModel(repo, prefs)
         rule.setContent { OpenFinanceTheme(darkTheme = false, dynamicColor = false) { DataScreen(vm, reports, {}, DataActions()) } }
     }
@@ -174,5 +176,22 @@ class DataScreensTest {
         tap("scope_next", "export_scope_page")
         waitFor("export_save")
         rule.onNodeWithText("1 row").assertExists()
+    }
+
+    @Test
+    fun `nothing is deleted until the word is typed`(): Unit = runBlocking {
+        tap("data_personal", "backup_overview")
+        tap("personal_delete", "personal_page")
+        tap("delete_TRANSACTIONS", "delete_page")
+        tap("delete_next", "delete_page")
+        waitFor("typed_confirm_page")
+        rule.onNodeWithTag("confirm_word").performTextInput("delete it")
+        rule.onNodeWithTag("confirm_go").assertIsNotEnabled()
+        assertEquals(1, amounts().size)
+        rule.onNodeWithTag("confirm_word").performTextReplacement("DELETE")
+        tap("confirm_go", "typed_confirm_page")
+        tap("deleted_done", "deleted_page")
+        assertEquals(0, amounts().size)
+        assertEquals("the account stays", 1, db.dao().getAccountsOnce().size)
     }
 }

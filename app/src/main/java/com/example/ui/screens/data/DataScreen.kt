@@ -21,6 +21,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.data.local.entity.DeleteGroup
 import com.example.domain.engine.ReportKind
 import com.example.platform.backup.BackupTarget
 import com.example.platform.backup.LocalBackups
@@ -34,7 +35,9 @@ private val TITLES = mapOf(
     "unlock" to "Unlock archive", "preview" to "Restore preview", "conflicts" to "Resolve conflicts", "confirm" to "Confirm restore", "restoring" to "Restoring data",
     "import" to "Data import", "importFile" to "File analysis", "importColumns" to "Column mapping", "importCheck" to "Import validation", "importDuplicates" to "Duplicate review",
     "importConfirm" to "Confirm import", "importDone" to "Importing records", "importHistory" to "Import history", "importRecord" to "Import details",
-    "reports" to "Financial reports", "export" to "Data export", "exportFormat" to "Export format", "exportScope" to "Export scope", "exportFile" to "Export preview"
+    "reports" to "Financial reports", "export" to "Data export", "exportFormat" to "Export format", "exportScope" to "Export scope", "exportFile" to "Export preview",
+    "personal" to "Personal data", "usage" to "Storage & data usage", "documents" to "Document vault", "cache" to "Clear temporary files", "cleanup" to "Storage cleanup", "diagnostics" to "Data & diagnostics",
+    "delete" to "Delete financial records", "deleteConfirm" to "Confirm deletion", "reset" to "Reset OpenFinance", "resetConfirm" to "Confirm reset"
 )
 
 /** Things the settings screen still owns. */
@@ -58,6 +61,9 @@ fun DataScreen(viewModel: DataViewModel, reports: ReportsViewModel, onBack: (() 
     val prefs by viewModel.preferences.collectAsStateWithLifecycle()
     val reportData by reports.data.collectAsStateWithLifecycle()
     val export by reports.export.collectAsStateWithLifecycle()
+    val usage by viewModel.usage.collectAsStateWithLifecycle()
+    val health by viewModel.health.collectAsStateWithLifecycle()
+    val deleted by viewModel.deleted.collectAsStateWithLifecycle()
     val saved by viewModel.savedPassphrase.collectAsStateWithLifecycle()
     val checking by viewModel.checking.collectAsStateWithLifecycle()
     val message by viewModel.message.collectAsStateWithLifecycle()
@@ -79,11 +85,12 @@ fun DataScreen(viewModel: DataViewModel, reports: ReportsViewModel, onBack: (() 
     val home = { stack = arrayListOf("") }
     val name = here.substringBefore(':')
     val arg = here.substringAfter(':', "")
-    val busy = name == "progress" && creating.stage != null || name == "restoring" && restore.restoring || name == "importDone" && import.busy
+    val busy = name == "progress" && creating.stage != null || name == "restoring" && restore.restoring || name == "importDone" && import.busy || name == "deleteConfirm" && deleted == false
     val pop: () -> Unit = {
         when {
-            busy -> actions.message(when (name) { "progress" -> "Cancel the backup first."; "importDone" -> "Wait until the import is done."; else -> "Wait until the restore is done." })
+            busy -> actions.message(when (name) { "progress" -> "Cancel the backup first."; "importDone" -> "Wait until the import is done."; "deleteConfirm" -> "Wait until the deletion is done."; else -> "Wait until the restore is done." })
             name == "progress" || name == "restoring" -> { viewModel.closeRestore(); home() }
+            name == "deleteConfirm" && deleted == true -> { viewModel.closeDeleted(); home() }
             name == "importDone" -> { viewModel.closeImport(); home() }
             name == "exportFile" -> { reports.close(); stack = if (export.savedAs != null) arrayListOf("") else ArrayList(stack.dropLast(1)) }
             stack.size > 1 -> stack = ArrayList(stack.dropLast(1))
@@ -139,6 +146,7 @@ fun DataScreen(viewModel: DataViewModel, reports: ReportsViewModel, onBack: (() 
             title = when {
                 name == "progress" && creating.result != null -> "Backup verification"
                 name == "progress" && creating.error != null -> "Backup stopped"
+                name == "deleteConfirm" && deleted == true -> "Records deleted"
                 name == "report" -> ReportKind.valueOf(arg.substringBefore(':')).title
                 name == "exportFile" && export.savedAs != null -> "Export complete"
                 name == "exportFile" && export.busy -> "Exporting data"
@@ -179,6 +187,20 @@ fun DataScreen(viewModel: DataViewModel, reports: ReportsViewModel, onBack: (() 
                 "preview" -> RestorePreviewPage(restore, viewModel::setReplace, go)
                 "conflicts" -> ConflictsPage(restore, viewModel::choose) { go("confirm") }
                 "confirm" -> ConfirmRestorePage(restore, { viewModel.restore(); replace("restoring") }) { viewModel.closeRestore(); home() }
+                "personal" -> PersonalDataPage(usage, prefs, go, viewModel::readMessagesAgain)
+                "usage" -> StorageUsagePage(usage, config, contents, go)
+                "documents" -> DocumentsPage(usage, go)
+                "cache" -> ClearCachePage(usage, { viewModel.clearCache(); pop() }, pop)
+                "cleanup" -> CleanupPage(usage, viewModel::deleteLeftovers, pop)
+                "diagnostics" -> DiagnosticsPage(health, checking == "database", prefs, contents, usage, viewModel::checkDatabase)
+                "delete" -> DeleteRecordsPage({ go("deleteConfirm:" + it.joinToString(",") { g -> g.name }) }) { go("create") }
+                "deleteConfirm" -> if (deleted == true) DeletedPage("TRANSACTIONS" in arg, { viewModel.closeDeleted(); stack = arrayListOf("", it) }) { viewModel.closeDeleted(); home() }
+                else {
+                    val groups = arg.split(',').map(DeleteGroup::valueOf)
+                    TypedConfirmPage("DELETE", "Delete these records?", groups.map { it.title }, "Delete permanently", deleted == false, { viewModel.deleteRecords(groups.toSet()) }) { home() }
+                }
+                "reset" -> ResetPage(contents, config, { go("resetConfirm") }, home)
+                "resetConfirm" -> TypedConfirmPage("RESET", "Erase everything in OpenFinance?", listOf("All records and documents", "App lock, settings and permissions", "Backups kept in app storage"), "Erase and close", false, viewModel::reset, home)
                 "reports" -> ReportsOverviewPage(reportData, prefs.hideBalances, go)
                 "report" -> ReportPage(ReportKind.valueOf(arg.substringBefore(':')), arg.substringAfter(':'), reportData, prefs.hideBalances) { s, f -> reports.prepare(s, f); go("exportFile") }
                 "export" -> ExportOverviewPage(go, actions)

@@ -125,6 +125,15 @@ class LocalBackupsTest {
     }
 
     @Test
+    fun `restoring a backup made before a deletion lets newer bank messages count again`(): Unit = runBlocking {
+        val opened = backups.open(backups.read(backups.create(password, BackupTarget.App, all).location), password)
+        prefs.setIgnoreMessagesUntil(opened.payload.exportedAtMillis + 5_000)
+        backups.restore(opened, replace = true)
+        assertEquals(opened.payload.exportedAtMillis, prefs.preferences.first().ignoreMessagesUntilMillis)
+        prefs.setIgnoreMessagesUntil(0)
+    }
+
+    @Test
     fun `merge keeps newer records and follows the user's choice where both changed`(): Unit = runBlocking {
         db.dao().upsertTransactions(listOf(tx("both", 100L).copy(updatedAt = 3_000)))
         val archive = backups.read(backups.create(password, BackupTarget.App, all).location)

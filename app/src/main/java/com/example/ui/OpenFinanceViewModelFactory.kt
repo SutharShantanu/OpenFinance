@@ -80,6 +80,7 @@ class OpenFinanceViewModelFactory(
                 repo = container.financeRepository,
                 prefs = container.preferencesRepository,
                 backups = container.localBackups,
+                storage = com.example.platform.files.AppStorage(container.appContext, container.financeRepository, container.database, container.localBackups, container.isDecoy),
                 scheduler = if (container.isDecoy) null else com.example.platform.schedule.TaskScheduler(container.appContext, container.preferencesRepository),
                 refreshWidgets = { if (!container.isDecoy) com.example.platform.widgets.OpenFinanceWidgets.updateAll(container.appContext) }
             ) as T

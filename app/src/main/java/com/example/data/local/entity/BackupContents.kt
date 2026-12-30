@@ -21,3 +21,13 @@ data class BackupAttachment(val kind: String, val id: String, val name: String, 
         const val RECEIPT = "RECEIPT"
     }
 }
+
+/** Kinds of records that can be deleted on their own. */
+enum class DeleteGroup(val title: String, val detail: String) {
+    TRANSACTIONS("Transactions, splits and receipts", "Account and card balances stay as they are now"),
+    ACCOUNTS("Accounts and cards", "Also deletes all transactions"),
+    PLANS("Loans, budgets, goals and bills", "Payments you made stay in Activity"),
+    SALARY("Salary, payslips, income and PF", "Bank credits stay in Activity"),
+    WEALTH("Investments and IOUs", "Money lent or borrowed as a transaction stays in Activity"),
+    DOCUMENTS("Payslip PDFs and receipts", "The files only; the figures stay")
+}

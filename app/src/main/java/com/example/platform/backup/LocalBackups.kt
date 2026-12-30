@@ -301,6 +301,8 @@ class LocalBackups(
     private suspend fun apply(payload: OpenFinanceBackupPayload, replace: Boolean, useBackupFor: Set<String>, keepPhoneFor: Set<String>, exact: Boolean = false): RestoreResult {
         val summary = repo.restorePayload(payload, replace, useBackupFor, keepPhoneFor)
         prefs.restoreSettings(payload.settings, replace, clearMissing = exact)
+        // Records deleted after this backup are back, so messages that arrived since it was made count again.
+        if (prefs.preferences.first().ignoreMessagesUntilMillis > payload.exportedAtMillis) prefs.setIgnoreMessagesUntil(payload.exportedAtMillis)
         // A merge never overwrites a file this phone still has, unless the user picked the backup's version.
         val present = if (replace) emptySet() else (payslipFiles() + receiptFiles()).map { it.first }.toSet() - useBackupFor
         val wanted = payload.attachments.filter { it.id !in present }

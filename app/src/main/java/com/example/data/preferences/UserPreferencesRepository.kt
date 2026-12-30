@@ -126,6 +126,8 @@ data class UserPreferences(
     val driveBackupEnabled: Boolean = false,
     /** Days between automatic backups to this phone, 0 when off. */
     val localBackupDays: Int = 0,
+    /** Bank messages up to this moment are not read again, because the user deleted what came from them. 0 = read all. */
+    val ignoreMessagesUntilMillis: Long = 0L,
     val hasDriveBackupPassphrase: Boolean = false,
     val hasSplitupToken: Boolean = false,
     val splitup: SplitupTotals = SplitupTotals(),
@@ -225,6 +227,7 @@ class UserPreferencesRepository(
         val GOOGLE_EMAIL = stringPreferencesKey("google_email")
         val GOOGLE_PHOTO = stringPreferencesKey("google_photo")
         val BIOMETRIC = booleanPreferencesKey("biometric_unlock")
+        val IGNORE_MESSAGES_UNTIL = longPreferencesKey("ignore_messages_until")
         val IMPORT_HISTORY = stringPreferencesKey("import_history")
         val BACKUP_CONFIG = stringPreferencesKey("local_backup_config")
         val DRIVE_BACKUP = booleanPreferencesKey("drive_backup_enabled")
@@ -325,6 +328,7 @@ class UserPreferencesRepository(
             googlePhotoUrl = prefs[Keys.GOOGLE_PHOTO].orEmpty(),
             biometricEnabled = prefs[Keys.BIOMETRIC] ?: false,
             driveBackupEnabled = prefs[Keys.DRIVE_BACKUP] ?: false,
+            ignoreMessagesUntilMillis = prefs[Keys.IGNORE_MESSAGES_UNTIL] ?: 0L,
             localBackupDays = com.example.platform.backup.BackupConfig.decode(prefs[Keys.BACKUP_CONFIG]).everyDays,
             gmailCheckedMillis = prefs[Keys.GMAIL_CHECKED] ?: 0L,
             tasksOff = prefs[Keys.TASKS_OFF] ?: emptySet(),
@@ -981,6 +985,8 @@ class UserPreferencesRepository(
     suspend fun updateBackupConfig(change: (com.example.platform.backup.BackupConfig) -> com.example.platform.backup.BackupConfig) {
         dataStore.edit { it[Keys.BACKUP_CONFIG] = change(com.example.platform.backup.BackupConfig.decode(it[Keys.BACKUP_CONFIG])).encode() }
     }
+
+    suspend fun setIgnoreMessagesUntil(millis: Long) { dataStore.edit { it[Keys.IGNORE_MESSAGES_UNTIL] = millis } }
 
     val importHistory: Flow<List<com.example.data.local.entity.ImportRecord>> = dataStore.data.map { com.example.data.local.entity.ImportRecord.decode(it[Keys.IMPORT_HISTORY]) }
     suspend fun updateImportHistory(change: (List<com.example.data.local.entity.ImportRecord>) -> List<com.example.data.local.entity.ImportRecord>) {

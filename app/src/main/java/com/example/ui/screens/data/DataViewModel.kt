@@ -7,7 +7,9 @@ import android.provider.OpenableColumns
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.core.security.OfbakArchiveManager
+import com.example.data.local.DatabaseHealthStatus
 import com.example.data.local.entity.BackupGroup
+import com.example.data.local.entity.DeleteGroup
 import com.example.data.local.entity.ImportRecord
 import com.example.data.preferences.UserPreferences
 import com.example.data.preferences.UserPreferencesRepository
@@ -26,6 +28,8 @@ import com.example.platform.backup.OpenedBackup
 import com.example.platform.backup.RecordDifference
 import com.example.platform.backup.DifferenceKind
 import com.example.platform.backup.RestoreResult
+import com.example.platform.files.AppStorage
+import com.example.platform.files.StorageUsage
 import com.example.platform.schedule.ScheduledTask
 import com.example.platform.schedule.TaskScheduler
 import com.example.ui.components.shortLabel
@@ -104,6 +108,7 @@ class DataViewModel(
     private val repo: FinanceRepository,
     private val prefs: UserPreferencesRepository,
     private val backups: LocalBackups,
+    private val storage: AppStorage,
     private val scheduler: TaskScheduler? = null,
     private val refreshWidgets: suspend () -> Unit = {}
 ) : ViewModel() {
@@ -111,6 +116,7 @@ class DataViewModel(
     val preferences: StateFlow<UserPreferences> = prefs.preferences.stateIn(viewModelScope, SharingStarted.Eagerly, UserPreferences())
     /** A saved passphrase long enough for an .ofbak file. */
     val savedPassphrase: StateFlow<Boolean> = prefs.preferences.map { it.hasDriveBackupPassphrase && savedOrNull() != null }.stateIn(viewModelScope, SharingStarted.Eagerly, false)
+    val usage = MutableStateFlow<StorageUsage?>(null)
     val contents = MutableStateFlow<Contents?>(null)
     val creating = MutableStateFlow(CreateState())
     val restoring = MutableStateFlow(RestoreState())
@@ -124,6 +130,7 @@ class DataViewModel(
     private suspend fun savedOrNull() = withContext(Dispatchers.IO) { prefs.getDriveBackupPassphrase()?.takeIf { it.length >= OfbakArchiveManager.MIN_PASSWORD_LENGTH } }
 
     fun refresh() {
+        measure()
         viewModelScope.launch(Dispatchers.IO) {
             val all = repo.backupPayload()
             val total = all.recordCount
@@ -364,6 +371,42 @@ class DataViewModel(
         importJob?.cancel()
         importing.value = ImportState()
     }
+
+    // Storage and deletion
+
+    val health = MutableStateFlow<DatabaseHealthStatus?>(null)
+    /** Null when idle, false while working, true when done. */
+    val deleted = MutableStateFlow<Boolean?>(null)
+
+    private fun measure() { viewModelScope.launch { usage.value = storage.usage() } }
+
+    fun clearCache() { viewModelScope.launch { message.value = "Freed ${size(storage.clearCache())}."; measure() } }
+    fun deleteLeftovers() { viewModelScope.launch { message.value = "Freed ${size(storage.deleteLeftovers())}."; measure() } }
+    fun checkDatabase() {
+        if (checking.value != null) return
+        checking.value = "database"
+        viewModelScope.launch { health.value = storage.checkDatabase(); checking.value = null }
+    }
+
+    fun deleteRecords(groups: Set<DeleteGroup>) {
+        if (deleted.value == false) return
+        deleted.value = false
+        viewModelScope.launch {
+            try {
+                withContext(NonCancellable) { storage.delete(groups) }
+                deleted.value = true
+                runCatching { refreshWidgets() }
+            } catch (e: Exception) {
+                deleted.value = null
+                message.value = "Not deleted. ${LocalBackups.explain(e).message}"
+            }
+            refresh()
+        }
+    }
+
+    fun closeDeleted() { if (deleted.value == true) deleted.value = null }
+    fun readMessagesAgain() { viewModelScope.launch { prefs.setIgnoreMessagesUntil(0L); message.value = "Bank messages are read in full at the next sync." } }
+    fun reset() { if (!storage.reset()) message.value = "Not available in this profile." }
 
     fun forgetUndo() { backups.forgetUndo(); refresh() }
 }

@@ -19,6 +19,7 @@ import com.example.data.local.entity.IncomeSourceEntity
 import com.example.data.local.entity.InvestmentEntity
 import com.example.data.local.entity.LoanEntity
 import com.example.data.local.entity.BackupGroup
+import com.example.data.local.entity.DeleteGroup
 import com.example.data.local.entity.OpenFinanceBackupPayload
 import com.example.data.local.entity.PaymentMethod
 import com.example.data.local.entity.PayslipRecordEntity
@@ -1647,6 +1648,8 @@ class FinanceRepository(
      * transactions as review-able detections. Safe to run repeatedly.
      */
     suspend fun syncFromSms(messages: List<SmsMessage>, nowMillis: Long = System.currentTimeMillis()): SmsSyncResult {
+        val ignoreUntil = prefsRepo.preferences.first().ignoreMessagesUntilMillis
+        @Suppress("NAME_SHADOWING") val messages = messages.filter { it.timestampMillis > ignoreUntil }
         ensureDefaultCategories()
         val insights = SmsInsightEngine.analyze(messages)
         val dayMs = 24L * 60L * 60L * 1000L
@@ -2197,6 +2200,57 @@ class FinanceRepository(
 
     suspend fun setPayslipFile(id: String, path: String) {
         dao.getAllPayslipRecordsIncludingDeleted().firstOrNull { it.id == id }?.let { dao.upsertPayslipRecord(it.copy(localFilePath = path)) }
+    }
+
+    /**
+     * Permanently deletes the chosen kinds of records. What stays keeps its figures: account balances, card dues and
+     * the PF balance are carried over when only the transactions behind them go.
+     */
+    suspend fun deleteRecords(chosen: Set<DeleteGroup>) {
+        // Transactions without their accounts would belong nowhere.
+        val groups = if (DeleteGroup.ACCOUNTS in chosen) chosen + DeleteGroup.TRANSACTIONS else chosen
+        val now = System.currentTimeMillis()
+        runInTransaction {
+            if (DeleteGroup.TRANSACTIONS in groups) {
+                val old = dao.getTransactionsOnce()
+                val accounts = dao.getAccountsOnce()
+                val cards = dao.getCreditCardsOnce()
+                val epf = dao.getEpfContributionsOnce()
+                fun pf(account: PfAccountEntity?, left: List<TransactionEntity>) = com.example.domain.engine.EpfEpsEngine.pfBalance(account, epf, left)?.totalPaise
+                val pfAccount = dao.getAllPfAccountsIncludingDeleted().firstOrNull { !it.isDeleted }
+                val withdrawals = old.filter { it.categoryId == "cat_pf" }
+                dao.clearTransactions(); dao.clearTransactionSplits(); dao.clearDetections()
+                if (DeleteGroup.ACCOUNTS in groups) { dao.clearAccounts(); dao.clearCreditCards() }
+                else {
+                    dao.upsertAccounts(accounts.map { it.copy(openingBalancePaise = AccountingEngine.computeAccountBalancePaise(it, old), reconciliationOffsetPaise = 0L, updatedAt = now, revision = it.revision + 1) })
+                    dao.upsertCreditCards(cards.map { card ->
+                        val gap = AccountingEngine.computeCreditCardSummary(card, old).currentOutstandingPaise - AccountingEngine.computeCreditCardSummary(card, emptyList()).currentOutstandingPaise
+                        card.copy(manualOutstandingAdjustmentPaise = card.manualOutstandingAdjustmentPaise + gap, updatedAt = now, revision = card.revision + 1)
+                    })
+                }
+                val pfGap = (pf(pfAccount, withdrawals) ?: 0L) - (pf(pfAccount, emptyList()) ?: 0L)
+                if (pfAccount != null && pfGap != 0L && DeleteGroup.SALARY !in groups)
+                    dao.upsertPfAccounts(listOf(pfAccount.copy(openingBalancePaise = (pfAccount.openingBalancePaise ?: 0L) + pfGap, updatedAt = now, revision = pfAccount.revision + 1)))
+                dao.upsertIncomeEntries(dao.getIncomeEntriesOnce().filter { it.linkedTransactionId != null }.map { it.copy(linkedTransactionId = null, updatedAt = now, revision = it.revision + 1) })
+                dao.upsertPersonDebts(dao.getAllPersonDebtsIncludingDeleted().filter { it.linkedTransactionId != null }.map { it.copy(linkedTransactionId = null, updatedAt = now, revision = it.revision + 1) })
+            }
+            if (DeleteGroup.PLANS in groups) {
+                dao.clearLoans(); dao.clearBudgets(); dao.clearGoalContributions(); dao.clearGoals(); dao.clearRecurring()
+                dao.upsertTransactions(dao.getAllTransactionsIncludingDeleted().filter { it.paymentTarget != null && !it.paymentTarget.startsWith("card:") }.map { it.copy(paymentTarget = null, paymentInstallment = null, updatedAt = now, revision = it.revision + 1) })
+            }
+            if (DeleteGroup.SALARY in groups) { dao.clearSalaries(); dao.clearIncomeSources(); dao.clearIncomeEntries(); dao.clearPayslipRecords(); dao.clearEpfContributions(); dao.clearPfAccounts() }
+            if (DeleteGroup.WEALTH in groups) { dao.clearInvestments(); dao.clearPersonDebts() }
+            if (DeleteGroup.DOCUMENTS in groups) {
+                dao.upsertTransactions(dao.getAllTransactionsIncludingDeleted().filter { it.receiptUri != null }.map { it.copy(receiptUri = null, updatedAt = now, revision = it.revision + 1) })
+                dao.upsertPayslipRecords(dao.getAllPayslipRecordsIncludingDeleted().filter { it.localFilePath != null }.map { it.copy(localFilePath = null, updatedAt = now, revision = it.revision + 1) })
+            }
+            // Holds copies of changed records as text.
+            dao.clearSyncOutbox()
+        }
+        if (DeleteGroup.TRANSACTIONS in groups) {
+            prefsRepo.setIgnoreMessagesUntil(now)
+            dao.getAccountsOnce().forEach { prefsRepo.recordConfirmedBalanceTimestamp(it.id, now) }
+        }
     }
 
     /** Compares a backup with this phone record by record. Changes nothing. */
