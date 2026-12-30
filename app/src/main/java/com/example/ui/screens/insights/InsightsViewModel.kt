@@ -75,6 +75,8 @@ data class InsightsUiState(
     val netWorthBreakdown: NetWorthBreakdown = InvestmentEngine.computeNetWorthBreakdown(
         emptyList(), emptyList(), emptyList(), emptyList(), emptyList(), emptyList()
     ),
+    /** The PF page balance is in net worth, so EPF entries under Investments are not added again. */
+    val pfPageCounts: Boolean = false,
     val investmentValuations: List<InvestmentValuation> = emptyList(),
     val savingsInterestEstimates: List<AccountInterestEstimate> = emptyList(),
     val taxInputs: TaxProfileInputs = TaxProfileInputs(),
@@ -379,8 +381,11 @@ class InsightsViewModel(
         statusMessageFlow,
         pfSnapshotFlow,
         salarySlipsFlow,
-        epfoPassbookFlow
+        epfoPassbookFlow,
+        repo.netWorthInvestments
     ) { values ->
+        @Suppress("UNCHECKED_CAST")
+        val netWorthInvestments = values[21] as List<InvestmentEntity>
         val monthKey = values[0] as String
         val prefs = values[1] as UserPreferences
         @Suppress("UNCHECKED_CAST")
@@ -426,7 +431,7 @@ class InsightsViewModel(
             cards = cards,
             loans = loans,
             transactions = txs,
-            investments = investments,
+            investments = netWorthInvestments,
             personDebts = personDebts,
             nowMillis = now,
             splitup = prefs.splitup
@@ -450,7 +455,7 @@ class InsightsViewModel(
             transactions = txs,
             categories = categories,
             splits = splits,
-            investments = investments,
+            investments = netWorthInvestments,
             personDebts = personDebts
         )
         val yearInt = monthKey.take(4).toIntOrNull() ?: java.util.Calendar.getInstance().get(java.util.Calendar.YEAR)
@@ -463,7 +468,7 @@ class InsightsViewModel(
             categories = categories,
             splits = splits,
             goals = goals,
-            investments = investments,
+            investments = netWorthInvestments,
             personDebts = personDebts
         )
 
@@ -482,6 +487,7 @@ class InsightsViewModel(
             netWorthPaise = breakdown.netWorthPaise,
             netWorthBreakdown = breakdown,
             investmentValuations = valuations,
+            pfPageCounts = netWorthInvestments.any { it.id == InvestmentEngine.PF_PAGE_ID },
             savingsInterestEstimates = savingsEstimates,
             taxInputs = taxInputs,
             taxReport = taxReport,
@@ -489,7 +495,7 @@ class InsightsViewModel(
             statusMessage = statusMsg,
             monthlyReport = monthlyReport,
             yearInReview = yearReview,
-            netWorthHistory = AnalyticsEngine.netWorthHistory(monthKey, 6, accounts, cards, loans, txs, investments, personDebts, prefs.splitup),
+            netWorthHistory = AnalyticsEngine.netWorthHistory(monthKey, 6, accounts, cards, loans, txs, netWorthInvestments, personDebts, prefs.splitup),
             forecast = AnalyticsEngine.cashFlowForecast(monthKey, 3, txs, loans, recurring, salaryRecords),
             latestSalary = latestSalary,
             careerReport = CareerEngine.buildReport(
@@ -524,7 +530,7 @@ class InsightsViewModel(
                 goals = goals,
                 recurringPayments = recurring,
                 salaryRecords = salaryRecords,
-                investments = investments,
+                investments = netWorthInvestments,
                 personDebts = personDebts,
                 splitup = prefs.splitup
             ),
@@ -663,7 +669,7 @@ class InsightsViewModel(
                     goals = repo.savingsGoals.first(),
                     salaryRecords = repo.salaryRecords.first(),
                     recurringPayments = repo.recurringPayments.first(),
-                    investments = repo.investments.first(),
+                    investments = repo.netWorthInvestments.first(),
                     history = history,
                     document = document?.takeIf { it.imageJpeg == null }?.let { it.name to it.text },
                     imageJpeg = document?.imageJpeg
@@ -860,7 +866,7 @@ class InsightsViewModel(
             val data = uiState.value.monthlyReport ?: ReportEngine.buildMonthlyReport(
                 selectedMonth.value, repo.accounts.first(), repo.creditCards.first(),
                 repo.loans.first(), repo.transactions.first(), repo.categories.first(),
-                repo.transactionSplits.first(), repo.investments.first(), repo.personDebts.first(),
+                repo.transactionSplits.first(), repo.netWorthInvestments.first(), repo.personDebts.first(),
                 splitup = prefsRepo.preferences.first().splitup
             )
             PdfReportGenerator.generateMonthlyPdfBytes(context, data)
@@ -874,7 +880,7 @@ class InsightsViewModel(
                 yearInt, repo.accounts.first(), repo.creditCards.first(),
                 repo.loans.first(), repo.transactions.first(), repo.categories.first(),
                 repo.transactionSplits.first(), repo.savingsGoals.first(),
-                repo.investments.first(), repo.personDebts.first(),
+                repo.netWorthInvestments.first(), repo.personDebts.first(),
                 splitup = prefsRepo.preferences.first().splitup
             )
             PdfReportGenerator.generateAnnualPdfBytes(context, review)

@@ -157,8 +157,8 @@ object SalaryReconciliationEngine {
         )
     }
 
-    /** Computes the expected pay timestamp in the month AFTER [workedMonthKey] on [payDayOfMonth]. */
-    fun expectedPayDateMillis(workedMonthKey: String, payDayOfMonth: Int): Long? = runCatching {
+    /** Expected pay date on [payDayOfMonth], in the month after [workedMonthKey] or, with [sameMonth], in that month. */
+    fun expectedPayDateMillis(workedMonthKey: String, payDayOfMonth: Int, sameMonth: Boolean = false): Long? = runCatching {
         val parts = workedMonthKey.split("-")
         val year = parts[0].toInt()
         val month = parts[1].toInt() - 1
@@ -167,7 +167,7 @@ object SalaryReconciliationEngine {
             set(Calendar.YEAR, year)
             set(Calendar.MONTH, month)
             set(Calendar.DAY_OF_MONTH, 1)
-            add(Calendar.MONTH, 1)
+            if (!sameMonth) add(Calendar.MONTH, 1)
             val maxDay = getActualMaximum(Calendar.DAY_OF_MONTH)
             set(Calendar.DAY_OF_MONTH, payDayOfMonth.coerceIn(1, maxDay))
             set(Calendar.HOUR_OF_DAY, 12)

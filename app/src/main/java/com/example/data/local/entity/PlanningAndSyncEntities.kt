@@ -1,5 +1,6 @@
 package com.example.data.local.entity
 
+import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.Index
 import androidx.room.PrimaryKey
@@ -28,6 +29,8 @@ data class SalaryRecordEntity(
     val effectiveToMillis: Long? = null,
     val payFrequency: String = "MONTHLY",
     val payDayOfMonth: Int = 3,
+    /** False: paid the month after the one worked, as before schema v11. True: paid within the month worked. */
+    @ColumnInfo(defaultValue = "0") val paidInSameMonth: Boolean = false,
     val isArchived: Boolean = false,
     val componentsJson: String = "[]",
     val incrementPercentBps: Int = 0,

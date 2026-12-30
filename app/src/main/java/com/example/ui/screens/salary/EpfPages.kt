@@ -62,6 +62,7 @@ internal fun EpfPage(d: SalaryData, go: (String) -> Unit, onEditAccount: () -> U
                     StitchTextAction("Add opening balance", onEditAccount)
                 }
             }
+            if (balance != null) Note("Counts once in your net worth. An EPF entry under Insights → Investments is kept, but not added on top.", Modifier.padding(top = 12.dp))
             if (balance != null && balance.monthsInsideOpening.isNotEmpty()) Note(
                 "${balance.monthsInsideOpening.size} earlier recorded month${if (balance.monthsInsideOpening.size == 1) " is" else "s are"} taken as already inside the opening balance, so not added again.",
                 Modifier.padding(top = 12.dp)

@@ -55,7 +55,7 @@ Screenshots are in [stitch_audit/sprint8_salary](stitch_audit/sprint8_salary/). 
 ## PF opening balance and UAN digits
 
 - New table `pf_accounts`; rules are in [EPF_EPS_SPEC.md](EPF_EPS_SPEC.md).
-- The balance shown is worked out on the PF page only. Net worth still uses the EPF entry under Investments, as before, so nothing is counted twice.
+- Net worth uses the PF page balance once it exists, in place of any EPF entry under Investments (decided 2026-12-31).
 - UAN digits: exactly four or none, masked, excluded from plain exports, the sync outbox and `toString`. A search of the emulator log for the test digits found nothing.
 
 ## Database and backups
@@ -111,7 +111,6 @@ Screenshots are in [stitch_audit/sprint8_salary](stitch_audit/sprint8_salary/). 
 
 - TalkBack speech, focus order by listening, and the keyboard on the other forms.
 - Google Drive payslips need a signed-in account and were not run.
-- A credit is matched to the month before it arrives. Employers who pay within the same month, such as on the 25th, appear one month early. This is existing behaviour and was not changed.
 - A payment made in several parts keeps a link to the last bank entry only.
 - Bottom navigation labels at large text sizes.
 - Release checks are tracked separately in [SPRINT07_RELEASE_READINESS.md](SPRINT07_RELEASE_READINESS.md). This milestone does not make the app ready for release.

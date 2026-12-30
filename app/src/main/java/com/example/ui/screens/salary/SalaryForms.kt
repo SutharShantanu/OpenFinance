@@ -141,6 +141,7 @@ internal fun SalaryFormSheet(existing: SalaryRecordEntity?, previous: SalaryReco
     var designation by remember { mutableStateOf(start?.designation.orEmpty()) }
     var from by remember { mutableStateOf(existing?.effectiveDateMillis ?: System.currentTimeMillis()) }
     var payDay by remember { mutableStateOf((start?.payDayOfMonth ?: 3).toString()) }
+    var sameMonth by remember { mutableStateOf(start?.paidInSameMonth ?: false) }
     var frequency by remember { mutableStateOf(start?.payFrequency ?: PayFrequency.MONTHLY.name) }
     var components by remember { mutableStateOf(startComponents) }
     var editing by remember { mutableStateOf<SalaryComponent?>(null) }
@@ -166,7 +167,7 @@ internal fun SalaryFormSheet(existing: SalaryRecordEntity?, previous: SalaryReco
         val base = (existing ?: SalaryRecordEntity(
             employerName = "", designation = "", effectiveDateMillis = from, monthlyGrossPaise = 0L, fixedCompensationPaise = 0L, variableCompensationPaise = 0L,
             annualCtcPaise = 0L, actualInHandPaise = 0L, deductionsPaise = 0L, pfContributionPaise = 0L
-        )).copy(employerName = employer.trim(), designation = designation.trim().ifBlank { "Employee" }, effectiveDateMillis = from, payDayOfMonth = day, payFrequency = frequency)
+        )).copy(employerName = employer.trim(), designation = designation.trim().ifBlank { "Employee" }, effectiveDateMillis = from, payDayOfMonth = day, paidInSameMonth = sameMonth, payFrequency = frequency)
         if (mode != 0 && amounts.any { it == null }) { error = "EPF, EPS and deductions must be amounts of zero or more."; return }
         val filled = when (mode) {
             0 -> {
@@ -207,6 +208,14 @@ internal fun SalaryFormSheet(existing: SalaryRecordEntity?, previous: SalaryReco
             StitchDateField("Applies from", from, { from = it }, Modifier.weight(1f))
             StitchFormField("Pay day", payDay, { payDay = it.filter(Char::isDigit).take(2); error = null }, Modifier.weight(1f), keyboardOptions = NUMBER)
         }
+        val sample = monthName(DateUtils.currentMonthKey()).substringBefore(' ')
+        StitchDropdownField(
+            "$sample salary arrives in", listOf(true to sample, false to monthName(DateUtils.shiftMonthKey(DateUtils.currentMonthKey(), 1)).substringBefore(' ')),
+            sameMonth, { sameMonth = it }, testTag = "salary_timing"
+        )
+        if (existing != null && sameMonth != existing.paidInSameMonth) Note(
+            "Credits since ${monthName(DateUtils.monthKeyFromMillis(from))} will be compared with a different month. Bank entries and payslips don't change. To leave past months alone, add a revision instead."
+        )
         StitchDropdownField("Paid", PayFrequency.entries.map { it.name to it.label }, frequency, { frequency = it })
         StitchSectionHeader("Pay", Modifier.padding(top = 12.dp))
         StitchUnderlineTabs(listOf(StitchTab("Components", "mode_components"), StitchTab("Monthly amounts", "mode_monthly"), StitchTab("From yearly CTC", "mode_ctc")), mode, { mode = it; error = null })

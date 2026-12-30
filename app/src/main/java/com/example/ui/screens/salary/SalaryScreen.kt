@@ -38,6 +38,7 @@ import com.example.domain.engine.AnnualIncomeSummary
 import com.example.domain.engine.AnnualIncomeSummaryEngine
 import com.example.domain.engine.EpfEpsEngine
 import com.example.domain.engine.FinancialYear
+import com.example.domain.engine.PaySchedule
 import com.example.domain.engine.PfBalance
 import com.example.platform.detection.EpfoSms
 import com.example.platform.detection.PfSnapshot
@@ -75,6 +76,7 @@ internal class SalaryData(
     val currentYear: FinancialYear = FinancialYear.ofMillis(now)
     val currentRecord: SalaryRecordEntity? = records.filter { !it.isArchived }.maxByOrNull { it.effectiveDateMillis }
     val missingSlips: List<SalaryMonth> = months.filter { !it.hasSlip && it.credits.isNotEmpty() }
+    val schedule: PaySchedule = PaySchedule(records)
     val pfBalance: PfBalance? = EpfEpsEngine.pfBalance(pf, epf, pfWithdrawals)
     val years: List<FinancialYear> by lazy {
         FinancialYear.available(

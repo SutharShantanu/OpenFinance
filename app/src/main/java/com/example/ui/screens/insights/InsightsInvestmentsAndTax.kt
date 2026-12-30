@@ -194,6 +194,13 @@ internal fun NetWorthAndInvestmentsTab(
                 )
             }
         } else {
+            if (state.pfPageCounts) item {
+                Text(
+                    "Net worth uses the balance on your Provident fund page. The entries below are kept but not added again.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
             item {
                 Column(verticalArrangement = Arrangement.spacedBy(ListStyle.Segmented.gap)) {
                     epfValuations.forEachIndexed { idx, v ->

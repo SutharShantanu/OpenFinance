@@ -438,7 +438,7 @@ internal fun SalaryStructurePage(
             val total = parts.sumOf { it.second }.coerceAtLeast(1L)
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text("${record.employerName} · ${record.designation}" + if (record.isArchived) " · Archived" else "", style = StitchTextStyles.titleMd)
-                Note("From ${DateUtils.formatShortDate(record.effectiveDateMillis)} · paid around day ${record.payDayOfMonth}")
+                Note("From ${DateUtils.formatShortDate(record.effectiveDateMillis)} · paid around day ${record.payDayOfMonth} of the ${if (record.paidInSameMonth) "same" else "next"} month")
                 Text("CTC per month", style = StitchTextStyles.labelMd, color = colors.onSurfaceVariant)
                 StitchAmount(monthly, m, style = StitchTextStyles.displayMobile)
                 Note("${MoneyFormatter.formatPaise(record.annualCtcPaise, m)} a year. CTC includes employer contributions and variable pay, so it is more than what reaches your bank.")

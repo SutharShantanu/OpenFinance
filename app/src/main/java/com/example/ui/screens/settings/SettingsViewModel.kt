@@ -408,7 +408,7 @@ class SettingsViewModel(
     /** One row per pay month: its payslip, the salary credit for it (paid next month) and variable pay. */
     val payMonths: StateFlow<List<PayMonth>> = combine(slipsFlow, repo.transactions, repo.salaryRecords) { slips, txs, recs ->
         val expected = recs.filter { !it.isDeleted }.maxByOrNull { it.effectiveDateMillis }?.actualInHandPaise ?: 0L
-        payMonths(txs, expected, slips)
+        payMonths(txs, expected, slips, com.example.domain.engine.PaySchedule(recs))
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     fun loadCachedSlips(context: android.content.Context) {
@@ -523,9 +523,7 @@ class SettingsViewModel(
     val salaryReconciliations: StateFlow<List<com.example.domain.engine.SalaryPeriodReconciliation>> =
         combine(repo.salaryRecords, repo.payslipRecords, slipsFlow, repo.transactions) { salaries, localSlips, driveSlips, txs ->
             val keyFmt = java.text.SimpleDateFormat("yyyy-MM", java.util.Locale.ROOT)
-            fun workedMonth(millis: Long) = java.util.Calendar.getInstance().apply {
-                timeInMillis = millis; add(java.util.Calendar.MONTH, -1)
-            }.let { keyFmt.format(it.time) }
+            val schedule = com.example.domain.engine.PaySchedule(salaries)
 
             val activeSalaries = salaries.filter { !it.isDeleted && !it.isArchived }.sortedBy { it.effectiveDateMillis }
             val latest = activeSalaries.lastOrNull()
@@ -534,11 +532,11 @@ class SettingsViewModel(
 
             val incomeTxs = txs.filter { !it.isDeleted && it.type == com.example.data.local.entity.TransactionType.INCOME.name }
             val salaryCreditsByMonth = incomeTxs.filter {
-                it.categoryId == "cat_salary" || (isPayDay(it.timestampMillis) && it.categoryId.isNullOrBlank())
-            }.groupBy { workedMonth(it.timestampMillis) }
+                it.categoryId == "cat_salary" || (schedule.isPayDay(it.timestampMillis) && it.categoryId.isNullOrBlank())
+            }.groupBy { schedule.workedMonth(it.timestampMillis) }
             val bonusCreditsByMonth = incomeTxs.filter {
                 it.categoryId == "cat_freelance" || it.categoryId == "cat_refund"
-            }.groupBy { workedMonth(it.timestampMillis) }
+            }.groupBy { schedule.workedMonth(it.timestampMillis) }
 
             val months = (localSlipByMonth.keys + driveSlipByMonth.keys + salaryCreditsByMonth.keys + bonusCreditsByMonth.keys)
                 .distinct()
@@ -551,9 +549,7 @@ class SettingsViewModel(
                     val recMk = keyFmt.format(java.util.Date(rec.effectiveDateMillis))
                     recMk <= mk
                 } ?: latest
-                val expectedPayDate = com.example.domain.engine.SalaryReconciliationEngine.expectedPayDateMillis(
-                    mk, salaryRec?.payDayOfMonth ?: SALARY_PAY_DAY
-                )
+                val expectedPayDate = schedule.expectedPayDateMillis(mk)
                 com.example.domain.engine.SalaryReconciliationEngine.reconcilePeriod(
                     monthKey = mk,
                     expectedGrossPaise = salaryRec?.monthlyGrossPaise?.takeIf { it > 0L },
@@ -1111,17 +1107,8 @@ class SettingsViewModel(
     }
 }
 
-/** Salary is credited around this day of the month; credits outside the window are variable pay. */
-const val SALARY_PAY_DAY = 3
-private const val PAY_DAY_WINDOW = 3 // ponytail: fixed pay day, make it a setting if employers differ
-
-internal fun isPayDay(millis: Long): Boolean {
-    val day = java.util.Calendar.getInstance().apply { timeInMillis = millis }.get(java.util.Calendar.DAY_OF_MONTH)
-    return kotlin.math.abs(day - SALARY_PAY_DAY) <= PAY_DAY_WINDOW
-}
-
 data class PayMonth(
-    /** The month worked (yyyy-MM); its salary arrives around the 3rd of the next month. */
+    /** The month worked (yyyy-MM). When its salary arrives depends on the salary record; see PaySchedule. */
     val monthKey: String,
     val slip: com.example.platform.drive.SalarySlip?,
     val salaryPaise: Long?,
@@ -1133,16 +1120,16 @@ data class PayMonth(
 /**
  * Salary = credit on the pay day filed under Salary, or unfiled and within 20% of the expected
  * in-hand / that month's slip net. Salary-category credits on other days and Bonus & Side Income
- * are variable pay. Credits belong to the month before they arrive.
+ * are variable pay. [schedule] decides which month a credit pays for.
  */
 internal fun payMonths(
     txs: List<com.example.data.local.entity.TransactionEntity>,
     expectedInHandPaise: Long,
-    slips: List<com.example.platform.drive.SalarySlip>
+    slips: List<com.example.platform.drive.SalarySlip>,
+    schedule: com.example.domain.engine.PaySchedule = com.example.domain.engine.PaySchedule()
 ): List<PayMonth> {
-    val key = java.text.SimpleDateFormat("yyyy-MM", java.util.Locale.ROOT)
-    fun workedMonth(millis: Long) = java.util.Calendar.getInstance().apply { timeInMillis = millis; add(java.util.Calendar.MONTH, -1) }
-        .let { key.format(it.time) }
+    val workedMonth = schedule::workedMonth
+    val isPayDay = schedule::isPayDay
     val slipByMonth = slips.associateBy { it.monthKey }
     fun near(paise: Long, target: Long?) = target != null && target > 0 && kotlin.math.abs(paise - target) <= target / 5
     val credits = txs.filter { !it.isDeleted && it.type == com.example.data.local.entity.TransactionType.INCOME.name }

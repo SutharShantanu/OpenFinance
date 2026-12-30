@@ -20,8 +20,6 @@ import kotlin.math.max
 import kotlin.math.roundToInt
 import kotlin.math.roundToLong
 
-private const val CAREER_PAY_DAY = 3
-private const val CAREER_PAY_WINDOW = 3
 
 data class CareerMonthPoint(
     val monthKey: String,
@@ -159,15 +157,9 @@ object CareerEngine {
         val shortFmt = SimpleDateFormat("MMM", Locale.getDefault())
         val fullFmt = SimpleDateFormat("MMM yyyy", Locale.getDefault())
 
-        fun workedMonth(millis: Long): String = Calendar.getInstance().apply {
-            timeInMillis = millis
-            add(Calendar.MONTH, -1)
-        }.let { monthFmt.format(it.time) }
-
-        fun isPayDay(millis: Long): Boolean {
-            val day = Calendar.getInstance().apply { timeInMillis = millis }.get(Calendar.DAY_OF_MONTH)
-            return abs(day - CAREER_PAY_DAY) <= CAREER_PAY_WINDOW
-        }
+        val schedule = PaySchedule(salaryRecords)
+        val workedMonth = schedule::workedMonth
+        val isPayDay = schedule::isPayDay
 
         val slipByMonth = slips.associateBy { it.monthKey }
         fun near(paise: Long, target: Long?): Boolean =

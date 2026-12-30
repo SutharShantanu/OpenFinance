@@ -58,6 +58,7 @@ import kotlin.math.max
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.serialization.json.Json
 
@@ -115,6 +116,16 @@ class FinanceRepository(
     val payslipRecords: Flow<List<PayslipRecordEntity>> = dao.observePayslipRecords()
     val epfContributions: Flow<List<EpfContributionEntity>> = dao.observeEpfContributions()
     val pfAccount: Flow<PfAccountEntity?> = dao.observePfAccount()
+
+    /** The one PF balance of the app, from the PF page; null until an opening balance is entered. */
+    val pfBalance: Flow<com.example.domain.engine.PfBalance?> = combine(dao.observePfAccount(), dao.observeEpfContributions(), dao.observeTransactions()) { account, rows, txs ->
+        com.example.domain.engine.EpfEpsEngine.pfBalance(account, rows, txs.filter { it.categoryId == "cat_pf" })
+    }
+
+    /** What every net worth figure adds up. Use [investments] to show or edit the entries themselves. */
+    val netWorthInvestments: Flow<List<InvestmentEntity>> = combine(dao.observeInvestments(), pfBalance) { items, pf ->
+        com.example.domain.engine.InvestmentEngine.forNetWorth(items, pf)
+    }
 
     suspend fun ensureDefaultCategories() {
         val existingIds = dao.getCategoriesOnce().map { it.id }.toSet()

@@ -23,3 +23,7 @@ OpenFinance maintains three separate statutory retirement buckets and **never** 
 - Without an opening balance no balance is shown.
 - Only the last four UAN digits can be stored. They are shown as `•••• •••• ••42`, never put back on screen, never logged, left out of plain JSON exports and the sync outbox, and never used to unlock anything.
 - Yearly totals run from 1 April to 31 March. A month is reported as missing only between the first recorded month and last month.
+
+## Net worth
+
+The EPF balance from the PF page is the only provident fund figure in net worth, reports and the asset breakdown. While it exists, EPF entries under Investments are kept, shown and editable, but not added. PPF is separate and still counts. Without a PF page balance, the Investments entry counts as before. `InvestmentEngine.forNetWorth` makes the substitution, in one place.

@@ -14,7 +14,6 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import com.example.core.util.MoneyFormatter
 import com.example.data.local.entity.TransactionEntity
-import com.example.domain.engine.SalaryReconciliationEngine
 import com.example.ui.components.StitchAmount
 import com.example.ui.components.StitchFigure
 import com.example.ui.components.StitchHairline
@@ -97,7 +96,7 @@ internal fun MatchPage(key: String, d: SalaryData, onConfirm: (SalaryMonth) -> U
     val month = d.months.firstOrNull { it.key == key } ?: return MissingPage()
     val rec = month.rec
     val m = d.masked
-    val due = SalaryReconciliationEngine.expectedPayDateMillis(key, month.record?.payDayOfMonth ?: 3)
+    val due = d.schedule.expectedPayDateMillis(key)
     PageList("match_page") {
         item {
             StitchTonalBand {
@@ -114,7 +113,7 @@ internal fun MatchPage(key: String, d: SalaryData, onConfirm: (SalaryMonth) -> U
                 }
             }
             StitchSectionHeader("Why this status", Modifier.padding(top = 20.dp))
-            Text(explain(month, m), style = StitchTextStyles.bodyMd, modifier = Modifier.testTag("match_reason"))
+            Text(explain(month, m, d.schedule), style = StitchTextStyles.bodyMd, modifier = Modifier.testTag("match_reason"))
         }
         item {
             StitchSectionHeader("Comparison", Modifier.padding(top = 20.dp))
@@ -137,7 +136,7 @@ internal fun MatchPage(key: String, d: SalaryData, onConfirm: (SalaryMonth) -> U
                 )
             }
         }
-        val candidates = if (rec.isReconciled) emptyList() else salaryCreditCandidates(month, d.transactions, d.months.flatMap { it.rec.matchedTransactionIds }.toSet())
+        val candidates = if (rec.isReconciled) emptyList() else salaryCreditCandidates(month, d.transactions, d.months.flatMap { it.rec.matchedTransactionIds }.toSet(), d.schedule)
         if (candidates.isNotEmpty()) item {
             StitchSectionHeader("Could one of these be it?", Modifier.padding(top = 20.dp))
             Note("Income near the pay date with a similar amount. Choosing one files it under Salary; its amount and account stay the same.", Modifier.padding(bottom = 8.dp))

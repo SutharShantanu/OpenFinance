@@ -115,7 +115,7 @@ class HomeViewModel(
         repo.recurringPayments,
         repo.detections,
         repo.transactionSplits,
-        repo.investments,
+        repo.netWorthInvestments,
         repo.personDebts
     ) { values ->
         val monthKey = values[0] as String

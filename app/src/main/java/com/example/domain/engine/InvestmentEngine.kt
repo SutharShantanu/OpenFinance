@@ -268,6 +268,23 @@ object InvestmentEngine {
         )
     }
 
+    const val PF_PAGE_ID = "pf_page_balance"
+
+    /**
+     * Investments as they count in net worth. When the PF page has a balance, it stands in for every EPF investment,
+     * so provident fund counts exactly once. PPF and everything else stay as they are, and nothing stored changes.
+     */
+    fun forNetWorth(investments: List<InvestmentEntity>, pfBalance: PfBalance?, nowMillis: Long = System.currentTimeMillis()): List<InvestmentEntity> {
+        if (pfBalance == null) return investments
+        val (epf, others) = investments.partition { it.kind == InvestmentKind.EPF.name && !it.isDeleted }
+        val total = max(0L, pfBalance.totalPaise)
+        return others + InvestmentEntity(
+            id = PF_PAGE_ID, kind = InvestmentKind.EPF.name, name = "Provident fund", institution = "EPFO", principalPaise = total, currentValuePaise = total,
+            // Starts today, so no growth is estimated on top of the worked-out balance.
+            startMillis = nowMillis, monthlyContributionPaise = epf.sumOf { it.monthlyContributionPaise }, employerContributionPaise = epf.sumOf { it.employerContributionPaise }
+        )
+    }
+
     fun computeNetWorthBreakdown(
         accounts: List<AccountEntity>,
         cards: List<CreditCardEntity>,

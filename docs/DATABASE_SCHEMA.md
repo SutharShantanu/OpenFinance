@@ -56,6 +56,8 @@
 - New table `pf_accounts` (one row): employer, optional last four UAN digits, optional opening EPF balance and its date.
 - Income categories: `cat_other_income` is added when old entries use it, and `cat_refunds` becomes `cat_refund`. Existing income entries keep their amounts, dates and versions.
 
+- **10 → 11:** Added `paidInSameMonth` (`INTEGER NOT NULL DEFAULT 0`) to `salary_records`.
+
 `DatabaseMigrationTest` fills every table of an exact v9 database and compares each row after the upgrade.
 
 ## Plaintext-to-Encrypted Migration

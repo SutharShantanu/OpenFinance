@@ -22,3 +22,12 @@ Repeatable, read-only, idempotent comparison of:
 - Reconciliation **never** mutates the database or inserts transactions automatically.
 - Internal payslip consistency (`gross - deductions == net`) is flagged whenever both values are provided.
 - Bonus/reimbursement credits are surfaced separately so they do not mask base-salary discrepancies.
+
+## Which month a credit pays for
+
+Set per salary record: paid in the following month (the default, and how every existing record behaves) or in the month worked. `PaySchedule` is the only place that decides it; reconciliation, the pay list and the career report all use it.
+
+- A record applies from its own start month. Adding a revision changes later months only.
+- In a month where the timing changes, a credit goes to the rule whose pay day is nearer.
+- Pay due on day 28 or later may arrive up to 3 days into the next month and still counts for the month worked.
+- Changing the setting never edits a bank entry, payslip or stored confirmation.

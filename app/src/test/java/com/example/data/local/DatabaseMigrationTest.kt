@@ -157,7 +157,7 @@ class DatabaseMigrationTest {
             assertEquals(0, dao.getIncomeEntriesOnce().size)
             assertEquals(0, dao.getPayslipRecordsOnce().size)
             assertEquals(0, dao.getEpfContributionsOnce().size)
-            assertEquals(10, roomDb.openHelper.readableDatabase.version)
+            assertEquals(11, roomDb.openHelper.readableDatabase.version)
         } finally {
             roomDb.close()
         }
@@ -208,13 +208,17 @@ class DatabaseMigrationTest {
         val room = Room.databaseBuilder(ctx, OpenFinanceDatabase::class.java, dbName).addMigrations(*OpenFinanceDatabase.ALL_MIGRATIONS).allowMainThreadQueries().build()
         try {
             val db = room.openHelper.writableDatabase
-            assertEquals(10, db.version)
+            assertEquals(11, db.version)
             for ((table, before) in rowsBefore) {
                 val after = dump(db, table)
                 if (table == "categories") {
                     assertTrue(after.containsAll(before))
                     assertEquals("only the category old entries point to is added", before.size + 1, after.size)
                 } else {
+                    if (table == "salary_records") {
+                        assertEquals("only the new column, off", before.map { "$it|paidInSameMonth=0" }, after)
+                        continue
+                    }
                     val expected = before.map { it!!.replace("cat_refunds", "cat_refund").let { row -> if (table == "income_sources") row.replace("cat_other_income", "cat_interest") else row } }
                     // The names differ only in tables that carry a repaired category.
                     val untouched = table !in setOf("transactions", "transaction_splits", "income_sources")

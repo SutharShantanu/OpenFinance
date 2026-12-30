@@ -7,13 +7,13 @@ import com.example.data.local.entity.SalaryRecordEntity
 import com.example.data.local.entity.TransactionEntity
 import com.example.data.local.entity.TransactionType
 import com.example.domain.engine.FinancialYear
+import com.example.domain.engine.PaySchedule
 import com.example.domain.engine.ReconciliationStatus
 import com.example.domain.engine.SalaryPeriodReconciliation
-import com.example.domain.engine.SalaryReconciliationEngine
 import com.example.platform.drive.SalarySlip
 import kotlin.math.abs
 
-/** One month worked: its payslip, bank credits and the salary setup that applied. Salary usually arrives the month after. */
+/** One month worked: its payslip, bank credits and the salary setup that applied. When its salary arrives is set per salary record. */
 internal data class SalaryMonth(
     val rec: SalaryPeriodReconciliation,
     val slip: PayslipRecordEntity?,
@@ -89,9 +89,9 @@ internal fun yearTotals(fy: FinancialYear, months: List<SalaryMonth>): YearTotal
  * Bank credits the user could file as this month's salary: income near the pay date and within a fifth of the
  * expected amount that isn't counted for any month yet. Only a suggestion; nothing changes until the user picks one.
  */
-internal fun salaryCreditCandidates(month: SalaryMonth, transactions: List<TransactionEntity>, alreadyCounted: Set<String>): List<TransactionEntity> {
+internal fun salaryCreditCandidates(month: SalaryMonth, transactions: List<TransactionEntity>, alreadyCounted: Set<String>, schedule: PaySchedule = PaySchedule()): List<TransactionEntity> {
     val target = month.rec.payslipNetPaise ?: month.rec.expectedNetPaise ?: return emptyList()
-    val due = SalaryReconciliationEngine.expectedPayDateMillis(month.key, month.record?.payDayOfMonth ?: 3) ?: return emptyList()
+    val due = schedule.expectedPayDateMillis(month.key) ?: return emptyList()
     val day = 86_400_000L
     return transactions.filter {
         !it.isDeleted && it.type == TransactionType.INCOME.name && it.id !in alreadyCounted && it.categoryId != "cat_salary" &&
@@ -100,7 +100,7 @@ internal fun salaryCreditCandidates(month: SalaryMonth, transactions: List<Trans
 }
 
 /** Why the app put this month in its state, in words. */
-internal fun explain(month: SalaryMonth, masked: Boolean): String {
+internal fun explain(month: SalaryMonth, masked: Boolean, schedule: PaySchedule = PaySchedule()): String {
     val rec = month.rec
     val reference = if (rec.payslipNetPaise != null) "the payslip" else "your salary setup"
     val gap = MoneyFormatter.formatPaise(abs(rec.discrepancyPaise), masked)
@@ -115,7 +115,7 @@ internal fun explain(month: SalaryMonth, masked: Boolean): String {
         ReconciliationStatus.PENDING_CREDIT -> "No bank credit is filed as salary for this month yet."
         ReconciliationStatus.NO_REFERENCE -> "There is a credit, but no payslip or salary setup to compare it with."
     }
-    return "$main Credits count when they are filed under Salary, or arrive unfiled around the 3rd of the next month."
+    return "$main Credits count when they are filed under Salary, or arrive unfiled ${schedule.describe(month.key)}."
 }
 
 internal fun monthName(key: String): String = DateUtils.formatMonthLabel(key)
