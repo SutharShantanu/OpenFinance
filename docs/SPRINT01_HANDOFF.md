@@ -47,7 +47,7 @@ All 5 primary destinations (`Home`, `Activity`, `Insights`, `Planning`, `Setting
 ## 4. Test & Build Results
 - **Unit & Robolectric suite (`:app:testDebugUnitTest`):** `TOTAL=208 FAILURES=0 ERRORS=0 SKIPPED=0` (all 202 baseline tests + 6 new Sprint 0.1/1 tests).
 - **Build (`:app:assembleDebug`):** `BUILD SUCCESSFUL in 50s` (`app/build/outputs/apk/debug/app-debug.apk`).
-- **Device testing:** Sprint 0 APK was installed and live-verified on `Nothing A009P` (`00365767F005601`, Android 17.0) with confirmed SQLCipher encryption at rest and clean `logcat`. For the updated Sprint 0.1/1 APK install step, `adb` reported `device '00365767F005601' not found` (phone disconnected). No emulator was launched due to host memory pressure (`earlyoom`, ~3 GiB free RAM, 0 swap). Re-run `adb install -r app/build/outputs/apk/debug/app-debug.apk` once the phone is reconnected.
+- **Device testing:** Sprint 0 APK was installed and live-verified on `Nothing A009P` (Android 17.0) with confirmed SQLCipher encryption at rest and clean `logcat`. For the updated Sprint 0.1/1 APK install step, `adb` reported `device not found` (phone disconnected). No emulator was launched due to host memory pressure (`earlyoom`, ~3 GiB free RAM, 0 swap). Re-run `adb install -r app/build/outputs/apk/debug/app-debug.apk` once the phone is reconnected.
 
 ## 5. Known Limitations & Remaining Risks
 - **Google Play `READ_SMS` policy:** Play approval for `READ_SMS`/`RECEIVE_SMS`/`SEND_SMS` is not guaranteed; verify current policy and consider a Play flavor without SMS permissions while keeping manual entry + CSV/PDF import first-class.

@@ -31,6 +31,7 @@ import com.example.data.local.entity.SavingsGoalEntity
 import com.example.data.local.entity.TransactionType
 import com.example.data.local.entity.remainingPaise
 import com.example.domain.engine.LoanEmiCalculator
+import com.example.domain.engine.SavingsGoalsEngine
 import com.example.ui.components.StitchAmount
 import com.example.ui.components.StitchChevron
 import com.example.ui.components.StitchHairline
@@ -119,12 +120,12 @@ internal fun PlanningHub(
             }
         }
 
-        item { GoalBand(state.goals, masked) { onOpen(PlanningSection.GOALS, null) } }
+        item { GoalBand(state.goals, masked) { onOpen(PlanningSection.GOALS, it) } }
 
         item {
             Column {
                 StitchSectionHeader(title = "Commitments & IOUs")
-                val bills = state.recurringPayments.filter { it.isActive }
+                val bills = state.recurringPayments.filter { it.isActive && it.type == TransactionType.EXPENSE.name }
                 StitchListRow(
                     title = "Recurring payments",
                     supporting = if (bills.isEmpty()) "Rent, subscriptions and utility bills"
@@ -259,22 +260,22 @@ private fun BudgetLine(bp: BudgetProgressUi, masked: Boolean, onClick: () -> Uni
 
 /** The emergency fund when there is one, else the open goal with the nearest deadline. */
 @Composable
-private fun GoalBand(goals: List<SavingsGoalEntity>, masked: Boolean, onClick: () -> Unit) {
+private fun GoalBand(goals: List<SavingsGoalEntity>, masked: Boolean, onOpen: (String?) -> Unit) {
     val open = goals.filter { !it.isCompleted }.sortedBy { it.deadlineMillis }
     val goal = open.firstOrNull { it.category == GoalCategory.EMERGENCY_FUND.name } ?: open.firstOrNull()
     if (goal == null) {
         StitchListRow(
             title = "Savings goals",
             supporting = if (goals.isEmpty()) "Start with an emergency fund" else "All ${goals.size} completed",
-            onClick = onClick,
+            onClick = { onOpen(null) },
             trailing = { StitchChevron() },
             showTopDivider = true,
             showBottomDivider = true
         )
         return
     }
-    val percent = (goal.savedAmountPaise * 100 / goal.targetAmountPaise.coerceAtLeast(1L)).coerceIn(0L, 100L)
-    StitchTonalBand(modifier = Modifier.clip(RoundedCornerShape(20.dp)).clickable(role = Role.Button, onClick = onClick)) {
+    val percent = SavingsGoalsEngine.evaluateGoal(goal).progressPercent
+    StitchTonalBand(modifier = Modifier.clip(RoundedCornerShape(20.dp)).clickable(role = Role.Button) { onOpen(goal.id.takeIf { open.size == 1 }) }) {
         Column(modifier = Modifier.padding(24.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(

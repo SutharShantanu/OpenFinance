@@ -1,7 +1,7 @@
 # OpenFinance — Sprint 2 Assessment: Accounts, Credit Cards & Loans Engine
 
 **Date:** 2026-12-29  
-**Baseline:** Sprint 0.1 & Sprint 1 complete — **208/208 passing unit tests**, debug APK built, `Nothing A009P` (`00365767F005601`, Android 17.0) reconnected.
+**Baseline:** Sprint 0.1 & Sprint 1 complete — **208/208 passing unit tests**, debug APK built, `Nothing A009P` (Android 17.0) reconnected.
 
 ## 1. Existing Implementation Inventory
 

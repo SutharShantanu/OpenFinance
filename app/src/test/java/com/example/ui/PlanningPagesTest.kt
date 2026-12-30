@@ -4,6 +4,9 @@ import com.example.data.local.entity.BudgetEntity
 import com.example.data.local.entity.CreditCardEntity
 import com.example.data.local.entity.LoanEntity
 import com.example.data.local.entity.LoanType
+import com.example.data.local.entity.RecurrenceFrequency
+import com.example.data.local.entity.RecurringPaymentEntity
+import com.example.data.local.entity.SavingsGoalEntity
 import com.example.data.local.entity.TransactionEntity
 import com.example.data.local.entity.TransactionSplitEntity
 import com.example.data.local.entity.TransactionType
@@ -11,12 +14,16 @@ import com.example.domain.engine.AccountingEngine
 import com.example.domain.engine.AmortizationRow
 import com.example.ui.screens.home.BudgetProgressUi
 import com.example.ui.screens.planning.EmiState
+import com.example.ui.screens.planning.billDaysInMonth
+import com.example.ui.screens.planning.billPayments
 import com.example.ui.screens.planning.budgetEntries
 import com.example.ui.screens.planning.budgetTotals
 import com.example.ui.screens.planning.cardLimitUsedPaise
 import com.example.ui.screens.planning.emiStates
 import com.example.ui.screens.planning.repaidPercent
 import com.example.ui.screens.planning.weeklySpend
+import com.example.ui.screens.planning.withDayOfMonth
+import com.example.ui.screens.planning.withTarget
 import java.util.Calendar
 import org.junit.Assert.assertEquals
 import org.junit.Test
@@ -76,5 +83,53 @@ class PlanningPagesTest {
             listOf(EmiState.PAID, EmiState.OVERDUE, EmiState.UPCOMING, EmiState.SCHEDULED),
             emiStates(listOf(row(1, 1, true), row(2, 5, false), row(3, 20, false), row(4, 25, false)), day(10))
         )
+    }
+
+    private fun bill(freq: RecurrenceFrequency, y: Int, m: Int, d: Int) = RecurringPaymentEntity(
+        id = "b", title = "Rent", amountPaise = 1, frequency = freq.name,
+        nextDueDateMillis = Calendar.getInstance().apply { clear(); set(y, m - 1, d, 9, 0) }.timeInMillis
+    )
+
+    @Test
+    fun `calendar shows bills only in the months they fall in`() {
+        val quarterly = bill(RecurrenceFrequency.QUARTERLY, 2026, 12, 31)
+        assertEquals(listOf(31), billDaysInMonth(quarterly, "2026-12"))
+        assertEquals(emptyList<Int>(), billDaysInMonth(quarterly, "2027-01"))
+        assertEquals(listOf(31), billDaysInMonth(quarterly, "2027-03"))
+        assertEquals(listOf(30), billDaysInMonth(quarterly, "2026-09"))
+        assertEquals(listOf(28), billDaysInMonth(bill(RecurrenceFrequency.MONTHLY, 2026, 12, 31), "2027-02"))
+        assertEquals(emptyList<Int>(), billDaysInMonth(bill(RecurrenceFrequency.YEARLY, 2026, 12, 5), "2027-11"))
+        val weekly = bill(RecurrenceFrequency.WEEKLY, 2026, 12, 30)
+        assertEquals(listOf(2, 9, 16, 23, 30), billDaysInMonth(weekly, "2026-12"))
+        assertEquals(listOf(6, 13, 20, 27), billDaysInMonth(weekly, "2027-01"))
+        assertEquals(listOf(4, 11, 18, 25), billDaysInMonth(weekly, "2026-11"))
+    }
+
+    @Test
+    fun `bill history takes linked and recorded payments, not another bill's`() {
+        val txs = listOf(
+            tx("linked", 1, 1, null).copy(paymentTarget = "bill:b"),
+            tx("recorded", 1, 2, null).copy(paymentTarget = "bill:b@2026-12-02"),
+            tx("named", 1, 3, null).copy(merchant = "House Rent"),
+            tx("other", 1, 4, null).copy(merchant = "Rent", paymentTarget = "bill:bb"),
+            tx("deleted", 1, 5, null).copy(paymentTarget = "bill:b", isDeleted = true)
+        )
+        assertEquals(listOf("named", "recorded", "linked"), billPayments(bill(RecurrenceFrequency.MONTHLY, 2026, 12, 1), txs).map { it.id })
+    }
+
+    @Test
+    fun `changing a goal target completes or reopens it`() {
+        val goal = SavingsGoalEntity(name = "Trip", targetAmountPaise = 1_000, savedAmountPaise = 600, deadlineMillis = day(31))
+        val done = goal.withTarget(500, now = 7)
+        assertEquals(true to 7L, done.isCompleted to done.completedAtMillis)
+        assertEquals(7L, done.withTarget(400, now = 9).completedAtMillis)
+        assertEquals(false to null, done.withTarget(700, now = 9).let { it.isCompleted to it.completedAtMillis })
+    }
+
+    @Test
+    fun `changing a due day keeps month and year`() {
+        val feb = Calendar.getInstance().apply { clear(); set(2027, Calendar.FEBRUARY, 10, 9, 0) }.timeInMillis
+        val moved = Calendar.getInstance().apply { timeInMillis = feb.withDayOfMonth(31) }
+        assertEquals(listOf(2027, Calendar.FEBRUARY, 28), listOf(Calendar.YEAR, Calendar.MONTH, Calendar.DAY_OF_MONTH).map(moved::get))
     }
 }

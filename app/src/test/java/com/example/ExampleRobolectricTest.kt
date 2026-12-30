@@ -384,11 +384,11 @@ class ExampleRobolectricTest {
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("planning_screen").assertIsDisplayed()
         waitForText("Cards & loans", "planning_hub")
-        fun open(row: String, title: String, then: () -> Unit = {}) {
+        fun open(row: String, title: String, substring: Boolean = false, then: () -> Unit = {}) {
             composeTestRule.onNodeWithTag("planning_hub").performScrollToNode(hasText(row, substring = true))
             composeTestRule.onAllNodes(hasText(row, substring = true) and hasClickAction()).onFirst().performClick()
             composeTestRule.waitForIdle()
-            composeTestRule.onAllNodes(hasText(title)).onFirst().assertIsDisplayed()
+            composeTestRule.onAllNodes(hasText(title, substring = substring)).onFirst().assertIsDisplayed()
             then()
             while (composeTestRule.onAllNodesWithTag("planning_hub").fetchSemanticsNodes().isEmpty()) {
                 composeTestRule.onNodeWithContentDescription("Back").performClick()
@@ -402,8 +402,25 @@ class ExampleRobolectricTest {
             composeTestRule.onNodeWithContentDescription("Close").performClick()
         }
         open("EMI ", "Outstanding principal")
-        open("Recurring payments", "Bills")
-        open("Financial calendar", "Calendar")
+        open("Recurring payments", "Left to pay this month") {
+            composeTestRule.onNodeWithTag("bills_page").performScrollToNode(hasText("House Rent", substring = true))
+            composeTestRule.onAllNodes(hasText("House Rent", substring = true) and hasClickAction()).onFirst().performClick()
+            composeTestRule.waitForIdle()
+            listOf("Schedule & reminder", "Payment history", "Link a payment", "Skip this one", "Pause tracking", "Remove bill").forEach {
+                composeTestRule.onNodeWithTag("bill_detail").performScrollToNode(hasText(it))
+            }
+        }
+        open("Emergency Fund", "Total saved of", substring = true) {
+            composeTestRule.onNodeWithTag("goals_page").performScrollToNode(hasText("Emergency Fund", substring = true))
+            composeTestRule.onAllNodes(hasText("Emergency Fund", substring = true) and hasClickAction()).onFirst().performClick()
+            composeTestRule.waitForIdle()
+            listOf("Goal simulator", "History", "Add contribution", "Withdraw", "Delete goal").forEach {
+                composeTestRule.onNodeWithTag("goal_detail").performScrollToNode(hasText(it))
+            }
+        }
+        open("Financial calendar", "Calendar") {
+            composeTestRule.onNodeWithTag("calendar_page").performScrollToNode(hasText("All events in", substring = true))
+        }
     }
 
     @Test

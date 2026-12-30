@@ -30,7 +30,7 @@
 ## 2. Verification Results
 - **Unit & Robolectric suite (`:app:testDebugUnitTest`):** `TOTAL=211 FAILURES=0 ERRORS=0 SKIPPED=0` (all 208 Sprint 0.1/1 tests + 3 new comprehensive suites in `Sprint2AccountsCardsLoansTest.kt`).
 - **Build (`:app:assembleDebug`):** `BUILD SUCCESSFUL in 48s` (`app/build/outputs/apk/debug/app-debug.apk`).
-- **Wireless device testing (`Nothing Phone 4b / A009P`, Android 17.0, `adb-00365767F005601-52ozNz._adb-tls-connect._tcp`):**
+- **Wireless device testing (`Nothing Phone 4b / A009P`, Android 17.0):**
   - Paired cleanly via `adb pair 172.16.222.112:46125`.
   - Installed `app-debug.apk` wirelessly (`Success` in 12s) and launched via `agent-device`.
   - Confirmed live **Home** screen rendering with the new offline **Albert Sans**, **Commissioner**, and **Source Code Pro** typography and tabular INR figures.

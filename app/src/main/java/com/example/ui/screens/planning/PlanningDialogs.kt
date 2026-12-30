@@ -1189,15 +1189,19 @@ fun CreateSalarySheet(
 @Composable
 fun CreateGoalSheet(
     onSave: (SavingsGoalEntity) -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    existing: SavingsGoalEntity? = null
 ) {
-    var name by remember { mutableStateOf("") }
-    var targetText by remember { mutableStateOf("") }
-    var monthsText by remember { mutableStateOf("12") }
-    var category by remember { mutableStateOf(GoalCategory.GENERAL) }
+    var name by remember { mutableStateOf(existing?.name.orEmpty()) }
+    var targetText by remember { mutableStateOf(existing?.let { MoneyFormatter.paiseToEditableString(it.targetAmountPaise) }.orEmpty()) }
+    val initialMonths = remember {
+        existing?.let { com.example.domain.engine.SavingsGoalsEngine.evaluateGoal(it).monthsRemaining.toString() } ?: "12"
+    }
+    var monthsText by remember { mutableStateOf(initialMonths) }
+    var category by remember { mutableStateOf(GoalCategory.entries.firstOrNull { it.name == existing?.category } ?: GoalCategory.GENERAL) }
     var errorMsg by remember { mutableStateOf<String?>(null) }
 
-    PlanningModalSheet(title = "Create savings goal", onDismiss = onDismiss) {
+    PlanningModalSheet(title = if (existing != null) "Edit goal" else "Create savings goal", onDismiss = onDismiss) {
         OutlinedTextField(
             value = name,
             onValueChange = { name = it; errorMsg = null },
@@ -1245,24 +1249,23 @@ fun CreateGoalSheet(
                     return@Button
                 }
                 val months = monthsText.toIntOrNull()
-                if (months == null || months < 1) {
+                val keepDate = existing != null && monthsText == initialMonths
+                if (!keepDate && (months == null || months < 1)) {
                     errorMsg = "Target horizon must be at least 1 month."
                     return@Button
                 }
+                val deadline = if (keepDate) existing!!.deadlineMillis else DateUtils.addMonths(System.currentTimeMillis(), months!!)
                 onSave(
-                    SavingsGoalEntity(
-                        name = name.trim(),
-                        category = category.name,
-                        targetAmountPaise = target,
-                        deadlineMillis = DateUtils.addMonths(System.currentTimeMillis(), months)
-                    )
+                    (existing ?: SavingsGoalEntity(name = "", targetAmountPaise = target, deadlineMillis = deadline))
+                        .copy(name = name.trim(), category = category.name, deadlineMillis = deadline)
+                        .withTarget(target)
                 )
             },
             shape = CircleShape,
             modifier = Modifier
                 .fillMaxWidth()
                 .heightIn(min = 50.dp)
-        ) { Text("Create goal") }
+        ) { Text(if (existing != null) "Save goal" else "Create goal") }
     }
 }
 
@@ -1333,16 +1336,19 @@ fun GoalContributionSheet(
 fun CreateRecurringSheet(
     accounts: List<AccountEntity>,
     onSave: (RecurringPaymentEntity) -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    existing: RecurringPaymentEntity? = null
 ) {
-    var title by remember { mutableStateOf("") }
-    var amountText by remember { mutableStateOf("") }
-    var dueDayText by remember { mutableStateOf("10") }
-    var freq by remember { mutableStateOf(RecurrenceFrequency.MONTHLY) }
-    var acctId by remember { mutableStateOf(accounts.firstOrNull()?.id) }
+    var title by remember { mutableStateOf(existing?.title.orEmpty()) }
+    var amountText by remember { mutableStateOf(existing?.let { MoneyFormatter.paiseToEditableString(it.amountPaise) }.orEmpty()) }
+    val initialDay = existing?.let { DateUtils.dayOfMonth(it.nextDueDateMillis) }
+    var dueDayText by remember { mutableStateOf("${initialDay ?: 10}") }
+    var freq by remember { mutableStateOf(RecurrenceFrequency.entries.firstOrNull { it.name == existing?.frequency } ?: RecurrenceFrequency.MONTHLY) }
+    var acctId by remember { mutableStateOf(if (existing != null) existing.accountId else accounts.firstOrNull()?.id) }
+    var reminderDays by remember { mutableStateOf(existing?.reminderDaysBefore ?: 2) }
     var errorMsg by remember { mutableStateOf<String?>(null) }
 
-    PlanningModalSheet(title = "Add recurring payment", onDismiss = onDismiss) {
+    PlanningModalSheet(title = if (existing != null) "Edit bill" else "Add recurring payment", onDismiss = onDismiss) {
         OutlinedTextField(
             value = title,
             onValueChange = { title = it; errorMsg = null },
@@ -1393,6 +1399,15 @@ fun CreateRecurringSheet(
                 }
             }
         }
+        Text("Remind me", style = MaterialTheme.typography.labelLarge)
+        Row(
+            modifier = Modifier.horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            (listOf(0, 1, 2, 3, 7) + reminderDays).distinct().sorted().forEach { d ->
+                FilterChip(selected = reminderDays == d, onClick = { reminderDays = d }, label = { Text(reminderLabel(d)) })
+            }
+        }
         SheetErrorText(errorMsg)
         Button(
             onClick = {
@@ -1406,19 +1421,22 @@ fun CreateRecurringSheet(
                     return@Button
                 }
                 val day = dueDayText.toIntOrNull()
-                if (day == null || day !in 1..28) {
+                if (day == null || (day !in 1..28 && day != initialDay)) {
                     errorMsg = "Due day must be between 1 and 28."
                     return@Button
                 }
                 onSave(
-                    RecurringPaymentEntity(
-                        title = title.trim(),
-                        amountPaise = amt,
-                        frequency = freq.name,
-                        nextDueDateMillis = DateUtils.nextOccurrenceForDayOfMonth(day),
-                        accountId = acctId,
-                        isConfirmed = true
-                    )
+                    (existing ?: RecurringPaymentEntity(title = "", amountPaise = amt, nextDueDateMillis = DateUtils.nextOccurrenceForDayOfMonth(day))).let {
+                        it.copy(
+                            title = title.trim(),
+                            amountPaise = amt,
+                            frequency = freq.name,
+                            nextDueDateMillis = it.nextDueDateMillis.withDayOfMonth(day),
+                            accountId = acctId,
+                            reminderDaysBefore = reminderDays,
+                            isConfirmed = true
+                        )
+                    }
                 )
             },
             shape = CircleShape,
@@ -1427,6 +1445,13 @@ fun CreateRecurringSheet(
                 .heightIn(min = 50.dp)
         ) { Text("Save recurring bill") }
     }
+}
+
+/** The same month and time on another day, so changing a yearly bill's day keeps its year. */
+internal fun Long.withDayOfMonth(day: Int): Long = java.util.Calendar.getInstance().let {
+    it.timeInMillis = this
+    it.set(java.util.Calendar.DAY_OF_MONTH, day.coerceIn(1, it.getActualMaximum(java.util.Calendar.DAY_OF_MONTH)))
+    it.timeInMillis
 }
 
 /**

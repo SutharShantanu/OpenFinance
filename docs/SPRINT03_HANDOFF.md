@@ -25,7 +25,7 @@
   - `SmsAdapterPipelineTest`: 8/8 passed.
 - **Compilation (`:app:compileDebugKotlin`):** `BUILD SUCCESSFUL in 2m 2s` (pre-existing deprecation warnings only).
 - **Debug APK (`:app:assembleDebug`):** `BUILD SUCCESSFUL in 29s` → `app/build/outputs/apk/debug/app-debug.apk` (`46M`).
-- **Wireless device verification (`Nothing Phone 4b / A009P`, Android 17.0, `adb-00365767F005601-52ozNz._adb-tls-connect._tcp`):**
+- **Wireless device verification (`Nothing Phone 4b / A009P`, Android 17.0):**
   - Installed Sprint 3 debug APK (`Performing Streamed Install` → `Success`) and relaunched `com.aistudio.openfinance.k7m9xp.debug`.
   - **Settings → Security & Backups → Export encrypted archive (.ofbak):** Visually verified via screenshot — `Passphrase (min 8 chars)` fix renders cleanly alongside `Confirm passphrase`, PBKDF2-HMAC-SHA256 (600,000 iterations) + AES-256-GCM copy, `Cancel`, and `Create .ofbak`.
   - **Planning → Budgets:** Visually verified via screenshot (`₹6,19,600`, `₹2.07L/day`, wavy progress bars, `Rollover on` indicator on Shopping, `+ New Budget` FAB).

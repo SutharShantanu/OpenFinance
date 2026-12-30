@@ -5,7 +5,7 @@
 **Stitch archive:** `stitch_openfinance_android_redesign.zip` — 204 screen directories (204 HTML, 203 PNGs; `backup_portability_states_openfinance` has no PNG)  
 **Primary audit report:** [STITCH_UI_IMPLEMENTATION_AUDIT.md](STITCH_UI_IMPLEMENTATION_AUDIT.md)  
 
-> **Update, Sprint 8 (2026-12-30):** 13 of 204 rows (Phase 1: five primary routes and dark Home; Phase 2 so far: seven budget, card and loan screens) now use the Stitch layout, checked against debug-build emulator screenshots in [sprint8_phase1](stitch_audit/sprint8_phase1/) and [sprint8_phase2](stitch_audit/sprint8_phase2/). "Layout ported" means same structure, type and colours with the differences listed in the row, not pixel parity. The other 191 rows are unchanged; the counts and text below describe the audit before Phase 1.
+> **Update, Sprint 8 (2026-12-30):** 18 of 204 rows (Phase 1: five primary routes and dark Home; Phase 2 so far: twelve Planning screens) now use the Stitch layout, checked against debug-build emulator screenshots in [sprint8_phase1](stitch_audit/sprint8_phase1/) and [sprint8_phase2](stitch_audit/sprint8_phase2/). "Layout ported" means same structure, type and colours with the differences listed in the row, not pixel parity. The other 186 rows are unchanged; the counts and text below describe the audit before Phase 1.
 >
 > **Audit result before Phase 1: 0 of 204 Stitch screens are implemented with visual parity.** Every reachable surface still uses the legacy Material 3 Expressive layout. This matrix records whether an equivalent *function* is reachable (Legacy UI), only partly represented (Partial), not represented (Missing), or not visually verifiable because Stitch supplied no PNG (Unverifiable).
 
@@ -172,7 +172,7 @@
 | 86 | `export_preview_openfinance` | Import / Export | No | **Missing** | — | No dedicated route | No export preview screen |
 | 87 | `export_progress_openfinance` | Import / Export | No | **Missing** | — | No dedicated route | No export progress screen |
 | 88 | `file_access_permission_explanation_openfinance` | Onboarding / Permissions | No | **Missing** | — | No dedicated route | Android SAF file picker only; no permission-explanation screen |
-| 89 | `financial_calendar_openfinance` | Planning / Calendar | No | **Legacy UI** | PlanningScreen.kt › CalendarTab | Planning → Calendar | Planning → Calendar tab with monthly ledger/events |
+| 89 | `financial_calendar_openfinance` | Planning / Calendar | **Layout ported** | **Stitch UI** | CalendarPage.kt | Planning → Calendar | Phase 2. Differences: month grid with spending shades kept above the Stitch list; events open the card, loan or bill itself, so there is no separate event page; no custom reminders |
 | 90 | `financial_event_details_openfinance` | Planning / Calendar | No | **Partial** | PlanningScreen.kt › CalendarTab day panel | Planning → Calendar | Calendar day selection shows inline list; no event detail sheet |
 | 91 | `financial_health_details_openfinance` | Insights / Health | No | **Partial** | InsightsScreen.kt › HealthTab | Insights → Health | Health tab shows score/factors; no dedicated details screen |
 | 92 | `financial_health_overview_openfinance` | Insights / Health | No | **Legacy UI** | InsightsScreen.kt › HealthTab | Insights → Health | Insights → Health tab |
@@ -185,7 +185,7 @@
 | 99 | `first_run_home_dashboard_openfinance` | Onboarding | No | **Partial** | HomeScreen.kt | Home (empty state) | Home has empty-state dashboard; no first-run guided dashboard |
 | 100 | `first_savings_goal_setup_openfinance` | Onboarding | No | **Missing** | — | No dedicated route | No first-savings-goal setup wizard |
 | 101 | `getting_started_checklist_openfinance` | Education | No | **Missing** | — | No dedicated route | No getting-started checklist UI |
-| 102 | `goal_details_openfinance` | Planning / Goals | No | **Partial** | PlanningScreen.kt › GoalsTab, GoalContributionSheet, CreateGoalSheet | Planning → Goals | Goal row shows progress/actions; no dedicated goal detail screen |
+| 102 | `goal_details_openfinance` | Planning / Goals | **Layout ported** | **Stitch UI** | GoalPages.kt (GoalDetailPage) | Planning → Goals → goal | Phase 2. Differences: monthly amount needed, simulator and withdraw added; delete instead of archive; goals have no linked account |
 | 103 | `help_getting_started_openfinance` | Education | No | **Partial** | OnboardingIntroDialog.kt (via About button) | Settings → About → Getting started guide | About button opens 4-step OnboardingIntroDialog; no help center |
 | 104 | `home_dark_openfinance` | Home | **Layout ported** | **Stitch UI** | HomeScreen.kt | Home | Phase 1. Captured in dark theme |
 | 105 | `home_openfinance` | Home | **Layout ported** | **Stitch UI** | HomeScreen.kt | Home | Phase 1. Layout follows Stitch. Differences: month arrows, alerts and AI buttons added; amounts under net worth are compact |
@@ -244,8 +244,8 @@
 | 158 | `record_transaction_openfinance` | Transactions | No | **Legacy UI** | ActivityScreen.kt, TransactionEditorDialog.kt | Activity → Transactions / Home quick add | TransactionEditorSheet opened from Home/Activity |
 | 159 | `record_your_first_transaction_openfinance` | Onboarding | No | **Missing** | — (editor exists in ActivityScreen.kt) | No dedicated route | No record-first-transaction onboarding step (editor exists elsewhere) |
 | 160 | `recovery_information_openfinance` | Security / App Lock | No | **Partial** | AppLockOverlay.kt recovery dialog | App Lock gate | Recovery dialog text/action exists; no recovery-info screen |
-| 161 | `recurring_payment_details_openfinance` | Planning / Bills | No | **Partial** | PlanningScreen.kt › BillsTab, CreateRecurringSheet | Planning → Bills | Bill row + history sheet/actions; no dedicated bill detail/edit screen |
-| 162 | `recurring_payments_openfinance` | Planning / Bills | No | **Legacy UI** | PlanningScreen.kt › BillsTab, CreateRecurringSheet | Planning → Bills | Planning → Bills tab |
+| 161 | `recurring_payment_details_openfinance` | Planning / Bills | **Layout ported** | **Stitch UI** | BillPages.kt (BillDetailPage) | Planning → Bills → bill | Phase 2. Differences: link, record, skip and remove actions added |
+| 162 | `recurring_payments_openfinance` | Planning / Bills | **Layout ported** | **Stitch UI** | BillPages.kt (BillsPage) | Planning → Bills | Phase 2. Differences: grouped by month and includes card bills and EMIs; headline is what is left to pay this month |
 | 163 | `repayment_schedule_openfinance` | Loans | **Layout ported** | **Stitch UI** | LoanPages.kt (LoanSchedulePage) | Planning → Loans → loan → schedule | Phase 2. Differences: principal and interest shown instead of paying account |
 | 164 | `report_preview_openfinance` | Reports | No | **Missing** | InsightsViewModel.kt (PDF export only) | No dedicated route (action in Insights → Overview) | No in-app report preview; PDF generated/opened externally |
 | 165 | `reports_overview_openfinance` | Reports | No | **Partial** | InsightsScreen.kt › OverviewTab (Export & PDF reports) | Insights → Overview | Export & PDF reports section inline in Insights Overview |
@@ -266,7 +266,7 @@
 | 180 | `salary_overview_openfinance` | Salary | No | **Legacy UI** | SalaryIncomeSprint4Section.kt › Salary tab, SalaryComponentsDialog | Settings → Salary & Income → Salary | Settings → Salary & Income → Salary tab |
 | 181 | `salary_reconciliation_openfinance` | Reconciliation | No | **Legacy UI** | SalaryIncomeSprint4Section.kt › ReconciliationTab | Settings → Salary & Income → Reconcile | Salary & Income → Reconcile tab |
 | 182 | `savings_analytics_openfinance` | Insights / Savings | No | **Partial** | InsightsScreen.kt › OverviewTab | Insights → Overview | Overview/Annual surfaces show savings; no dedicated savings analytics |
-| 183 | `savings_goals_openfinance` | Planning / Goals | No | **Legacy UI** | PlanningScreen.kt › GoalsTab, GoalContributionSheet, CreateGoalSheet | Planning → Goals | Planning → Goals tab |
+| 183 | `savings_goals_openfinance` | Planning / Goals | **Layout ported** | **Stitch UI** | GoalPages.kt (GoalsPage) | Planning → Goals | Phase 2. Layout follows Stitch |
 | 184 | `search_filters_openfinance` | Transactions | No | **Legacy UI** | ActivityScreen.kt › Transactions search + Filters | Activity → Transactions → Search/Filters | Activity search + filter panel (type/sort/account/source/tags/date) |
 | 185 | `select_backup_to_restore_openfinance` | Backup & Restore | No | **Partial** | SAF system picker (restore launcher) | System file picker | Android SAF picker selects backup file; no in-app picker screen |
 | 186 | `select_import_file_openfinance` | Import / Export | No | **Partial** | SAF system picker | System file picker | Android SAF picker opens CSV; no in-app file-selection screen |

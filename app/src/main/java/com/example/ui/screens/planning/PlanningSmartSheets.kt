@@ -9,26 +9,20 @@ import android.content.Intent
 import android.net.Uri
 import android.widget.Toast
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
-import androidx.compose.material.icons.filled.Autorenew
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Link
-import androidx.compose.material.icons.filled.PauseCircleOutline
 import androidx.compose.material.icons.filled.Payments
-import androidx.compose.material.icons.filled.PlayCircleOutline
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
@@ -38,28 +32,18 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
-import com.example.core.util.DateUtils
 import com.example.core.util.MoneyFormatter
-import com.example.data.local.entity.RecurringPaymentEntity
-import com.example.data.local.entity.TransactionEntity
 import com.example.domain.engine.CreditCardSummary
-import com.example.ui.components.AmountText
-import com.example.ui.components.ExpressiveSegmentedItem
-import com.example.ui.theme.ExpressiveShapes
-import com.example.ui.theme.ListStyle
 import com.example.ui.theme.appButtonShapes
 
 private val KNOWN_PAY_APPS = listOf(
@@ -247,103 +231,6 @@ internal fun SmartPayCardSheet(
             Icon(Icons.Filled.Link, contentDescription = null, modifier = Modifier.size(18.dp))
             Spacer(Modifier.width(8.dp))
             Text("Already paid? Link payment SMS")
-        }
-    }
-}
-
-/** Payment history + Pause/Resume + Skip cycle controls for one recurring bill. */
-@Composable
-internal fun RecurringHistorySheet(
-    bill: RecurringPaymentEntity,
-    payments: List<TransactionEntity>,
-    masked: Boolean,
-    onTogglePause: () -> Unit,
-    onSkipCycle: () -> Unit,
-    onDismiss: () -> Unit
-) {
-    PlanningModalSheet(title = bill.title, onDismiss = onDismiss) {
-        Surface(
-            shape = ExpressiveShapes.CardCompact,
-            color = MaterialTheme.colorScheme.surfaceContainerLow,
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(14.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text(
-                        if (bill.isActive) "Active · Next due ${DateUtils.formatDayMonth(bill.nextDueDateMillis)}"
-                        else "Paused · history preserved",
-                        style = MaterialTheme.typography.bodyMedium,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                    Text(
-                        bill.frequency.lowercase().replaceFirstChar { it.uppercase() },
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-                AmountText(paise = bill.amountPaise, masked = masked, style = MaterialTheme.typography.titleMediumEmphasized)
-            }
-        }
-
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            FilledTonalButton(
-                onClick = onTogglePause,
-                shapes = appButtonShapes(),
-                modifier = Modifier.weight(1f)
-            ) {
-                Icon(
-                    if (bill.isActive) Icons.Filled.PauseCircleOutline else Icons.Filled.PlayCircleOutline,
-                    contentDescription = null,
-                    modifier = Modifier.size(18.dp)
-                )
-                Spacer(Modifier.width(6.dp))
-                Text(if (bill.isActive) "Pause" else "Resume")
-            }
-            if (bill.isActive) {
-                OutlinedButton(
-                    onClick = onSkipCycle,
-                    shapes = appButtonShapes(),
-                    modifier = Modifier.weight(1f)
-                ) {
-                    Icon(Icons.Filled.Autorenew, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text("Skip cycle")
-                }
-            }
-        }
-
-        Text("Recent matching payments", style = MaterialTheme.typography.titleSmallEmphasized)
-        if (payments.isEmpty()) {
-            Text(
-                "No linked or matching payments yet. Tap Link on the bill row after a debit arrives.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-        } else {
-            Column(verticalArrangement = Arrangement.spacedBy(ListStyle.Segmented.gap)) {
-                payments.forEachIndexed { idx, tx ->
-                    ExpressiveSegmentedItem(
-                        index = idx,
-                        count = payments.size,
-                        headline = tx.merchant,
-                        supporting = DateUtils.formatShortDate(tx.timestampMillis),
-                        trailing = {
-                            AmountText(
-                                paise = tx.amountPaise,
-                                masked = masked,
-                                style = MaterialTheme.typography.titleSmallEmphasized
-                            )
-                        }
-                    )
-                }
-            }
         }
     }
 }

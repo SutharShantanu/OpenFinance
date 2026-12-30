@@ -45,7 +45,9 @@ data class CalendarEventUi(
     val dayOfMonth: Int,
     val title: String,
     val kind: String,
-    val amountPaise: Long
+    val amountPaise: Long,
+    /** The card, loan or bill behind this event. */
+    val sourceId: String? = null
 )
 
 data class PlanningUiState(
@@ -164,57 +166,46 @@ class PlanningViewModel(
 
         val daysInMonth = DateUtils.daysInMonth(monthKey)
         val calendarEvents = buildList {
-            cards.forEach { card ->
+            // What a card will owe is only known for its next due date, so other months don't guess.
+            cardSummaries.filter {
+                !it.card.isArchived && it.statementDuePaise > 0L && DateUtils.monthKeyFromMillis(it.nextDueDateMillis) == monthKey
+            }.forEach { cs ->
                 add(
                     CalendarEventUi(
-                        id = "cal_cc_${card.id}",
-                        dayOfMonth = card.dueDayOfMonth.coerceIn(1, daysInMonth),
-                        title = "${card.nickname} Card Due",
+                        id = "cal_cc_${cs.card.id}",
+                        dayOfMonth = DateUtils.dayOfMonth(cs.nextDueDateMillis),
+                        title = "${cs.displayName} bill",
                         kind = "Card",
-                        amountPaise = AccountingEngine.computeCreditCardSummary(card, txs).currentOutstandingPaise
+                        amountPaise = cs.statementDuePaise,
+                        sourceId = cs.card.id
                     )
                 )
             }
-            loans.filter { it.paidInstallments < it.tenureMonths }.forEach { loan ->
-                if (loan.installmentPayments != null && (1..loan.tenureMonths).none {
-                        !loan.isInstallmentPaid(it) && DateUtils.monthKeyFromMillis(loan.installmentDate(it)) == monthKey
-                    }) return@forEach
+            loans.filter { it.isRunning() }.forEach { loan ->
+                val due = (1..loan.tenureMonths).firstOrNull {
+                    !loan.isInstallmentPaid(it) && DateUtils.monthKeyFromMillis(loan.installmentDate(it)) == monthKey
+                } ?: return@forEach
                 add(
                     CalendarEventUi(
                         id = "cal_loan_${loan.id}",
-                        dayOfMonth = loan.paymentDayOfMonth.coerceIn(1, daysInMonth),
-                        title = "${loan.name} EMI",
+                        dayOfMonth = DateUtils.dayOfMonth(loan.installmentDate(due)),
+                        title = if (loan.name.contains("EMI", ignoreCase = true)) loan.name else "${loan.name} EMI",
                         kind = "EMI",
-                        amountPaise = loan.emiAmountPaise
+                        amountPaise = loan.emiAmountPaise,
+                        sourceId = loan.id
                     )
                 )
             }
             recurring.filter { it.isActive }.forEach { rec ->
-                if (rec.frequency == RecurrenceFrequency.WEEKLY.name) {
-                    val anchorDay = DateUtils.dayOfMonth(rec.nextDueDateMillis).coerceIn(1, daysInMonth)
-                    var d = ((anchorDay - 1) % 7) + 1
-                    var idx = 0
-                    while (d <= daysInMonth) {
-                        add(
-                            CalendarEventUi(
-                                id = "cal_rec_${rec.id}_$idx",
-                                dayOfMonth = d,
-                                title = rec.title,
-                                kind = "Bill",
-                                amountPaise = rec.amountPaise
-                            )
-                        )
-                        d += 7
-                        idx++
-                    }
-                } else {
+                billDaysInMonth(rec, monthKey).forEach { day ->
                     add(
                         CalendarEventUi(
-                            id = "cal_rec_${rec.id}",
-                            dayOfMonth = DateUtils.dayOfMonth(rec.nextDueDateMillis).coerceIn(1, daysInMonth),
+                            id = "cal_rec_${rec.id}_$day",
+                            dayOfMonth = day,
                             title = rec.title,
                             kind = "Bill",
-                            amountPaise = rec.amountPaise
+                            amountPaise = rec.amountPaise,
+                            sourceId = rec.id
                         )
                     )
                 }
@@ -263,7 +254,8 @@ class PlanningViewModel(
 
     fun shiftMonth(offset: Int) {
         val target = DateUtils.shiftMonthKey(selectedMonth.value, offset)
-        if (offset > 0 && target > DateUtils.currentMonthKey()) return
+        // A year ahead is enough to see copied budgets and upcoming due dates.
+        if (offset > 0 && target > DateUtils.shiftMonthKey(DateUtils.currentMonthKey(), 12)) return
         selectedMonth.value = target
     }
 

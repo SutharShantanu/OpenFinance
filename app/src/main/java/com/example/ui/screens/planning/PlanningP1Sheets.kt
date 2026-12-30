@@ -9,23 +9,14 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.WarningAmber
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -38,20 +29,15 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.example.core.util.MoneyFormatter
 import com.example.data.local.entity.SavingsGoalEntity
-import com.example.domain.engine.DetectedRecurringCandidate
 import com.example.domain.engine.PlanningEngine
-import com.example.domain.engine.SubscriptionPriceAlert
 import com.example.ui.components.BadgeTone
 import com.example.ui.components.ConnectedGroupOption
 import com.example.ui.components.DayBadge
 import com.example.ui.components.ExpressiveConnectedButtonGroup
-import com.example.ui.components.ExpressiveSegmentedItem
-import com.example.ui.components.SectionHeader
 import com.example.ui.components.SummaryList
 import com.example.ui.components.SummaryRow
 import com.example.ui.components.SummaryTone
 import com.example.ui.theme.ExpressiveShapes
-import com.example.ui.theme.ListStyle
 import com.example.ui.theme.appButtonShapes
 import kotlin.math.roundToInt
 
@@ -191,66 +177,4 @@ internal fun GoalPlannerDialog(
             Button(onClick = onDismiss, shapes = appButtonShapes()) { Text("Done") }
         }
     )
-}
-
-@Composable
-internal fun SubscriptionDetectionAndPriceAlertsSection(
-    candidates: List<DetectedRecurringCandidate>,
-    priceAlerts: List<SubscriptionPriceAlert>,
-    masked: Boolean,
-    onAcceptCandidate: (DetectedRecurringCandidate) -> Unit,
-    onDismissCandidate: (String) -> Unit,
-    onDismissPriceAlert: (String) -> Unit
-) {
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        if (priceAlerts.isNotEmpty()) {
-            SectionHeader(title = "Price-change alerts (${priceAlerts.size})")
-            priceAlerts.forEach { alert ->
-                Card(
-                    shape = ExpressiveShapes.CardLarge,
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer)
-                ) {
-                    Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Icon(Icons.Filled.WarningAmber, contentDescription = null, tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(18.dp))
-                            Text(
-                                "${alert.title} increased +${alert.percentChange}%",
-                                style = MaterialTheme.typography.titleSmallEmphasized,
-                                color = MaterialTheme.colorScheme.onErrorContainer,
-                                modifier = Modifier.weight(1f)
-                            )
-                            TextButton(onClick = { onDismissPriceAlert(alert.key) }) { Text("Dismiss") }
-                        }
-                        Text(
-                            if (masked) "Amount jumped vs prior charge."
-                            else "Rose from ${MoneyFormatter.formatPaise(alert.previousAmountPaise)} to ${MoneyFormatter.formatPaise(alert.latestAmountPaise)} (+${MoneyFormatter.formatPaise(alert.deltaPaise)}).",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onErrorContainer
-                        )
-                    }
-                }
-            }
-        }
-
-        if (candidates.isNotEmpty()) {
-            SectionHeader(title = "Detected subscriptions (${candidates.size})")
-            Column(verticalArrangement = Arrangement.spacedBy(ListStyle.Segmented.gap)) {
-                candidates.forEachIndexed { idx, c ->
-                    ExpressiveSegmentedItem(
-                        index = idx,
-                        count = candidates.size,
-                        overline = "${c.frequency.label.uppercase()} · ${c.occurrences} CHARGES",
-                        headline = c.title,
-                        supporting = "~${if (masked) "••••" else MoneyFormatter.formatPaise(c.estimatedAmountPaise)} · Auto-detected from history",
-                        trailing = {
-                            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                FilledTonalButton(onClick = { onAcceptCandidate(c) }, shapes = appButtonShapes()) { Text("Track") }
-                                TextButton(onClick = { onDismissCandidate(c.key) }) { Text("Ignore") }
-                            }
-                        }
-                    )
-                }
-            }
-        }
-    }
 }
