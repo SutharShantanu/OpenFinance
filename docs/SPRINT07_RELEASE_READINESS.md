@@ -4,6 +4,16 @@
 **Branch:** `stitch_revamp`  
 **Recommended Target:** **Internal Testing / GitHub Pre-Release APK** (NOT public Google Play submission yet)
 
+
+## Outstanding before release (2026-12-30)
+
+These are separate from the Stitch UI milestones. None of them is covered by UI work, and earlier results came from a build made before the redesign.
+
+- [ ] New minified release build with the redesigned UI
+- [ ] Upgrade test from v1.0.52 to that build
+- [ ] Complete record-by-record comparison of the 51-record backup restore, including after a restart
+- [ ] On-screen keyboard, tablet, large text and TalkBack checks
+
 ## 1. Release-Gate Summary
 
 | Gate | Status | Evidence / Notes |
