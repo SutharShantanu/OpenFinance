@@ -18,6 +18,7 @@ import com.example.data.local.entity.IncomeEntryEntity
 import com.example.data.local.entity.IncomeSourceEntity
 import com.example.data.local.entity.InvestmentEntity
 import com.example.data.local.entity.LoanEntity
+import com.example.data.local.entity.BackupGroup
 import com.example.data.local.entity.OpenFinanceBackupPayload
 import com.example.data.local.entity.PaymentMethod
 import com.example.data.local.entity.PayslipRecordEntity
@@ -2088,8 +2089,11 @@ class FinanceRepository(
 
     // Export & Encrypted Backup / Restore
     /** [plainText] marks an export that leaves the app unencrypted: it carries no UAN digits. */
-    suspend fun exportJsonBackupString(plainText: Boolean = false): String {
-        val payload = runInTransaction {
+    suspend fun exportJsonBackupString(plainText: Boolean = false): String =
+        backupPayload(plainText).let { if (plainText) Json(backupFormat) { prettyPrint = true }.encodeToString(it) else backupJson(it) }
+
+    /** Every record of the database, read in one transaction. */
+    suspend fun backupPayload(plainText: Boolean = false): OpenFinanceBackupPayload = runInTransaction {
             OpenFinanceBackupPayload(
                 accounts = dao.getAllAccountsIncludingDeleted(),
                 categories = dao.getAllCategoriesIncludingDeleted(),
@@ -2110,8 +2114,81 @@ class FinanceRepository(
                 epfContributions = dao.getAllEpfContributionsIncludingDeleted(),
                 pfAccounts = dao.getAllPfAccountsIncludingDeleted().map { if (plainText) it.copy(uanLastFour = null) else it }
             )
+    }
+
+    // Defaults are written out: several are "now", so a missing value would read back as a different time.
+    private val backupFormat = Json(json) { encodeDefaults = true; prettyPrint = false }
+
+    fun backupJson(payload: OpenFinanceBackupPayload): String = backupFormat.encodeToString(payload)
+
+    /** Reads a backup's JSON, refusing versions this app doesn't know. */
+    fun parseBackup(plainJson: String): OpenFinanceBackupPayload = json.decodeFromString<OpenFinanceBackupPayload>(plainJson).also {
+        val newest = com.example.core.security.OfbakArchiveManager.MAX_SUPPORTED_PAYLOAD_SCHEMA_VERSION
+        if (it.formatVersion !in 1..newest) throw com.example.core.security.OfbakException.UnsupportedSchema(it.formatVersion, newest)
+    }
+
+    fun encryptBackup(payload: OpenFinanceBackupPayload, password: String): ByteArray = com.example.core.security.OfbakArchiveManager.createArchive(
+        plainJson = backupJson(payload), password = password,
+        payloadSchemaVersion = maxOf(payload.formatVersion, com.example.core.security.OfbakArchiveManager.CURRENT_PAYLOAD_SCHEMA_VERSION)
+    )
+
+    fun decryptBackup(archive: ByteArray, password: String): OpenFinanceBackupPayload =
+        parseBackup(com.example.core.security.OfbakArchiveManager.openArchive(archive, password).second)
+
+    suspend fun setPayslipFile(id: String, path: String) {
+        dao.getAllPayslipRecordsIncludingDeleted().firstOrNull { it.id == id }?.let { dao.upsertPayslipRecord(it.copy(localFilePath = path)) }
+    }
+
+    /** Compares a backup with this phone record by record. Changes nothing. */
+    suspend fun compareWithPhone(payload: OpenFinanceBackupPayload): List<com.example.platform.backup.RecordDifference> {
+        val phone = backupPayload()
+        fun rupees(p: Long) = com.example.core.util.MoneyFormatter.formatPaise(p)
+        fun day(m: Long) = com.example.core.util.DateUtils.formatShortDate(m)
+        val out = mutableListOf<com.example.platform.backup.RecordDifference>()
+        fun <T> compare(type: String, here: List<T>, there: List<T>, id: (T) -> String, at: (T) -> Long, rev: (T) -> Int, plain: (T) -> T, gone: (T) -> Boolean, title: (T) -> String, says: (T) -> String) {
+            val local = here.associateBy(id)
+            val incoming = there.associateBy(id)
+            for (b in there) {
+                val p = local[id(b)]
+                val kind = when {
+                    p == null -> com.example.platform.backup.DifferenceKind.ONLY_IN_BACKUP
+                    plain(p) == plain(b) -> com.example.platform.backup.DifferenceKind.SAME
+                    at(b) > at(p) || (at(b) == at(p) && rev(b) > rev(p)) -> com.example.platform.backup.DifferenceKind.BACKUP_NEWER
+                    else -> com.example.platform.backup.DifferenceKind.PHONE_NEWER
+                }
+                fun show(x: T) = if (gone(x)) "Deleted" else says(x)
+                out += com.example.platform.backup.RecordDifference(id(b), type, title(p ?: b), kind, p?.let(::show).orEmpty(), show(b))
+            }
+            for (p in here) if (id(p) !in incoming) out += com.example.platform.backup.RecordDifference(id(p), type, title(p), com.example.platform.backup.DifferenceKind.ONLY_ON_PHONE)
         }
-        return json.encodeToString(payload)
+        val left = payload.leftOut
+        // Timestamps and revisions alone are not a difference worth asking about.
+        compare("Account", phone.accounts, payload.accounts, { it.id }, { it.updatedAt }, { it.revision }, { it.copy(updatedAt = 0, revision = 0) }, { it.isDeleted }, { it.name }, { "${it.name}, opening ${rupees(it.openingBalancePaise)}" })
+        compare("Category", phone.categories, payload.categories, { it.id }, { it.updatedAt }, { 0 }, { it.copy(updatedAt = 0) }, { it.isDeleted }, { it.name }, { it.name })
+        compare("Transaction", phone.transactions, payload.transactions, { it.id }, { it.updatedAt }, { it.revision }, { it.copy(updatedAt = 0, revision = 0) }, { it.isDeleted }, { it.merchant.ifBlank { it.type } }, { "${rupees(it.amountPaise)} on ${day(it.timestampMillis)}" + if (it.notes.isBlank()) "" else ", ${it.notes.take(40)}" })
+        compare("Split", phone.transactionSplits, payload.transactionSplits, { it.id }, { it.updatedAt }, { it.revision }, { it.copy(updatedAt = 0, revision = 0) }, { it.isDeleted }, { "Split entry" }, { rupees(it.amountPaise) })
+        compare("Card", phone.creditCards, payload.creditCards, { it.id }, { it.updatedAt }, { it.revision }, { it.copy(updatedAt = 0, revision = 0) }, { it.isDeleted }, { "${it.bankName} ${it.nickname}" }, { "Limit ${rupees(it.creditLimitPaise)}, bill ${rupees(it.statementBalancePaise)}" })
+        if (BackupGroup.PLANS !in left) {
+            compare("Loan", phone.loans, payload.loans, { it.id }, { it.updatedAt }, { it.revision }, { it.copy(updatedAt = 0, revision = 0, installmentPayments = null) }, { it.isDeleted }, { it.name }, { "${it.paidInstallments} of ${it.tenureMonths} paid, EMI ${rupees(it.emiAmountPaise)}" })
+            compare("Budget", phone.budgets, payload.budgets, { it.id }, { it.updatedAt }, { it.revision }, { it.copy(updatedAt = 0, revision = 0) }, { it.isDeleted }, { "${it.name} ${it.monthKey}" }, { "Limit ${rupees(it.limitPaise)}" })
+            compare("Goal", phone.savingsGoals, payload.savingsGoals, { it.id }, { it.updatedAt }, { it.revision }, { it.copy(updatedAt = 0, revision = 0) }, { it.isDeleted }, { it.name }, { "${rupees(it.savedAmountPaise)} of ${rupees(it.targetAmountPaise)}" })
+            compare("Goal payment", phone.goalContributions, payload.goalContributions, { it.id }, { 0L }, { 0 }, { it }, { false }, { "Goal payment" }, { rupees(it.amountPaise) })
+            compare("Bill", phone.recurringPayments, payload.recurringPayments, { it.id }, { it.updatedAt }, { it.revision }, { it.copy(updatedAt = 0, revision = 0) }, { it.isDeleted }, { it.title }, { "${rupees(it.amountPaise)}, next ${day(it.nextDueDateMillis)}" })
+        }
+        if (BackupGroup.SALARY !in left) {
+            compare("Salary", phone.salaryRecords, payload.salaryRecords, { it.id }, { it.updatedAt }, { it.revision }, { it.copy(updatedAt = 0, revision = 0) }, { it.isDeleted }, { it.employerName }, { "Take-home ${rupees(it.actualInHandPaise)}" })
+            compare("Income source", phone.incomeSources, payload.incomeSources, { it.id }, { it.updatedAt }, { it.revision }, { it.copy(updatedAt = 0, revision = 0) }, { it.isDeleted }, { it.name }, { rupees(it.expectedAmountPaise) })
+            compare("Expected income", phone.incomeEntries, payload.incomeEntries, { it.id }, { it.updatedAt }, { it.revision }, { it.copy(updatedAt = 0, revision = 0) }, { it.isDeleted }, { "Income ${it.periodKey}" }, { "${rupees(it.receivedAmountPaise)} of ${rupees(it.expectedAmountPaise)}" })
+            // The file path differs between phones and is set again on restore.
+            compare("Payslip", phone.payslipRecords, payload.payslipRecords, { it.id }, { it.updatedAt }, { it.revision }, { it.copy(updatedAt = 0, revision = 0, localFilePath = null) }, { it.isDeleted }, { "Payslip ${it.monthKey}" }, { "Net ${it.netPaise?.let(::rupees) ?: "not given"}" })
+            compare("EPF month", phone.epfContributions, payload.epfContributions, { it.id }, { it.updatedAt }, { it.revision }, { it.copy(updatedAt = 0, revision = 0) }, { it.isDeleted }, { "EPF ${it.monthKey}" }, { "Employee ${rupees(it.employeeEpfPaise)}, employer ${rupees(it.employerEpfPaise)}, EPS ${rupees(it.epsPaise)}" })
+            compare("PF details", phone.pfAccounts, payload.pfAccounts, { it.id }, { it.updatedAt }, { it.revision }, { it.copy(updatedAt = 0, revision = 0) }, { it.isDeleted }, { "PF details" }, { it.openingBalancePaise?.let { p -> "Opening ${rupees(p)}" } ?: "No opening balance" })
+        }
+        if (BackupGroup.WEALTH !in left) {
+            compare("Investment", phone.investments, payload.investments, { it.id }, { it.updatedAt }, { it.revision }, { it.copy(updatedAt = 0, revision = 0) }, { it.isDeleted }, { it.name }, { rupees(it.currentValuePaise) })
+            compare("IOU", phone.personDebts, payload.personDebts, { it.id }, { it.updatedAt }, { it.revision }, { it.copy(updatedAt = 0, revision = 0) }, { it.isDeleted }, { it.personName }, { "${rupees(it.settledPaise)} of ${rupees(it.amountPaise)} settled" })
+        }
+        return out
     }
 
     suspend fun exportEncryptedBackup(passphrase: String): String {
@@ -2188,14 +2265,20 @@ class FinanceRepository(
     suspend fun restoreFromJsonPayload(
         plainJson: String,
         replaceExisting: Boolean = false
+    ): BackupRestoreSummary = restorePayload(parseBackup(plainJson), replaceExisting)
+
+    /**
+     * Restores in one database transaction. A merge takes the newer version of each record, except where the user
+     * chose: [useBackupFor] and [keepPhoneFor] hold record ids. A replace is compared with the backup before it is
+     * committed, and rolled back if any record or account balance differs.
+     */
+    suspend fun restorePayload(
+        payload: OpenFinanceBackupPayload,
+        replaceExisting: Boolean = false,
+        useBackupFor: Set<String> = emptySet(),
+        keepPhoneFor: Set<String> = emptySet()
     ): BackupRestoreSummary {
-        val payload = json.decodeFromString<OpenFinanceBackupPayload>(plainJson)
-        if (payload.formatVersion !in 1..com.example.core.security.OfbakArchiveManager.MAX_SUPPORTED_PAYLOAD_SCHEMA_VERSION) {
-            throw com.example.core.security.OfbakException.UnsupportedSchema(
-                payload.formatVersion,
-                com.example.core.security.OfbakArchiveManager.MAX_SUPPORTED_PAYLOAD_SCHEMA_VERSION
-            )
-        }
+        require(!(replaceExisting && payload.recordsLeftOut)) { "This backup holds only part of your data, so it can be merged but not replace everything." }
         var addedOrUpdated = 0
         var skippedOlder = 0
         runInTransaction {
@@ -2244,6 +2327,7 @@ class FinanceRepository(
                     payload.investments.size + payload.personDebts.size +
                     payload.incomeSources.size + payload.incomeEntries.size +
                     payload.payslipRecords.size + payload.epfContributions.size + payload.pfAccounts.size
+                verifyReplaced(payload)
                 com.example.data.local.migratePaymentNotes(database.openHelper.writableDatabase)
                 com.example.data.local.repairIncomeCategories(database.openHelper.writableDatabase)
                 return@runInTransaction
@@ -2260,9 +2344,10 @@ class FinanceRepository(
                 val winners = mutableListOf<T>()
                 for (item in incoming) {
                     val local = map[idOf(item)]
-                    val take = local == null ||
+                    val take = local == null || idOf(item) in useBackupFor || idOf(item) !in keepPhoneFor && (
                         updatedAtOf(item) > updatedAtOf(local) ||
                         (updatedAtOf(item) == updatedAtOf(local) && revisionOf(item) > revisionOf(local))
+                        )
                     if (take) {
                         winners += item
                         addedOrUpdated++
@@ -2337,6 +2422,23 @@ class FinanceRepository(
             com.example.data.local.repairIncomeCategories(database.openHelper.writableDatabase)
         }
         return BackupRestoreSummary(addedOrUpdated = addedOrUpdated, skippedOlder = skippedOlder, replaced = replaceExisting)
+    }
+
+    /** Reads everything back and compares it with the backup, record by record and balance by balance. */
+    private suspend fun verifyReplaced(payload: OpenFinanceBackupPayload) {
+        val now = backupPayload()
+        fun <T> same(what: String, a: List<T>, b: List<T>) = check(a.size == b.size && a.toSet() == b.toSet()) { "The restored $what don't match the backup, so nothing was changed." }
+        same("accounts", now.accounts, payload.accounts); same("transactions", now.transactions, payload.transactions)
+        if (payload.categories.isNotEmpty()) check(now.categories.toSet().containsAll(payload.categories)) { "The restored categories don't match the backup, so nothing was changed." }
+        same("splits", now.transactionSplits, payload.transactionSplits); same("cards", now.creditCards, payload.creditCards)
+        same("loans", now.loans.map { it.copy(installmentPayments = null) }, payload.loans.map { it.copy(installmentPayments = null) })
+        same("budgets", now.budgets, payload.budgets); same("goals", now.savingsGoals, payload.savingsGoals); same("goal payments", now.goalContributions, payload.goalContributions)
+        same("bills", now.recurringPayments, payload.recurringPayments); same("salary records", now.salaryRecords, payload.salaryRecords)
+        same("income sources", now.incomeSources, payload.incomeSources); same("income entries", now.incomeEntries, payload.incomeEntries)
+        same("payslips", now.payslipRecords, payload.payslipRecords); same("EPF months", now.epfContributions, payload.epfContributions); same("PF details", now.pfAccounts, payload.pfAccounts)
+        same("investments", now.investments, payload.investments); same("IOUs", now.personDebts, payload.personDebts)
+        fun balances(p: OpenFinanceBackupPayload) = p.accounts.associate { it.id to AccountingEngine.computeAccountBalancePaise(it, p.transactions) }
+        check(balances(now) == balances(payload)) { "An account balance doesn't match the backup, so nothing was changed." }
     }
 
     suspend fun exportCsvString(): String {

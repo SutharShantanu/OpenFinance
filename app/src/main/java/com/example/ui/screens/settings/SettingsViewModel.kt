@@ -963,39 +963,6 @@ class SettingsViewModel(
     suspend fun exportEncryptedBackup(passphrase: String): String =
         repo.exportEncryptedBackup(passphrase)
 
-    suspend fun exportOfbakArchive(passphrase: String): ByteArray =
-        repo.exportOfbakArchive(passphrase, passphrase)
-
-    suspend fun previewOfbakRestore(
-        archiveBytes: ByteArray,
-        passphrase: String
-    ): Result<com.example.data.repository.BackupRestorePreview> = runCatching {
-        repo.previewOfbakRestore(archiveBytes, passphrase)
-    }
-
-    fun restoreOfbakArchive(
-        archiveBytes: ByteArray,
-        passphrase: String,
-        replaceExisting: Boolean
-    ) {
-        viewModelScope.launch {
-            runCatching {
-                repo.restoreFromOfbakArchive(archiveBytes, passphrase, replaceExisting = replaceExisting)
-            }.onSuccess { summary ->
-                messageFlow.value = when {
-                    summary.replaced -> "Restored ${summary.addedOrUpdated} record(s) from .ofbak archive (replaced local data)."
-                    summary.addedOrUpdated > 0 -> "Merged ${summary.addedOrUpdated} record(s) from .ofbak archive (${summary.skippedOlder} older skipped)."
-                    else -> "Archive verified — local records are already up to date."
-                }
-            }.onFailure { err ->
-                messageFlow.value = when (err) {
-                    is com.example.core.security.OfbakException -> err.message ?: "Restore failed."
-                    else -> "Restore failed: ${err.message ?: "invalid archive or password."}"
-                }
-            }
-        }
-    }
-
     fun setSmsConsentGranted(granted: Boolean) {
         viewModelScope.launch {
             prefsRepo.setSmsConsentGranted(granted)
@@ -1009,22 +976,6 @@ class SettingsViewModel(
 
     suspend fun exportJsonBackup(): String = repo.exportJsonBackupString(plainText = true)
     suspend fun exportCsv(): String = repo.exportCsvString()
-
-    fun restoreEncryptedBackup(envelope: String, passphrase: String) {
-        viewModelScope.launch {
-            runCatching {
-                repo.restoreFromEncryptedBackup(envelope, passphrase, replaceExisting = false)
-            }.onSuccess { summary ->
-                messageFlow.value = if (summary.addedOrUpdated > 0) {
-                    "Merged ${summary.addedOrUpdated} record(s) from encrypted backup."
-                } else {
-                    "Backup verified — local records are already up to date."
-                }
-            }.onFailure {
-                messageFlow.value = "Restore failed: incorrect passphrase or invalid backup file."
-            }
-        }
-    }
 
     fun showStatusMessage(msg: String) {
         messageFlow.value = msg

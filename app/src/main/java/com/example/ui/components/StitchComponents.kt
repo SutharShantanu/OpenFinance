@@ -55,6 +55,7 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
@@ -529,7 +530,7 @@ fun StitchPillButton(
         shape = CircleShape,
         color = containerColor,
         contentColor = contentColor,
-        modifier = modifier.heightIn(min = 48.dp)
+        modifier = modifier.semantics { role = Role.Button }.heightIn(min = 48.dp)
     ) {
         Row(
             modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp),
@@ -770,6 +771,15 @@ fun StitchSixMonthBars(
     }
 }
 
+/** Five labels share one row, so they stop growing at 140% text size instead of being cut off. The icons and the spoken name carry the rest. */
+@Composable
+private fun NavLabel(text: String, color: Color) {
+    val d = androidx.compose.ui.platform.LocalDensity.current
+    androidx.compose.runtime.CompositionLocalProvider(androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(d.density, minOf(d.fontScale, 1.4f))) {
+        Text(text, style = StitchTextStyles.labelSm, color = color, maxLines = 1, softWrap = false, overflow = TextOverflow.Visible)
+    }
+}
+
 @Composable
 fun StitchBottomNav(
     items: List<TopLevelDestination>,
@@ -826,13 +836,7 @@ fun StitchBottomNav(
                             )
                         }
                         Spacer(Modifier.height(2.dp))
-                        Text(
-                            text = dest.label,
-                            style = StitchTextStyles.labelSm,
-                            color = color,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
+                        NavLabel(dest.label, color)
                     }
                 }
             }
@@ -910,12 +914,7 @@ fun StitchSideRail(
                             )
                         }
                         Spacer(Modifier.height(4.dp))
-                        Text(
-                            text = dest.label,
-                            style = StitchTextStyles.labelSm,
-                            color = color,
-                            maxLines = 1
-                        )
+                        NavLabel(dest.label, color)
                     }
                 }
             }

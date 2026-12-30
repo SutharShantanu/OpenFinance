@@ -469,6 +469,7 @@ private fun OpenFinanceMainShell(
                             val vm: SettingsViewModel = viewModel(factory = factory)
                             SettingsScreen(
                                 viewModel = vm,
+                                dataViewModel = viewModel(factory = factory),
                                 openAiConfigImmediately = openAiInSettings,
                                 onConsumedAiShortcut = { openAiInSettings = false },
                                 openSalaryImmediately = openSalaryInSettings,

@@ -50,6 +50,7 @@ class AppContainer(
     } else {
         OpenFinanceDatabase.getInstance(context)
     }
+    val localBackups by lazy { com.example.platform.backup.LocalBackups(appContext, financeRepository, preferencesRepository) }
     val preferencesRepository: UserPreferencesRepository = UserPreferencesRepository(context, isDecoy = isDecoy)
     val financeRepository: FinanceRepository = FinanceRepository(
         dao = database.dao(),

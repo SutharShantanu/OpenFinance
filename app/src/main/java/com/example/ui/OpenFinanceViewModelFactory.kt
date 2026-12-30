@@ -5,6 +5,7 @@ import androidx.lifecycle.ViewModelProvider
 import com.example.AppContainer
 import com.example.syncEmailStatementsNow
 import com.example.ui.screens.activity.ActivityViewModel
+import com.example.ui.screens.data.DataViewModel
 import com.example.ui.screens.home.HomeViewModel
 import com.example.ui.screens.insights.InsightsViewModel
 import com.example.ui.screens.planning.PlanningViewModel
@@ -73,6 +74,13 @@ class OpenFinanceViewModelFactory(
                 isDecoy = container.isDecoy,
                 scheduler = if (container.isDecoy) null else com.example.platform.schedule.TaskScheduler(container.appContext, container.preferencesRepository),
                 localMcpServer = if (container.isDecoy) null else container.localMcpServer
+            ) as T
+            modelClass.isAssignableFrom(DataViewModel::class.java) -> DataViewModel(
+                repo = container.financeRepository,
+                prefs = container.preferencesRepository,
+                backups = container.localBackups,
+                scheduler = if (container.isDecoy) null else com.example.platform.schedule.TaskScheduler(container.appContext, container.preferencesRepository),
+                refreshWidgets = { if (!container.isDecoy) com.example.platform.widgets.OpenFinanceWidgets.updateAll(container.appContext) }
             ) as T
             else -> throw IllegalArgumentException("Unknown ViewModel class: ${modelClass.name}")
         }

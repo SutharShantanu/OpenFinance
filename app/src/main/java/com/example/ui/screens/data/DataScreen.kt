@@ -1,0 +1,162 @@
+package com.example.ui.screens.data
+
+import android.net.Uri
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.lifecycle.compose.LifecycleResumeEffect
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.platform.backup.BackupTarget
+import com.example.platform.backup.LocalBackups
+import com.example.ui.components.StitchSubHeader
+import com.example.ui.components.StitchTextAction
+
+private val TITLES = mapOf(
+    "" to "Backup & data", "create" to "Create backup", "include" to "Backup data", "destination" to "Backup destination", "password" to "Encryption setup",
+    "progress" to "Creating backup", "history" to "Backup history", "backup" to "Backup details", "files" to "Manage backup files", "storage" to "Backup storage",
+    "preferences" to "Backup preferences", "schedule" to "Scheduled backups", "security" to "Backup security", "restore" to "Restore & recovery", "select" to "Select backup",
+    "unlock" to "Unlock archive", "preview" to "Restore preview", "conflicts" to "Resolve conflicts", "confirm" to "Confirm restore", "restoring" to "Restoring data"
+)
+
+/** Things the settings screen still owns. */
+class DataActions(
+    val importCsv: () -> Unit = {},
+    val exportCsv: () -> Unit = {},
+    val exportJson: () -> Unit = {},
+    val exportLegacy: () -> Unit = {},
+    val openDrive: () -> Unit = {},
+    val message: (String) -> Unit = {}
+)
+
+/** Backup, restore, import and export. Pages are a back stack of "name" or "name:id"; [start] opens one directly. */
+@Composable
+fun DataScreen(viewModel: DataViewModel, onBack: (() -> Unit)?, actions: DataActions, modifier: Modifier = Modifier, start: String = "") {
+    val context = LocalContext.current
+    val config by viewModel.config.collectAsStateWithLifecycle()
+    val contents by viewModel.contents.collectAsStateWithLifecycle()
+    val creating by viewModel.creating.collectAsStateWithLifecycle()
+    val restore by viewModel.restoring.collectAsStateWithLifecycle()
+    val saved by viewModel.savedPassphrase.collectAsStateWithLifecycle()
+    val checking by viewModel.checking.collectAsStateWithLifecycle()
+    val message by viewModel.message.collectAsStateWithLifecycle()
+    LaunchedEffect(message) { message?.let { actions.message(it); viewModel.message.value = null } }
+    // Folder access can be withdrawn in Android's settings while this screen is in the background.
+    var folderOk by remember { mutableStateOf(true) }
+    LifecycleResumeEffect(config.folderUri) {
+        folderOk = viewModel.hasFolderAccess(context, config)
+        viewModel.refresh()
+        onPauseOrDispose { }
+    }
+
+    var stack by rememberSaveable { mutableStateOf(if (start.isEmpty()) listOf("") else listOf("", start)) }
+    val pages = rememberSaveableStateHolder()
+    val here = stack.last()
+    val go = { page: String -> stack = ArrayList(stack + page) }
+    val replace = { page: String -> stack = ArrayList(stack.dropLast(1) + page) }
+    val home = { stack = arrayListOf("") }
+    val name = here.substringBefore(':')
+    val arg = here.substringAfter(':', "")
+    val busy = name == "progress" && creating.stage != null || name == "restoring" && restore.restoring
+    val pop: () -> Unit = {
+        when {
+            busy -> actions.message(if (name == "progress") "Cancel the backup first." else "Wait until the restore is done.")
+            name == "progress" || name == "restoring" -> { viewModel.closeRestore(); home() }
+            stack.size > 1 -> stack = ArrayList(stack.dropLast(1))
+        }
+    }
+    BackHandler(enabled = stack.size > 1, onBack = pop)
+    // The opened archive and any typed password live in memory only, so after a restart these pages start over.
+    LaunchedEffect(here, restore.opened, restore.name, creating) {
+        when {
+            name in setOf("preview", "conflicts", "confirm") && restore.opened == null && !restore.restoring && restore.result == null -> stack = arrayListOf("", "restore")
+            name == "unlock" && restore.name.isEmpty() -> stack = arrayListOf("", "restore")
+            name == "unlock" && restore.opened != null -> replace("preview")
+            name == "progress" && creating == CreateState() -> home()
+            name == "restoring" && restore == RestoreState() -> home()
+        }
+    }
+
+    val folder = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri: Uri? -> if (uri != null) viewModel.useFolder(context, uri) }
+    val file = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
+        if (uri != null) { viewModel.choose(context, uri); go("unlock") }
+    }
+    var oneFile by rememberSaveable { mutableStateOf(false) }
+    var waiting by remember { mutableStateOf<Pair<String?, Boolean>?>(null) }
+    val document = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri: Uri? ->
+        val w = waiting
+        waiting = null
+        if (uri != null && w == null) actions.message("Android closed the app while you chose. Start the backup again.")
+        else if (uri != null && w != null) {
+            viewModel.create(w.first, BackupTarget.Document(uri, "OpenFinance backup"), w.second)
+            replace("progress")
+        }
+    }
+    val begin = { password: String?, remember: Boolean ->
+        if (oneFile) {
+            waiting = password to remember
+            document.launch("OpenFinance_${com.example.core.util.DateUtils.isoDay(System.currentTimeMillis())}.ofbak")
+        } else {
+            viewModel.create(password, LocalBackups.targetOf(config), remember)
+            replace("progress")
+        }
+    }
+
+    Column(modifier = modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).testTag("data_screen")) {
+        StitchSubHeader(
+            title = when {
+                name == "progress" && creating.result != null -> "Backup verification"
+                name == "progress" && creating.error != null -> "Backup stopped"
+                name == "restoring" && restore.result != null -> "Restore complete"
+                name == "restoring" && restore.error != null -> "Restore stopped"
+                else -> TITLES[name] ?: "Backup & data"
+            },
+            onBack = if (stack.size > 1) pop else onBack
+        ) {
+            when (name) {
+                "" -> StitchTextAction("Preferences", { go("preferences") }, testTag = "backup_preferences")
+                "history" -> StitchTextAction("New backup", { go("create") })
+            }
+        }
+        pages.SaveableStateProvider(here) {
+            when (name) {
+                "" -> BackupOverviewPage(config, contents, folderOk, go, actions, viewModel::undoRestore, viewModel::forgetUndo) { go("restoring") }
+                "create" -> CreateBackupPage(config, contents, folderOk, oneFile, saved, go)
+                "include" -> IncludePage(config, contents, viewModel::setIncluded, pop)
+                "destination" -> DestinationPage(config, contents, folderOk, oneFile, { oneFile = false; viewModel.useAppStorage() }, { oneFile = false }, { oneFile = false; folder.launch(null) }, { oneFile = true }, pop)
+                "password" -> PasswordPage(saved, begin)
+                "progress" -> ProgressPage(creating, viewModel::cancelCreate, { replace("create") }, home)
+                "history" -> HistoryPage(config, contents, go)
+                "backup" -> config.history.firstOrNull { it.id == arg }.let { entry ->
+                    BackupDetailsPage(entry, contents, saved, checking == arg, { viewModel.verify(entry!!, it) }, { viewModel.choose(entry!!); go("unlock") }, { viewModel.remove(listOf(entry!!)); pop() })
+                }
+                "files" -> ManageFilesPage(config, contents, viewModel::remove)
+                "storage" -> BackupStoragePage(config, contents, folderOk, go)
+                "preferences" -> BackupPreferencesPage(config, contents, folderOk, go)
+                "schedule" -> SchedulePage(config, saved, viewModel::setCadence) { go("security") }
+                "security" -> BackupSecurityPage(saved, viewModel::savePassphrase)
+                "restore" -> RestoreOverviewPage(contents, go, viewModel::undoRestore) { go("restoring") }
+                "select" -> SelectBackupPage(config, contents, { viewModel.choose(it); go("unlock") }) { file.launch(arrayOf("*/*")) }
+                "unlock" -> UnlockPage(restore, viewModel::unlock) { file.launch(arrayOf("*/*")) }
+                "preview" -> RestorePreviewPage(restore, viewModel::setReplace, go)
+                "conflicts" -> ConflictsPage(restore, viewModel::choose) { go("confirm") }
+                "confirm" -> ConfirmRestorePage(restore, { viewModel.restore(); replace("restoring") }) { viewModel.closeRestore(); home() }
+                "restoring" -> RestoringPage(restore) { viewModel.closeRestore(); home() }
+            }
+        }
+    }
+}

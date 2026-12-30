@@ -129,10 +129,12 @@ fun StitchFormField(
     placeholder: String = "",
     singleLine: Boolean = true,
     keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
-    testTag: String? = null
+    testTag: String? = null,
+    visualTransformation: androidx.compose.ui.text.input.VisualTransformation = androidx.compose.ui.text.input.VisualTransformation.None
 ) {
     Column(modifier = modifier) {
         BasicTextField(
+            visualTransformation = visualTransformation,
             value = value,
             onValueChange = onValueChange,
             singleLine = singleLine,

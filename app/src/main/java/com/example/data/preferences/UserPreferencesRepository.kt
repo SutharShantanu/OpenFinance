@@ -124,6 +124,8 @@ data class UserPreferences(
     val googlePhotoUrl: String = "",
     val biometricEnabled: Boolean = false,
     val driveBackupEnabled: Boolean = false,
+    /** Days between automatic backups to this phone, 0 when off. */
+    val localBackupDays: Int = 0,
     val hasDriveBackupPassphrase: Boolean = false,
     val hasSplitupToken: Boolean = false,
     val splitup: SplitupTotals = SplitupTotals(),
@@ -223,6 +225,7 @@ class UserPreferencesRepository(
         val GOOGLE_EMAIL = stringPreferencesKey("google_email")
         val GOOGLE_PHOTO = stringPreferencesKey("google_photo")
         val BIOMETRIC = booleanPreferencesKey("biometric_unlock")
+        val BACKUP_CONFIG = stringPreferencesKey("local_backup_config")
         val DRIVE_BACKUP = booleanPreferencesKey("drive_backup_enabled")
         val DRIVE_BACKUP_PASSPHRASE_ENC = stringPreferencesKey("drive_backup_passphrase_enc")
         val SPLITUP_TOKEN_ENC = stringPreferencesKey("splitup_token_enc")
@@ -321,6 +324,7 @@ class UserPreferencesRepository(
             googlePhotoUrl = prefs[Keys.GOOGLE_PHOTO].orEmpty(),
             biometricEnabled = prefs[Keys.BIOMETRIC] ?: false,
             driveBackupEnabled = prefs[Keys.DRIVE_BACKUP] ?: false,
+            localBackupDays = com.example.platform.backup.BackupConfig.decode(prefs[Keys.BACKUP_CONFIG]).everyDays,
             gmailCheckedMillis = prefs[Keys.GMAIL_CHECKED] ?: 0L,
             tasksOff = prefs[Keys.TASKS_OFF] ?: emptySet(),
             taskMinutes = ScheduledTask.entries.mapNotNull { t -> prefs[Keys.taskMinutes(t)]?.let { t.name to it } }.toMap(),
@@ -949,6 +953,34 @@ class UserPreferencesRepository(
     }
 
     suspend fun setBiometricEnabled(on: Boolean) { dataStore.edit { it[Keys.BIOMETRIC] = on } }
+    /** Settings that hold the user's own data and belong in a backup. Nothing secret is on this list. */
+    private val backedUp = mapOf(
+        "payeeRules" to Keys.PAYEE_RULES_JSON,
+        "insurancePolicies" to Keys.INSURANCE_POLICIES_JSON,
+        "taxProfile" to Keys.TAX_PROFILE_JSON,
+        "balanceTimes" to Keys.WHATSAPP_BALANCE_TIMESTAMPS
+    )
+
+    suspend fun backupSettings(): Map<String, String> = dataStore.data.first().let { prefs ->
+        backedUp.mapNotNull { (name, key) -> prefs[key]?.takeIf { it.isNotBlank() }?.let { name to it } }.toMap()
+    }
+
+    /** With [replace] the backup's values win; otherwise they only fill what is empty here. */
+    suspend fun restoreSettings(values: Map<String, String>, replace: Boolean, clearMissing: Boolean = false) {
+        dataStore.edit { prefs ->
+            backedUp.forEach { (name, key) ->
+                val value = values[name]
+                if (value != null) { if (replace || prefs[key].isNullOrBlank()) prefs[key] = value }
+                else if (clearMissing) prefs.remove(key)
+            }
+        }
+    }
+
+    val backupConfig: Flow<com.example.platform.backup.BackupConfig> = dataStore.data.map { com.example.platform.backup.BackupConfig.decode(it[Keys.BACKUP_CONFIG]) }
+    suspend fun updateBackupConfig(change: (com.example.platform.backup.BackupConfig) -> com.example.platform.backup.BackupConfig) {
+        dataStore.edit { it[Keys.BACKUP_CONFIG] = change(com.example.platform.backup.BackupConfig.decode(it[Keys.BACKUP_CONFIG])).encode() }
+    }
+
     suspend fun setDriveBackupEnabled(on: Boolean) { dataStore.edit { it[Keys.DRIVE_BACKUP] = on } }
     suspend fun setLastDriveBackup(stamp: String) { dataStore.edit { it[Keys.LAST_DRIVE_BACKUP] = stamp } }
 

@@ -66,8 +66,8 @@ import com.example.ui.components.largeText
 import com.example.ui.theme.LocalFinancialColors
 
 @Composable
-internal fun PageList(tag: String, content: LazyListScope.() -> Unit) = LazyColumn(
-    modifier = Modifier.fillMaxSize().testTag(tag),
+internal fun PageList(tag: String, modifier: Modifier = Modifier, content: LazyListScope.() -> Unit) = LazyColumn(
+    modifier = modifier.fillMaxSize().testTag(tag),
     contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 32.dp),
     content = content
 )

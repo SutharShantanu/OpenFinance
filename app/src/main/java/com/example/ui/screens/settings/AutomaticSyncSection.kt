@@ -111,7 +111,7 @@ private fun TaskCard(
                         when (task) {
                             ScheduledTask.GMAIL -> Icons.Filled.Email
                             ScheduledTask.REMINDERS -> Icons.Filled.Notifications
-                            ScheduledTask.BACKUP -> Icons.Filled.Backup
+                            ScheduledTask.BACKUP, ScheduledTask.LOCAL_BACKUP -> Icons.Filled.Backup
                         },
                         contentDescription = null
                     )
@@ -129,7 +129,11 @@ private fun TaskCard(
             }
             if (!ready) {
                 Text(
-                    if (task == ScheduledTask.GMAIL) "Connect Gmail in Gmail Statements first." else "Turn on Drive backup in Security & Backups first.",
+                    when (task) {
+                        ScheduledTask.GMAIL -> "Connect Gmail in Gmail Statements first."
+                        ScheduledTask.LOCAL_BACKUP -> "Choose weekly or monthly in Backup & data, Scheduled backups."
+                        else -> "Turn on Drive backup in Security & Backups first."
+                    },
                     style = MaterialTheme.typography.bodySmall
                 )
             } else {

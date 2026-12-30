@@ -173,7 +173,7 @@ private enum class SettingsSection(
     APPEARANCE("Appearance & Motion", "Theme, palettes, typography, AMOLED & haptics", Icons.Filled.Palette),
     DETECTION("AI Assistant", "Optional private AI with your own key", Icons.Filled.AutoAwesome),
     CONNECTED_APPS("Connected apps (MCP)", "Splitup, MCP apps & local read-only server", Icons.Filled.Link),
-    IMPORT_EXPORT("Import & Export", "CSV import, CSV / JSON export", Icons.Filled.ImportExport),
+    IMPORT_EXPORT("Backup & data", "Encrypted backup, restore, import & export", Icons.Filled.ImportExport),
     SECURITY("Security & Backups", "App lock, fingerprint & Google Drive backup", Icons.Filled.Security),
     ALERTS("Reminders", "Bill, EMI, budget and goal alerts", Icons.Filled.Notifications),
     BACKGROUND("Automatic sync", "Daily tasks, their times and last results", Icons.Filled.Schedule),
@@ -184,6 +184,7 @@ private enum class SettingsSection(
 @Composable
 fun SettingsScreen(
     viewModel: SettingsViewModel,
+    dataViewModel: com.example.ui.screens.data.DataViewModel,
     openAiConfigImmediately: Boolean = false,
     onConsumedAiShortcut: () -> Unit = {},
     openSalaryImmediately: Boolean = false,
@@ -206,13 +207,9 @@ fun SettingsScreen(
     var showAiConfig by remember { mutableStateOf(openAiConfigImmediately) }
     var showBackupExportPassphrase by remember { mutableStateOf(false) }
     var pendingEncryptedPayload by remember { mutableStateOf<String?>(null) }
-    var restoreEnvelopeCandidate by remember { mutableStateOf<String?>(null) }
-    var showOfbakExportPassphrase by remember { mutableStateOf(false) }
-    var pendingOfbakBytes by remember { mutableStateOf<ByteArray?>(null) }
-    var pendingOfbakRestoreBytes by remember { mutableStateOf<ByteArray?>(null) }
-    var pendingOfbakRestorePassphrase by remember { mutableStateOf<String?>(null) }
-    var pendingOfbakPreview by remember { mutableStateOf<com.example.data.repository.BackupRestorePreview?>(null) }
-    var ofbakUnlockError by remember { mutableStateOf<String?>(null) }
+    var dataStart by rememberSaveable { mutableStateOf("") }
+    var dataVisit by rememberSaveable { mutableStateOf(0) }
+    val openData = { page: String -> dataStart = page; dataVisit++; activeSection = SettingsSection.IMPORT_EXPORT }
     var showSetPinDialog by remember { mutableStateOf(false) }
     var showSetDecoyPinDialog by remember { mutableStateOf(false) }
     var showParserBench by remember { mutableStateOf(false) }
@@ -321,45 +318,6 @@ fun SettingsScreen(
         }
     }
 
-    val exportOfbakLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.CreateDocument("application/octet-stream")
-    ) { uri: Uri? ->
-        val archiveBytes = pendingOfbakBytes
-        pendingOfbakBytes = null
-        if (uri != null && archiveBytes != null) {
-            scope.launch {
-                val ok = withContext(Dispatchers.IO) {
-                    runCatching {
-                        context.contentResolver.openOutputStream(uri)!!.use { out -> out.write(archiveBytes) }
-                    }.isSuccess
-                }
-                viewModel.showStatusMessage(
-                    if (ok) "Encrypted .ofbak archive saved." else "Could not write .ofbak archive."
-                )
-            }
-        }
-    }
-
-    val restoreEncryptedLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.OpenDocument()
-    ) { uri: Uri? ->
-        uri?.let {
-            scope.launch {
-                val rawBytes = withContext(Dispatchers.IO) {
-                    context.contentResolver.openInputStream(it)?.use { input -> input.readBytes() }
-                }
-                if (rawBytes != null) {
-                    if (com.example.core.security.OfbakArchiveManager.isOfbakArchive(rawBytes)) {
-                        pendingOfbakRestoreBytes = rawBytes
-                        ofbakUnlockError = null
-                    } else {
-                        restoreEnvelopeCandidate = String(rawBytes, Charsets.UTF_8)
-                    }
-                }
-            }
-        }
-    }
-
     val exportJsonLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("application/json")
     ) { uri: Uri? ->
@@ -425,12 +383,12 @@ fun SettingsScreen(
                         onGoogleSignOut = viewModel::signOutGoogle,
                         state = state,
                         onSetTheme = viewModel::setThemeMode,
-                        onCreateBackup = { showOfbakExportPassphrase = true },
+                        onCreateBackup = { openData("create") },
                         onOpenOnboarding = onOpenOnboarding,
                         searchQuery = searchQuery,
                         selectedSection = detailSection,
                         onSearchChange = { searchQuery = it },
-                        onSelectSection = { activeSection = it },
+                        onSelectSection = { dataStart = ""; activeSection = it },
                         modifier = Modifier
                             .weight(0.42f)
                             .fillMaxHeight()
@@ -439,6 +397,9 @@ fun SettingsScreen(
                         section = detailSection,
                         state = state,
                         viewModel = viewModel,
+                        dataViewModel = dataViewModel,
+                        dataStart = dataStart to dataVisit,
+                        onOpenDrive = { activeSection = SettingsSection.SECURITY },
                         showBack = false,
                         onBack = {},
                         onOpenDiscovery = { viewModel.syncFromSms() },
@@ -460,8 +421,8 @@ fun SettingsScreen(
                         onOpenSetPin = { showSetPinDialog = true },
                         onOpenSetDecoyPin = { showSetDecoyPinDialog = true },
                         onExportEncrypted = { showBackupExportPassphrase = true },
-                        onExportOfbak = { showOfbakExportPassphrase = true },
-                        onRestoreEncrypted = { restoreEncryptedLauncher.launch(arrayOf("*/*")) },
+                        onExportOfbak = { openData("create") },
+                        onRestoreEncrypted = { openData("select") },
                         onExportCsv = { exportCsvLauncher.launch("openfinance_export.csv") },
                         onExportJson = { exportJsonLauncher.launch("openfinance_full.json") },
                         onOpenOnboarding = onOpenOnboarding,
@@ -485,13 +446,14 @@ fun SettingsScreen(
                         onGoogleSignOut = viewModel::signOutGoogle,
                             state = state,
                             onSetTheme = viewModel::setThemeMode,
-                            onCreateBackup = { showOfbakExportPassphrase = true },
+                            onCreateBackup = { openData("create") },
                             onOpenOnboarding = onOpenOnboarding,
                             searchQuery = searchQuery,
                             selectedSection = null,
                             onSearchChange = { searchQuery = it },
                             onSelectSection = {
                                 haptic(ExpressiveHaptic.Tap)
+                                dataStart = ""
                                 activeSection = it
                             },
                             modifier = Modifier.fillMaxSize()
@@ -501,6 +463,9 @@ fun SettingsScreen(
                             section = section,
                             state = state,
                             viewModel = viewModel,
+                            dataViewModel = dataViewModel,
+                            dataStart = dataStart to dataVisit,
+                            onOpenDrive = { activeSection = SettingsSection.SECURITY },
                             showBack = true,
                             onBack = { activeSection = null },
                             onOpenDiscovery = { viewModel.syncFromSms() },
@@ -522,8 +487,8 @@ fun SettingsScreen(
                             onOpenSetPin = { showSetPinDialog = true },
                             onOpenSetDecoyPin = { showSetDecoyPinDialog = true },
                             onExportEncrypted = { showBackupExportPassphrase = true },
-                            onExportOfbak = { showOfbakExportPassphrase = true },
-                            onRestoreEncrypted = { restoreEncryptedLauncher.launch(arrayOf("*/*")) },
+                            onExportOfbak = { openData("create") },
+                            onRestoreEncrypted = { openData("select") },
                             onExportCsv = { exportCsvLauncher.launch("openfinance_export.csv") },
                             onExportJson = { exportJsonLauncher.launch("openfinance_full.json") },
                             onOpenOnboarding = onOpenOnboarding,
@@ -576,98 +541,6 @@ fun SettingsScreen(
                 }
             },
             onDismiss = { showBackupExportPassphrase = false }
-        )
-    }
-
-    if (showOfbakExportPassphrase) {
-        PassphraseDialog(
-            title = "Export encrypted archive (.ofbak)",
-            warningText = "Uses PBKDF2-HMAC-SHA256 (600,000 iterations) + AES-256-GCM with an authenticated header. OpenFinance cannot recover lost passwords.",
-            confirmLabel = "Create .ofbak",
-            requireConfirmation = true,
-            minLength = com.example.core.security.OfbakArchiveManager.MIN_PASSWORD_LENGTH,
-            onConfirm = { passphrase ->
-                showOfbakExportPassphrase = false
-                scope.launch {
-                    runCatching {
-                        withContext(Dispatchers.IO) { viewModel.exportOfbakArchive(passphrase) }
-                    }.onSuccess { bytes ->
-                        pendingOfbakBytes = bytes
-                        exportOfbakLauncher.launch("openfinance_backup.ofbak")
-                    }.onFailure { err ->
-                        viewModel.showStatusMessage(err.message ?: "Could not create .ofbak archive.")
-                    }
-                }
-            },
-            onDismiss = { showOfbakExportPassphrase = false }
-        )
-    }
-
-    pendingOfbakRestoreBytes?.let { archiveBytes ->
-        if (pendingOfbakPreview == null) {
-            PassphraseDialog(
-                title = "Unlock .ofbak archive",
-                warningText = ofbakUnlockError
-                    ?: "Enter the password used when creating this .ofbak backup. Your local data will not change until you confirm the preview.",
-                confirmLabel = "Verify & Preview",
-                requireConfirmation = false,
-                onConfirm = { passphrase ->
-                    scope.launch {
-                        val result = withContext(Dispatchers.IO) {
-                            viewModel.previewOfbakRestore(archiveBytes, passphrase)
-                        }
-                        result.onSuccess { preview ->
-                            pendingOfbakRestorePassphrase = passphrase
-                            pendingOfbakPreview = preview
-                            ofbakUnlockError = null
-                        }.onFailure { err ->
-                            ofbakUnlockError = err.message ?: "Incorrect password or damaged .ofbak archive."
-                            viewModel.showStatusMessage(ofbakUnlockError!!)
-                        }
-                    }
-                },
-                onDismiss = {
-                    pendingOfbakRestoreBytes = null
-                    pendingOfbakRestorePassphrase = null
-                    ofbakUnlockError = null
-                }
-            )
-        }
-    }
-
-    val activeOfbakPreview = pendingOfbakPreview
-    val activeOfbakBytes = pendingOfbakRestoreBytes
-    val activeOfbakPass = pendingOfbakRestorePassphrase
-    if (activeOfbakPreview != null && activeOfbakBytes != null && activeOfbakPass != null) {
-        OfbakRestorePreviewDialog(
-            preview = activeOfbakPreview,
-            onConfirmRestore = { replaceExisting ->
-                viewModel.restoreOfbakArchive(activeOfbakBytes, activeOfbakPass, replaceExisting)
-                pendingOfbakPreview = null
-                pendingOfbakRestoreBytes = null
-                pendingOfbakRestorePassphrase = null
-                ofbakUnlockError = null
-            },
-            onDismiss = {
-                pendingOfbakPreview = null
-                pendingOfbakRestoreBytes = null
-                pendingOfbakRestorePassphrase = null
-                ofbakUnlockError = null
-            }
-        )
-    }
-
-    restoreEnvelopeCandidate?.let { envelope ->
-        PassphraseDialog(
-            title = "Decrypt vault backup",
-            warningText = "Enter the passphrase used when creating this .pwbackup file.",
-            confirmLabel = "Restore Data",
-            requireConfirmation = false,
-            onConfirm = { passphrase ->
-                viewModel.restoreEncryptedBackup(envelope, passphrase)
-                restoreEnvelopeCandidate = null
-            },
-            onDismiss = { restoreEnvelopeCandidate = null }
         )
     }
 
@@ -931,7 +804,7 @@ private fun SettingsOverviewPane(
         SettingsSection.APPEARANCE -> "${p.themeMode.label} · ${if (p.dynamicColorEnabled) "Wallpaper" else p.accentPalette.label}"
         SettingsSection.DETECTION -> if (p.aiEnabled && p.hasAiKey) "${p.aiProvider.label} · on" else "Optional · bring your own key"
         SettingsSection.CONNECTED_APPS -> if (p.hasSplitupToken) "Splitup connected · local MCP server" else "Splitup, MCP apps & local read-only server"
-        SettingsSection.IMPORT_EXPORT -> "Bring in CSVs or take your data out"
+        SettingsSection.IMPORT_EXPORT -> "Encrypted backup, restore, import and export"
         SettingsSection.SECURITY -> listOfNotNull(if (p.hasAppPin) "App lock on" else "App lock off", if (p.driveBackupEnabled) "Drive backup on" else null).joinToString(" · ")
         SettingsSection.ALERTS -> listOf(p.notifyCardReminders, p.notifyEmiReminders, p.notifyRecurringReminders, p.notifyBudgetAlerts, p.notifySalaryReminders, p.notifyGoalMilestones, p.notifyLowBalanceAlerts, p.notifyInsuranceReminders, p.notifyBankFeeAlerts).count { it }.let { "$it of 9 reminders on" }
         SettingsSection.BACKGROUND -> com.example.platform.schedule.ScheduledTask.entries.count { it.name !in p.tasksOff && it.ready(p) }.let { "$it daily task${if (it == 1) "" else "s"} on" }
@@ -1080,6 +953,9 @@ private fun SettingsDetailPane(
     section: SettingsSection,
     state: SettingsUiState,
     viewModel: SettingsViewModel,
+    dataViewModel: com.example.ui.screens.data.DataViewModel,
+    dataStart: Pair<String, Int>,
+    onOpenDrive: () -> Unit,
     showBack: Boolean,
     onBack: () -> Unit,
     onOpenDiscovery: () -> Unit,
@@ -1115,6 +991,15 @@ private fun SettingsDetailPane(
 
     if (section == SettingsSection.SALARY) {
         com.example.ui.screens.salary.SalaryScreen(viewModel, if (showBack) onBack else null, modifier)
+        return
+    }
+    if (section == SettingsSection.IMPORT_EXPORT) {
+        androidx.compose.runtime.key(dataStart) {
+            com.example.ui.screens.data.DataScreen(
+                dataViewModel, if (showBack) onBack else null,
+                com.example.ui.screens.data.DataActions(onImportCsv, onExportCsv, onExportJson, onExportEncrypted, onOpenDrive, viewModel::showStatusMessage), modifier, dataStart.first
+            )
+        }
         return
     }
     var addMcpOpen by remember { mutableStateOf(false) }
@@ -1584,33 +1469,7 @@ private fun SettingsDetailPane(
                     }
                 }
 
-                SettingsSection.IMPORT_EXPORT -> {
-                    item {
-                        Column(verticalArrangement = Arrangement.spacedBy(ListStyle.Segmented.gap)) {
-                            ExpressiveSegmentedItem(
-                                index = 0, count = 3,
-                                headline = "Import bank statement CSV",
-                                supporting = "Add past transactions from a CSV your bank lets you download",
-                                onClick = onImportCsv,
-                                leading = { Icon(Icons.Filled.FileUpload, contentDescription = null) }
-                            )
-                            ExpressiveSegmentedItem(
-                                index = 1, count = 3,
-                                headline = "Export transactions (CSV)",
-                                supporting = "Opens in Excel / Google Sheets. Not encrypted.",
-                                onClick = onExportCsv,
-                                leading = { Icon(Icons.Filled.FileDownload, contentDescription = null) }
-                            )
-                            ExpressiveSegmentedItem(
-                                index = 2, count = 3,
-                                headline = "Export everything (JSON)",
-                                supporting = "Full machine-readable copy. Not encrypted.",
-                                onClick = onExportJson,
-                                leading = { Icon(Icons.Filled.FileDownload, contentDescription = null) }
-                            )
-                        }
-                    }
-                }
+                SettingsSection.IMPORT_EXPORT -> Unit // its own screen, above
 
                 SettingsSection.SECURITY -> {
                     item {

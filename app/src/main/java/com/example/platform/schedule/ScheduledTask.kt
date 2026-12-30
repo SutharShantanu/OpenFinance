@@ -14,6 +14,7 @@ import androidx.work.workDataOf
 import com.example.data.preferences.UserPreferences
 import com.example.data.preferences.UserPreferencesRepository
 import com.example.platform.backup.DriveBackupWorker
+import com.example.platform.backup.LocalBackupWorker
 import com.example.platform.email.GmailStatementWorker
 import com.example.platform.notifications.AlertWorker
 import java.util.Calendar
@@ -32,7 +33,8 @@ enum class ScheduledTask(
 ) {
     GMAIL("Gmail statements", "Reads new card bills from Gmail", 12 * 60, NetworkType.CONNECTED, "openfinance_gmail_statements"),
     REMINDERS("Reminders", "Checks bills, EMIs and budgets, then notifies you", 9 * 60, NetworkType.NOT_REQUIRED, "openfinance_daily_alerts"),
-    BACKUP("Google Drive backup", "Saves an encrypted backup over Wi-Fi", 2 * 60, NetworkType.UNMETERED, "openfinance_drive_backup");
+    BACKUP("Google Drive backup", "Saves an encrypted backup over Wi-Fi", 2 * 60, NetworkType.UNMETERED, "openfinance_drive_backup"),
+    LOCAL_BACKUP("Backup on this phone", "Saves an encrypted file when one is due", 3 * 60, NetworkType.NOT_REQUIRED, "openfinance_local_backup");
 
     internal val workName get() = "daily_${name.lowercase()}"
     internal val manualName get() = "${workName}_now"
@@ -42,6 +44,7 @@ enum class ScheduledTask(
             GMAIL -> GmailStatementWorker::class.java
             REMINDERS -> AlertWorker::class.java
             BACKUP -> DriveBackupWorker::class.java
+            LOCAL_BACKUP -> LocalBackupWorker::class.java
         }
 
     /** Whether the feature behind this task is set up at all. */
@@ -49,6 +52,7 @@ enum class ScheduledTask(
         GMAIL -> prefs.gmailConnected
         REMINDERS -> true
         BACKUP -> prefs.driveBackupEnabled
+        LOCAL_BACKUP -> prefs.localBackupDays > 0
     }
 }
 

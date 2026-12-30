@@ -65,8 +65,13 @@ Offset  Length    Field
 5. **Interrupted restore recovery:** All database writes execute inside `database.withTransaction { ... }`. Any error (bad schema, malformed JSON, process death, disk error) rolls back atomically so pre-restore local data remains intact.
 6. **External file preservation:** App reset/deletion never touches user-saved `.ofbak` archives stored outside app-private storage.
 
-## Settings UI Integration (Sprint 0.1)
+## Payload additions (Sprint 9)
 
-- **Export `.ofbak`:** `Settings → Security & Backups → Export encrypted archive (.ofbak)` opens `PassphraseDialog` (with confirmation), creates the archive off the main thread via `SettingsViewModel.exportOfbakArchive`, and writes it via Android Storage Access Framework (`CreateDocument("application/octet-stream")`).
-- **Restore `.ofbak`:** Selecting any `.ofbak` file through `Restore encrypted backup (.ofbak / .pwbackup)` detects the `OFBK` magic bytes, prompts for the archive password, verifies header AAD and GCM authentication via `previewOfbakRestore`, displays `OfbakRestorePreviewDialog` with metadata/counts/conflicts and **Merge vs Replace** selection, and executes atomic `restoreFromOfbakArchive`.
-- **Legacy compatibility:** Existing `.pwbackup` export and import options remain intact and unmodified.
+- `attachments`: payslip PDFs and receipts as Base64. Receipts are decrypted from the Keystore before the archive is encrypted, so they restore on another phone, where they are encrypted again with that phone's key.
+- `settings`: payee rules, insurance policies, tax inputs and balance times. No PINs, passphrases, tokens or API keys.
+- `leftOut`: groups the user left out. If records are missing, `formatVersion` and `payloadSchemaVersion` are 4 instead of 3, so older app versions refuse the file, and Replace is refused.
+- Default values are written out, so a timestamp equal to "now" can't be lost.
+
+## UI
+
+`Settings → Backup & data` creates, lists, checks and restores archives (`LocalBackups`, `ui/screens/data`). The rows in `Security & Backups` open the same pages. See [SPRINT09_DATA_REPORT.md](SPRINT09_DATA_REPORT.md).

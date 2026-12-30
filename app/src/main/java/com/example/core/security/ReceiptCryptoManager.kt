@@ -65,6 +65,18 @@ object ReceiptCryptoManager {
         }
     }.getOrNull()
 
+    /** The encrypted file behind [receiptUri], when it exists on this phone. */
+    fun storedFile(context: Context, receiptUri: String): File? {
+        val id = extractAttachmentId(receiptUri)
+        return if (isSafeId(id)) File(File(context.filesDir, DIR_NAME), "$id.enc").takeIf { it.exists() } else null
+    }
+
+    /** Stores a receipt from a backup under its old id, encrypted with this phone's key. */
+    fun storeWithId(context: Context, id: String, meta: EncryptedReceiptMeta, bytes: ByteArray, encryptBytes: (ByteArray) -> ByteArray) {
+        require(isSafeId(id))
+        File(File(context.filesDir, DIR_NAME).apply { mkdirs() }, "$id.enc").writeBytes(encryptBytes(packEnvelope(meta, bytes)))
+    }
+
     private fun isSafeId(id: String): Boolean = id.matches(Regex("[A-Za-z0-9\\-_]+"))
 
     internal fun previewDir(context: Context): File = File(context.cacheDir, PREVIEW_DIR_NAME)
