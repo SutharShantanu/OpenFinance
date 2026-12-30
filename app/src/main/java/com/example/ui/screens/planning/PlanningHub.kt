@@ -43,7 +43,6 @@ import com.example.ui.components.StitchTextStyles
 import com.example.ui.components.StitchTonalBand
 import com.example.ui.screens.home.BudgetProgressUi
 import com.example.ui.theme.LocalFinancialColors
-import java.util.Calendar
 
 private const val MAX_HUB_BUDGETS = 4
 private const val MAX_HUB_LOANS = 3
@@ -62,7 +61,7 @@ internal fun PlanningHub(
     personDebts: List<PersonDebtEntity>,
     epfBalancePaise: Long,
     onShiftMonth: (Int) -> Unit,
-    onOpen: (PlanningSection) -> Unit,
+    onOpen: (section: PlanningSection, detailId: String?) -> Unit,
     onOpenIous: () -> Unit,
     onOpenSalary: () -> Unit
 ) {
@@ -87,34 +86,31 @@ internal fun PlanningHub(
 
         item {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                val daysLeft = Calendar.getInstance().let {
-                    it.getActualMaximum(Calendar.DAY_OF_MONTH) - it.get(Calendar.DAY_OF_MONTH)
-                }
                 val isCurrentMonth = state.selectedMonthKey == DateUtils.currentMonthKey()
                 StitchSectionHeader(
                     title = "Budgets",
-                    actionLabel = if (isCurrentMonth) "Manage · ${daysLeft}d left" else "Manage",
-                    onActionClick = { onOpen(PlanningSection.BUDGETS) }
+                    actionLabel = if (isCurrentMonth) "Manage · ${daysLeftInMonth()}d left" else "Manage",
+                    onActionClick = { onOpen(PlanningSection.BUDGETS, null) }
                 )
                 if (state.budgets.isEmpty()) {
                     StitchListRow(
                         title = "No budgets this month",
                         supporting = "Set a limit for a category and get alerts as you near it",
-                        onClick = { onOpen(PlanningSection.BUDGETS) },
+                        onClick = { onOpen(PlanningSection.BUDGETS, null) },
                         trailing = { StitchChevron() },
                         showTopDivider = true,
                         showBottomDivider = true
                     )
                 } else {
                     state.budgets.sortedByDescending { it.progressPercent }.take(MAX_HUB_BUDGETS).forEach { bp ->
-                        BudgetLine(bp, masked) { onOpen(PlanningSection.BUDGETS) }
+                        BudgetLine(bp, masked) { onOpen(PlanningSection.BUDGETS, bp.budget.id) }
                     }
                 }
                 if (state.accounts.isNotEmpty() && isCurrentMonth) {
                     StitchListRow(
                         title = "Safe to spend",
                         supporting = "After bills and EMIs due this month",
-                        onClick = { onOpen(PlanningSection.BUDGETS) },
+                        onClick = { onOpen(PlanningSection.BUDGETS, null) },
                         trailing = { StitchAmount(state.safeToSpend.safeToSpendPaise, masked) },
                         showTopDivider = true,
                         showBottomDivider = true
@@ -123,7 +119,7 @@ internal fun PlanningHub(
             }
         }
 
-        item { GoalBand(state.goals, masked) { onOpen(PlanningSection.GOALS) } }
+        item { GoalBand(state.goals, masked) { onOpen(PlanningSection.GOALS, null) } }
 
         item {
             Column {
@@ -133,7 +129,7 @@ internal fun PlanningHub(
                     title = "Recurring payments",
                     supporting = if (bills.isEmpty()) "Rent, subscriptions and utility bills"
                     else "${bills.size} active · Next ${DateUtils.formatDayMonth(bills.minOf { it.nextDueDateMillis })}",
-                    onClick = { onOpen(PlanningSection.RECURRING) },
+                    onClick = { onOpen(PlanningSection.RECURRING, null) },
                     trailing = {
                         if (bills.isEmpty()) StitchChevron()
                         else Text("${money(monthlyRecurringPaise(bills))}/mo", style = StitchTextStyles.titleMd)
@@ -145,7 +141,7 @@ internal fun PlanningHub(
                     title = "Financial calendar",
                     supporting = "${state.calendarEvents.size} event${if (state.calendarEvents.size == 1) "" else "s"} in " +
                         DateUtils.formatMonthLabel(state.selectedMonthKey),
-                    onClick = { onOpen(PlanningSection.CALENDAR) },
+                    onClick = { onOpen(PlanningSection.CALENDAR, null) },
                     trailing = { StitchChevron() },
                     showBottomDivider = true
                 )
@@ -168,32 +164,33 @@ internal fun PlanningHub(
             Column {
                 StitchSectionHeader(title = "Cards & loans")
                 StitchHairline()
-                if (state.cardSummaries.isEmpty()) {
+                val cards = state.cardSummaries.filter { !it.card.isArchived }
+                if (cards.isEmpty()) {
                     StitchListRow(
                         title = "Credit cards",
                         supporting = "Track bills, due dates and utilization",
-                        onClick = { onOpen(PlanningSection.CARDS) },
+                        onClick = { onOpen(PlanningSection.CARDS, null) },
                         trailing = { StitchChevron() },
                         showBottomDivider = true
                     )
                 }
-                state.cardSummaries.forEach { cs ->
+                cards.forEach { cs ->
                     StitchListRow(
-                        title = "${cs.card.bankName} ${cs.card.nickname} · ••${cs.card.lastFourDigits}",
+                        title = "${cs.displayName} · ••${cs.card.lastFourDigits}",
                         supporting = if (cs.currentOutstandingPaise <= 0L) "Nothing due"
                         else "${cs.utilizationPercent}% utilization · Due ${DateUtils.formatDayMonth(cs.nextDueDateMillis)}",
-                        onClick = { onOpen(PlanningSection.CARDS) },
+                        onClick = { onOpen(PlanningSection.CARDS, cs.card.id) },
                         trailing = { StitchAmount(cs.currentOutstandingPaise, masked) },
                         showBottomDivider = true
                     )
                 }
-                val active = state.loans.filter { it.paidInstallments < it.tenureMonths }
+                val active = state.loans.filter { it.isRunning() }
                 active.take(MAX_HUB_LOANS).forEach { loan ->
                     val left = loan.tenureMonths - loan.paidInstallments
                     StitchListRow(
                         title = loan.name,
                         supporting = "EMI ${money(loan.emiAmountPaise)} · $left month${if (left == 1) "" else "s"} left",
-                        onClick = { onOpen(PlanningSection.LOANS) },
+                        onClick = { onOpen(PlanningSection.LOANS, loan.id) },
                         trailing = { StitchAmount(LoanEmiCalculator.effectiveOutstandingPaise(loan), masked) },
                         showBottomDivider = true
                     )
@@ -203,7 +200,7 @@ internal fun PlanningHub(
                         title = if (state.loans.isEmpty()) "Loans" else "All loans",
                         supporting = if (state.loans.isEmpty()) "Track EMIs, payoff and prepayment savings"
                         else "${state.loans.size} loan${if (state.loans.size == 1) "" else "s"}, including closed ones",
-                        onClick = { onOpen(PlanningSection.LOANS) },
+                        onClick = { onOpen(PlanningSection.LOANS, null) },
                         trailing = { StitchChevron() },
                         showBottomDivider = true
                     )

@@ -62,6 +62,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -922,3 +923,54 @@ fun StitchSideRail(
         }
     }
 }
+
+/** Small label above a list, with the hairline that starts it. */
+@Composable
+fun StitchGroupLabel(text: String, modifier: Modifier = Modifier) {
+    Column(modifier = modifier.fillMaxWidth()) {
+        Text(
+            text,
+            style = StitchTextStyles.labelMd,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(bottom = 8.dp).semantics { heading() }
+        )
+        StitchHairline()
+    }
+}
+
+/** Monospace status word, such as "Exceeded" or "82% used". */
+@Composable
+fun StitchTag(text: String, color: Color, modifier: Modifier = Modifier) =
+    Text(text, style = StitchTextStyles.monoSm, color = color, maxLines = 1, modifier = modifier)
+
+@Composable
+fun StitchFigure(label: String, value: String, modifier: Modifier = Modifier) {
+    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text(label, style = StitchTextStyles.bodySm, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(value, style = StitchTextStyles.titleMd, color = MaterialTheme.colorScheme.onSurface)
+    }
+}
+
+@Composable
+fun StitchFigure(label: String, paise: Long, masked: Boolean, modifier: Modifier = Modifier) =
+    StitchFigure(label, MoneyFormatter.formatPaise(paise, masked), modifier)
+
+/** One fact in a list: label on the left, value on the right. */
+@Composable
+fun StitchKeyValue(label: String, value: String, color: Color = MaterialTheme.colorScheme.onSurface) {
+    Column(modifier = Modifier.semantics(mergeDescendants = true) {}) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(16.dp)
+        ) {
+            Text(label, style = StitchTextStyles.bodyMd, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(value, style = StitchTextStyles.labelLg, color = color, textAlign = TextAlign.End, modifier = Modifier.weight(1f))
+        }
+        StitchHairline()
+    }
+}
+
+@Composable
+fun StitchKeyValue(label: String, paise: Long, masked: Boolean, color: Color = MaterialTheme.colorScheme.onSurface) =
+    StitchKeyValue(label, MoneyFormatter.formatPaise(paise, masked), color)

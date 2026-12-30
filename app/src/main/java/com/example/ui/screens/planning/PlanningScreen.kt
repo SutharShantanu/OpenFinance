@@ -7,9 +7,6 @@ package com.example.ui.screens.planning
 
 import androidx.compose.runtime.rememberCoroutineScope
 import kotlinx.coroutines.launch
-import com.example.domain.engine.installmentDate
-import com.example.domain.engine.upcomingInstallments
-import androidx.compose.material.icons.filled.Calculate
 import androidx.compose.material.icons.filled.History
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -24,26 +21,17 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.AccountBalance
-import androidx.compose.material.icons.filled.AccountBalanceWallet
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Autorenew
 import androidx.compose.material.icons.filled.CalendarMonth
-import androidx.compose.material.icons.filled.CreditCard
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material.icons.filled.ExpandLess
-import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.PauseCircleOutline
-import androidx.compose.material.icons.filled.Payments
 import androidx.compose.material.icons.filled.Savings
-import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -69,7 +57,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.core.util.DateUtils
@@ -79,16 +66,13 @@ import com.example.data.local.entity.LoanEntity
 import com.example.data.local.entity.RecurringPaymentEntity
 import com.example.data.local.entity.SavingsGoalEntity
 import com.example.domain.engine.CreditCardSummary
-import com.example.domain.engine.LoanEmiCalculator
 import com.example.ui.components.AmountText
 import com.example.ui.components.ConfirmDestructiveDialog
 import com.example.ui.components.EmptyStateCard
-import com.example.ui.components.ExpressiveCircularWavyProgress
 import com.example.ui.components.ExpressiveSegmentedItem
 import com.example.ui.components.ExpressiveShapeSeat
 import com.example.ui.components.ExpressiveWavyProgressBar
 import com.example.ui.components.MonthSelectorBar
-import com.example.ui.components.OdometerAmountText
 import com.example.ui.components.ProvenanceBadge
 import com.example.ui.components.SectionHeader
 import com.example.ui.components.SlidingTabContent
@@ -96,14 +80,6 @@ import com.example.ui.components.MoreActionsButton
 import com.example.ui.components.StitchSubHeader
 import com.example.ui.components.StitchTextAction
 import com.example.ui.components.StitchTopBar
-import com.example.ui.components.SummaryList
-import com.example.ui.components.SummaryRow
-import com.example.ui.components.SummaryTone
-import com.example.ui.components.BadgeTone
-import com.example.ui.components.DayBadge
-import com.example.ui.components.dueLabel
-import com.example.ui.components.dueTone
-import com.example.ui.components.days
 import com.example.ui.components.RowAction
 import com.example.ui.theme.ExpressiveHaptic
 import com.example.ui.theme.ExpressiveShapes
@@ -132,13 +108,36 @@ fun PlanningScreen(
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val haptic = rememberHaptics()
     val scope = rememberCoroutineScope()
+    val snackbar = remember { androidx.compose.material3.SnackbarHostState() }
     val finColors = LocalFinancialColors.current
 
     val personDebts by viewModel.personDebts.collectAsStateWithLifecycle()
 
     // null = the Planning landing page.
     var activeSection by rememberSaveable { mutableStateOf<PlanningSection?>(null) }
-    androidx.activity.compose.BackHandler(enabled = activeSection != null) { activeSection = null }
+    // A budget, card or loan opened inside its section; [showSchedule] is one level deeper for loans.
+    var detailId by rememberSaveable { mutableStateOf<String?>(null) }
+    var showSchedule by rememberSaveable { mutableStateOf(false) }
+    val transactions by viewModel.transactions.collectAsStateWithLifecycle()
+    val openBudget = state.budgets.firstOrNull { activeSection == PlanningSection.BUDGETS && it.budget.id == detailId }
+    val openCard = state.cardSummaries.firstOrNull { activeSection == PlanningSection.CARDS && it.card.id == detailId }
+    val openLoan = state.loans.firstOrNull { activeSection == PlanningSection.LOANS && it.id == detailId }
+    fun open(section: PlanningSection?, id: String? = null) {
+        haptic(ExpressiveHaptic.Tap)
+        activeSection = section
+        detailId = id
+        showSchedule = false
+    }
+    val goBack: () -> Unit = {
+        when {
+            openLoan != null && showSchedule -> showSchedule = false
+            openBudget != null || openCard != null || openLoan != null -> detailId = null
+            else -> open(null)
+        }
+    }
+    androidx.activity.compose.BackHandler(enabled = activeSection != null, onBack = goBack)
+    var editingBudget by remember { mutableStateOf<BudgetEntity?>(null) }
+    var editingCard by remember { mutableStateOf<CreditCardEntity?>(null) }
     var showCreateBudget by remember { mutableStateOf(false) }
     var showCreateCard by remember { mutableStateOf(false) }
     var showCreateLoan by remember { mutableStateOf(false) }
@@ -153,7 +152,6 @@ fun PlanningScreen(
 
     var pendingDeleteBudget by remember { mutableStateOf<BudgetEntity?>(null) }
     var pendingDeleteCard by remember { mutableStateOf<CreditCardEntity?>(null) }
-    var limitCard by remember { mutableStateOf<CreditCardEntity?>(null) }
     var smartPayCard by remember { mutableStateOf<com.example.domain.engine.CreditCardSummary?>(null) }
     var historyRecurring by remember { mutableStateOf<RecurringPaymentEntity?>(null) }
     var showCreditScoreSheet by remember { mutableStateOf(false) }
@@ -172,11 +170,33 @@ fun PlanningScreen(
             .testTag("planning_screen"),
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         containerColor = MaterialTheme.colorScheme.background,
+        snackbarHost = { androidx.compose.material3.SnackbarHost(snackbar) },
         topBar = {
             val section = activeSection
             if (section == null) StitchTopBar()
-            else StitchSubHeader(title = section.title, onBack = { activeSection = null }) {
-                if (section != PlanningSection.CALENDAR) {
+            else StitchSubHeader(
+                title = when {
+                    openBudget != null -> openBudget.budget.name
+                    openCard != null -> openCard.displayName
+                    openLoan != null -> if (showSchedule) "Repayment schedule" else openLoan.name
+                    else -> section.title
+                },
+                onBack = goBack
+            ) {
+                if (openBudget != null || openCard != null || openLoan != null) {
+                    if (!showSchedule) StitchTextAction(
+                        text = if (openLoan?.isCardEmi == true) "Rename" else "Edit",
+                        testTag = "planning_edit",
+                        onClick = {
+                            haptic(ExpressiveHaptic.Tap)
+                            when {
+                                openBudget != null -> editingBudget = openBudget.budget
+                                openCard != null -> editingCard = openCard.card
+                                openLoan != null -> if (openLoan.isCardEmi) renamingLoan = openLoan else editingLoan = openLoan
+                            }
+                        }
+                    )
+                } else if (section != PlanningSection.CALENDAR) {
                     StitchTextAction(
                         text = section.addLabel,
                         testTag = "planning_add",
@@ -203,7 +223,7 @@ fun PlanningScreen(
                 .padding(horizontal = if (activeSection == null) 0.dp else 16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            if (activeSection == PlanningSection.BUDGETS || activeSection == PlanningSection.CALENDAR) MonthSelectorBar(
+            if (activeSection == PlanningSection.CALENDAR) MonthSelectorBar(
                 monthKey = state.selectedMonthKey,
                 hideBalances = state.prefs.hideBalances,
                 onPrevMonth = { viewModel.shiftMonth(-1) },
@@ -222,43 +242,59 @@ fun PlanningScreen(
                         personDebts = personDebts,
                         epfBalancePaise = epfBalancePaise,
                         onShiftMonth = viewModel::shiftMonth,
-                        onOpen = { haptic(ExpressiveHaptic.Tap); activeSection = it },
+                        onOpen = ::open,
                         onOpenIous = onOpenIous,
                         onOpenSalary = onOpenSalary
                     )
 
-                    PlanningSection.BUDGETS -> BudgetsTab(
+                    PlanningSection.BUDGETS -> if (openBudget != null) BudgetDetailPage(
+                        bp = openBudget,
                         state = state,
-                        onCreateBudget = { showCreateBudget = true },
-                        onDuplicateBudget = { viewModel.duplicateBudget(it) },
-                        onDeleteBudget = { pendingDeleteBudget = it }
+                        transactions = transactions,
+                        onDuplicate = {
+                            haptic(ExpressiveHaptic.Confirm)
+                            viewModel.duplicateBudget(openBudget.budget)
+                            scope.launch { snackbar.showSnackbar("Copied to next month.") }
+                        },
+                        onDelete = { pendingDeleteBudget = openBudget.budget }
+                    ) else BudgetsPage(
+                        state = state,
+                        onShiftMonth = viewModel::shiftMonth,
+                        onOpen = { open(PlanningSection.BUDGETS, it) },
+                        onCreate = { showCreateBudget = true }
                     )
 
-                    PlanningSection.CARDS -> CardsTab(
+                    PlanningSection.CARDS -> if (openCard != null) CardDetailPage(
+                        cs = openCard,
                         state = state,
-                        onAddCard = { showCreateCard = true },
-                        onPayCard = { cs -> smartPayCard = cs },
-                        onDeleteCard = { pendingDeleteCard = it },
-                        onSetLimit = { limitCard = it },
+                        transactions = transactions,
+                        onPay = { smartPayCard = openCard },
+                        onOpenLoan = { open(PlanningSection.LOANS, it) },
+                        onArchive = { pendingDeleteCard = openCard.card }
+                    ) else CardsPage(
+                        state = state,
+                        onOpen = { open(PlanningSection.CARDS, it) },
+                        onAdd = { showCreateCard = true },
                         onOpenCreditScore = { showCreditScoreSheet = true }
                     )
 
-                    PlanningSection.LOANS -> LoansTab(
-                        state = state,
-                        onAddLoan = { showCreateLoan = true },
-                        onConvertEmi = { convertingEmi = it },
-                        onPayEmi = { loan ->
-                            payTarget = com.example.domain.engine.BillItem(
-                                "l-${loan.id}", if (loan.name.contains("EMI", true)) loan.name else "${loan.name} EMI", com.example.domain.engine.BillKind.EMI,
-                                loan.emiAmountPaise, System.currentTimeMillis(), loan = loan
-                            )
-                        },
-                        onInspectLoan = { inspectingLoan = it },
-                        onLoanHistory = { historyLoan = it },
-                        onEditLoan = { editingLoan = it },
-                        onRenameLoan = { renamingLoan = it },
-                        onDeleteLoan = { pendingDeleteLoan = it }
-                    )
+                    PlanningSection.LOANS -> when {
+                        openLoan == null -> LoansPage(
+                            state = state,
+                            onOpen = { open(PlanningSection.LOANS, it) },
+                            onAdd = { showCreateLoan = true },
+                            onConvertEmi = { convertingEmi = it }
+                        )
+                        showSchedule -> LoanSchedulePage(openLoan, state.prefs.hideBalances)
+                        else -> LoanDetailPage(
+                            loan = openLoan,
+                            state = state,
+                            onOpenSchedule = { showSchedule = true },
+                            onSimulate = { inspectingLoan = openLoan },
+                            onHistory = { historyLoan = openLoan },
+                            onRemove = { pendingDeleteLoan = openLoan }
+                        )
+                    }
 
                     PlanningSection.GOALS -> GoalsTab(
                         state = state,
@@ -302,6 +338,22 @@ fun PlanningScreen(
             categories = state.categories,
             onSave = { viewModel.saveBudget(it); showCreateBudget = false },
             onDismiss = { showCreateBudget = false }
+        )
+    }
+    editingBudget?.let { budget ->
+        CreateBudgetSheet(
+            monthKey = budget.monthKey,
+            categories = state.categories,
+            existing = budget,
+            onSave = { viewModel.saveBudget(it); editingBudget = null },
+            onDismiss = { editingBudget = null }
+        )
+    }
+    editingCard?.let { card ->
+        CreateCreditCardSheet(
+            existing = card,
+            onSave = { viewModel.saveCreditCard(it); editingCard = null },
+            onDismiss = { editingCard = null }
         )
     }
     if (showCreateCard) {
@@ -422,20 +474,6 @@ fun PlanningScreen(
             onTogglePause = { viewModel.toggleRecurringActive(rec); historyRecurring = null },
             onSkipCycle = { viewModel.skipRecurringCycle(rec); historyRecurring = null },
             onDismiss = { historyRecurring = null }
-        )
-    }
-    limitCard?.let { card ->
-        TextValueDialog(
-            title = "Credit limit for ••${card.lastFourDigits}",
-            label = "Credit limit (₹)",
-            initial = if (card.creditLimitPaise > 0) com.example.core.util.MoneyFormatter.paiseToEditableString(card.creditLimitPaise) else "",
-            numeric = true,
-            onSave = { v ->
-                com.example.core.util.MoneyFormatter.parseRupeesToPaise(v.replace(",", ""))?.takeIf { it > 0 }
-                    ?.let { viewModel.saveCreditCard(card.copy(creditLimitPaise = it)) }
-                limitCard = null
-            },
-            onDismiss = { limitCard = null }
         )
     }
     renamingLoan?.let { loan ->
@@ -584,270 +622,6 @@ fun PlanningScreen(
     }
 }
 
-@Composable
-private fun BudgetsTab(
-    state: PlanningUiState,
-    onCreateBudget: () -> Unit,
-    onDuplicateBudget: (BudgetEntity) -> Unit,
-    onDeleteBudget: (BudgetEntity) -> Unit
-) {
-    val finColors = LocalFinancialColors.current
-    LazyColumn(
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(bottom = 96.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
-        if (state.accounts.isNotEmpty()) {
-            item {
-                SafeToSpendCard(
-                    summary = state.safeToSpend,
-                    masked = state.prefs.hideBalances
-                )
-            }
-        }
-        item {
-            EnvelopeSummaryCard(
-                envelope = state.envelopeSummary,
-                masked = state.prefs.hideBalances
-            )
-        }
-        if (state.budgets.isEmpty()) {
-            item {
-                EmptyStateCard(
-                    icon = Icons.Filled.AccountBalanceWallet,
-                    title = "No budgets for ${DateUtils.formatMonthLabel(state.selectedMonthKey)}",
-                    subtitle = "Create category caps with optional unspent rollover & 50%/75%/90% alerts.",
-                    primaryActionLabel = "Create Budget",
-                    onPrimaryAction = onCreateBudget
-                )
-            }
-        } else {
-            itemsIndexed(state.budgets, key = { _, bp -> bp.budget.id }) { _, bp ->
-                val pct = (bp.spentPaise.toFloat() / bp.effectiveLimitPaise.toFloat()).coerceIn(0f, 1f)
-                val barColor = when {
-                    bp.progressPercent >= 100 -> finColors.expense
-                    bp.progressPercent >= 75 -> finColors.warning
-                    else -> MaterialTheme.colorScheme.primary
-                }
-                Card(
-                    shape = ExpressiveShapes.CardLarge,
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)
-                ) {
-                    Column(
-                        modifier = Modifier.padding(18.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(bp.budget.name, style = MaterialTheme.typography.titleMediumEmphasized)
-                                Text(
-                                    "${bp.progressPercent}% used" + if (bp.budget.rolloverEnabled) " · Rollover on" else "",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                            MoreActionsButton(
-                                "More actions for ${bp.budget.name}",
-                                listOf(
-                                    RowAction("Duplicate to next month", Icons.Filled.Add) { onDuplicateBudget(bp.budget) },
-                                    RowAction("Delete budget", androidx.compose.material.icons.Icons.Filled.Delete, destructive = true) { onDeleteBudget(bp.budget) }
-                                )
-                            )
-                        }
-                        ExpressiveWavyProgressBar(progress = pct, activeColor = barColor)
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                Text("Spent ", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                AmountText(paise = bp.spentPaise, masked = state.prefs.hideBalances, style = ExpressiveTextStyles.dataSmall)
-                            }
-                            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                Text("Cap ", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                AmountText(paise = bp.effectiveLimitPaise, masked = state.prefs.hideBalances, style = ExpressiveTextStyles.dataSmall)
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun CardsTab(
-    state: PlanningUiState,
-    onAddCard: () -> Unit,
-    onPayCard: (CreditCardSummary) -> Unit,
-    onDeleteCard: (CreditCardEntity) -> Unit,
-    onSetLimit: (CreditCardEntity) -> Unit,
-    onOpenCreditScore: () -> Unit
-) {
-    val finColors = LocalFinancialColors.current
-    val scoreEntries = remember(state.prefs.creditScoreJson) {
-        com.example.domain.engine.CreditScoreEngine.decodeEntries(state.prefs.creditScoreJson)
-    }
-    val creditSnapshot = remember(state.cardSummaries, state.loans) {
-        val totalLimit = state.cardSummaries.sumOf { it.card.creditLimitPaise.coerceAtLeast(0L) }
-        val totalUsed = state.cardSummaries.sumOf { cs ->
-            val emi = state.loans.filter {
-                !it.isDeleted && it.loanType == com.example.data.local.entity.LoanType.CREDIT_CARD_EMI.name &&
-                    it.lender.endsWith("••${cs.card.lastFourDigits}") && it.paidInstallments < it.tenureMonths
-            }.sumOf { com.example.domain.engine.LoanEmiCalculator.effectiveOutstandingPaise(it) }
-            cs.currentOutstandingPaise + emi
-        }
-        val util = if (totalLimit > 0L) ((totalUsed * 100L) / totalLimit).toInt() else 0
-        com.example.domain.engine.CreditHealthSnapshot(util, totalUsed, totalLimit, state.cardSummaries.size, state.loans.count { !it.isDeleted && it.paidInstallments < it.tenureMonths }, emptyList())
-    }
-    LazyColumn(
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(bottom = 96.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
-    ) {
-        item(key = "credit-score-card") {
-            CreditScoreSummaryCard(
-                latest = scoreEntries.firstOrNull(),
-                snapshot = creditSnapshot,
-                onClick = onOpenCreditScore
-            )
-        }
-        if (state.cardSummaries.isEmpty()) {
-            item {
-                EmptyStateCard(
-                    icon = Icons.Filled.CreditCard,
-                    title = "No credit cards added",
-                    subtitle = "Track statement bills, minimum due, unbilled spend & credit utilization automatically via SMS/email.",
-                    primaryActionLabel = "Add Credit Card",
-                    onPrimaryAction = onAddCard
-                )
-            }
-        } else {
-            itemsIndexed(state.cardSummaries, key = { _, cs -> cs.card.id }) { idx, cs ->
-                val (container, onContainer) = when (idx % 3) {
-                    0 -> MaterialTheme.colorScheme.secondaryContainer to MaterialTheme.colorScheme.onSecondaryContainer
-                    1 -> MaterialTheme.colorScheme.tertiaryContainer to MaterialTheme.colorScheme.onTertiaryContainer
-                    else -> MaterialTheme.colorScheme.surfaceContainerHigh to MaterialTheme.colorScheme.onSurface
-                }
-                val daysLeft = DateUtils.daysUntil(cs.nextDueDateMillis)
-                var expanded by rememberSaveable(cs.card.id) { mutableStateOf(false) }
-                val cardEmis = state.loans.filter {
-                    it.loanType == com.example.data.local.entity.LoanType.CREDIT_CARD_EMI.name &&
-                        it.lender.endsWith("••${cs.card.lastFourDigits}") && it.paidInstallments < it.tenureMonths
-                }
-                // Banks block the EMI balance left against the limit too, so "used" counts it.
-                val limitUsed = cs.currentOutstandingPaise + cardEmis.sumOf { LoanEmiCalculator.effectiveOutstandingPaise(it) }
-                val utilPercent = if (cs.card.creditLimitPaise > 0) (limitUsed * 100 / cs.card.creditLimitPaise).toInt() else 0
-                val utilFraction = (utilPercent / 100f).coerceIn(0f, 1f)
-                val utilColor = when {
-                    utilPercent >= 50 -> finColors.expense
-                    utilPercent >= 30 -> finColors.warning
-                    else -> MaterialTheme.colorScheme.primary
-                }
-                Card(
-                    onClick = { expanded = !expanded },
-                    shape = ExpressiveShapes.CardLarge,
-                    colors = CardDefaults.cardColors(containerColor = container, contentColor = onContainer)
-                ) {
-                    Column(
-                        modifier = Modifier.padding(20.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                                ExpressiveShapeSeat(
-                                    seed = cs.card.nickname,
-                                    containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.72f),
-                                    contentColor = MaterialTheme.colorScheme.primary,
-                                    size = 44.dp
-                                ) {
-                                    Icon(Icons.Filled.CreditCard, contentDescription = null, modifier = Modifier.size(20.dp))
-                                }
-                                Column {
-                                    Text("${cs.card.bankName} ${cs.card.nickname}", style = MaterialTheme.typography.titleMediumEmphasized)
-                                    Text("Card ••${cs.card.lastFourDigits}", style = MaterialTheme.typography.labelSmall)
-                                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(top = 4.dp)) {
-                                        if (cs.currentOutstandingPaise <= 0L) DayBadge("Paid", BadgeTone.Done)
-                                        else if (cs.awaitingBill()) DayBadge("New bill not received yet", BadgeTone.Soon)
-                                        else if (cs.statementDuePaise <= 0L) DayBadge("Bill paid", BadgeTone.Done)
-                                        else DayBadge(dueLabel(daysLeft), dueTone(daysLeft))
-                                        val billIn = DateUtils.daysUntil(DateUtils.nextOccurrenceForDayOfMonth(cs.card.billingDayOfMonth, System.currentTimeMillis()))
-                                        DayBadge(if (billIn <= 0) "Bills today" else "Bills in ${days(billIn)}", BadgeTone.Neutral)
-                                    }
-                                }
-                            }
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Icon(
-                                    if (expanded) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
-                                    contentDescription = if (expanded) "Hide details" else "Show details"
-                                )
-                                MoreActionsButton("More actions for card ${cs.card.lastFourDigits}", listOf(
-                                    RowAction("Set credit limit", Icons.Filled.Edit) { onSetLimit(cs.card) },
-                                    RowAction("Remove card", androidx.compose.material.icons.Icons.Filled.Delete, destructive = true) { onDeleteCard(cs.card) }
-                                ))
-                            }
-                        }
-
-                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            Text("CURRENT OUTSTANDING", style = ExpressiveTextStyles.eyebrow, color = onContainer)
-                            // Digit roll: only the digits that change move when the balance updates.
-                            com.example.ui.components.OdometerAmountText(
-                                paise = cs.currentOutstandingPaise,
-                                masked = state.prefs.hideBalances,
-                                color = onContainer,
-                                style = MaterialTheme.typography.headlineSmallEmphasized
-                            )
-                        }
-
-                        ExpressiveWavyProgressBar(
-                            progress = utilFraction,
-                            activeColor = utilColor,
-                            trackColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.45f)
-                        )
-                        if (cs.card.creditLimitPaise > 0) Text(
-                            if (state.prefs.hideBalances) "Limit used ••••"
-                            else "Limit used ${com.example.core.util.MoneyFormatter.formatPaise(limitUsed)} of ${com.example.core.util.MoneyFormatter.formatPaise(cs.card.creditLimitPaise)} · $utilPercent%",
-                            style = MaterialTheme.typography.labelMedium,
-                            fontFamily = com.example.ui.theme.MoneyFontFamily
-                        )
-
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            CardStatPill("Statement", cs.card.statementBalancePaise, state.prefs.hideBalances, Modifier.weight(1f))
-                            CardStatPill("Min Due", cs.card.minimumDuePaise, state.prefs.hideBalances, Modifier.weight(1f))
-                            CardStatPill("Unbilled", cs.unbilledPaise, state.prefs.hideBalances, Modifier.weight(1f))
-                        }
-
-                        androidx.compose.animation.AnimatedVisibility(visible = expanded) {
-                            CardDetails(cs, cardEmis, state.prefs.hideBalances, onContainer)
-                        }
-
-                        Button(
-                            onClick = { onPayCard(cs) },
-                            shapes = appButtonShapes(),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Icon(Icons.Filled.Payments, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(8.dp))
-                            Text("Pay card bill")
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
 /** Small one-field dialog (rename, set a number). */
 @Composable
 private fun TextValueDialog(title: String, label: String, initial: String, numeric: Boolean, onSave: (String) -> Unit, onDismiss: () -> Unit) {
@@ -871,296 +645,7 @@ private fun TextValueDialog(title: String, label: String, initial: String, numer
     )
 }
 
-/** Expanded part of a card: bill dates and amounts, then the EMIs billed on it. */
-@Composable
-private fun CardDetails(cs: CreditCardSummary, emis: List<LoanEntity>, masked: Boolean, onContainer: Color) {
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Text("THIS BILL", style = ExpressiveTextStyles.eyebrow, color = onContainer)
-        val nextBill = DateUtils.nextOccurrenceForDayOfMonth(cs.card.billingDayOfMonth, System.currentTimeMillis())
-        val dueIn = DateUtils.daysUntil(cs.nextDueDateMillis)
-        fun m(p: Long) = if (masked) "••••" else com.example.core.util.MoneyFormatter.formatPaise(p)
-        SummaryList(containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.6f)) {
-            cs.card.lastStatementMillis?.let { SummaryRow("Statement generated", DateUtils.formatShortDate(it)) }
-            SummaryRow("Pay by (last date)", DateUtils.formatShortDate(cs.nextDueDateMillis)) {
-                when {
-                    cs.currentOutstandingPaise <= 0L -> DayBadge("Paid", BadgeTone.Done)
-                    cs.awaitingBill() -> DayBadge("New bill not received yet", BadgeTone.Soon)
-                    cs.statementDuePaise <= 0L -> DayBadge("Bill paid", BadgeTone.Done)
-                    else -> DayBadge(dueLabel(dueIn), dueTone(dueIn))
-                }
-            }
-            SummaryRow("Next statement", DateUtils.formatShortDate(nextBill)) {
-                DayBadge("in ${days(DateUtils.daysUntil(nextBill).coerceAtLeast(0))}", BadgeTone.Neutral)
-            }
-            SummaryRow("Minimum due", m(cs.card.minimumDuePaise))
-            SummaryRow("Total due", m(cs.card.statementBalancePaise), total = true)
-        }
 
-        Text("EMIS ON THIS CARD", style = ExpressiveTextStyles.eyebrow, color = onContainer, modifier = Modifier.padding(top = 6.dp))
-        if (emis.isEmpty()) {
-            Text("No EMIs running on this card.", style = MaterialTheme.typography.bodySmall)
-        } else {
-            SummaryList(containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.6f)) {
-                SummaryRow("EMIs in each bill", if (masked) "••••" else com.example.core.util.MoneyFormatter.formatPaise(emis.sumOf { it.emiAmountPaise }), total = false)
-            }
-            emis.forEach { loan ->
-                val left = loan.tenureMonths - loan.paidInstallments
-                Surface(shape = ExpressiveShapes.CardCompact, color = MaterialTheme.colorScheme.surface.copy(alpha = 0.58f)) {
-                    Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Row(horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
-                            Text(loan.name, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-                            AmountText(paise = loan.emiAmountPaise, masked = masked, style = MaterialTheme.typography.titleSmall)
-                        }
-                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                            DayBadge("${loan.paidInstallments}/${loan.tenureMonths} paid", BadgeTone.Done)
-                            DayBadge(if (left == 1) "Last EMI" else "$left left", if (left <= 1) BadgeTone.Soon else BadgeTone.Neutral)
-                            Text(
-                                (if (masked) "••••" else com.example.core.util.MoneyFormatter.formatPaise(LoanEmiCalculator.effectiveOutstandingPaise(loan))) + " to go",
-                                style = MaterialTheme.typography.bodySmall,
-                                fontFamily = com.example.ui.theme.MoneyFontFamily,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                        ExpressiveWavyProgressBar(progress = loan.paidInstallments / loan.tenureMonths.coerceAtLeast(1).toFloat())
-                    }
-                }
-            }
-        }
-    }
-}
-
-/** Expanded part of a loan: dates, what's paid, what's left, and the rate. */
-@Composable
-private fun LoanDetails(
-    loan: LoanEntity, outstanding: Long, interestLeft: Long, nextEmi: Long?, nextIn: Int, provenance: String, masked: Boolean
-) {
-    fun money(p: Long) = com.example.core.util.MoneyFormatter.formatPaise(p)
-    val left = (loan.tenureMonths - loan.paidInstallments).coerceAtLeast(0)
-    val cardEmi = loan.id.startsWith("ccemi-")
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        fun m(p: Long) = if (masked) "••••" else money(p)
-        Text("SCHEDULE", style = ExpressiveTextStyles.eyebrow)
-        SummaryList {
-            SummaryRow("Started", DateUtils.formatShortDate(loan.startDateMillis))
-            SummaryRow("Ends", DateUtils.formatShortDate(DateUtils.addMonths(loan.startDateMillis, loan.tenureMonths - 1)))
-            if (left > 0 && nextEmi != null) SummaryRow(if (cardEmi) "Next EMI (in card bill)" else "Next EMI", DateUtils.formatShortDate(nextEmi)) {
-                DayBadge(dueLabel(nextIn), dueTone(nextIn))
-            }
-            SummaryRow("Instalments", "${loan.paidInstallments} paid · $left left", total = true)
-        }
-
-        Text("AMOUNTS", style = ExpressiveTextStyles.eyebrow, modifier = Modifier.padding(top = 6.dp))
-        SummaryList(footnote = if (loan.interestRateBps > 0) "Interest rate ≈ %.2f%% p.a.".format(loan.interestRateBps / 100.0) else null) {
-            SummaryRow("Borrowed", m(loan.originalPrincipalPaise))
-            SummaryRow("Monthly EMI", m(loan.emiAmountPaise))
-            SummaryRow("Paid so far", m(loan.paidAmountPaise), tone = SummaryTone.Positive)
-            SummaryRow("Principal outstanding", m(outstanding)) {
-                DayBadge(if (provenance.startsWith("Verified")) "From statement" else "Estimated", if (provenance.startsWith("Verified")) BadgeTone.Done else BadgeTone.Neutral)
-            }
-            SummaryRow("Interest left", m(interestLeft))
-            SummaryRow("Still to pay (EMIs)", m(loan.emiAmountPaise * left), total = true)
-        }
-    }
-}
-
-
-
-@Composable
-private fun CardStatPill(label: String, paise: Long, masked: Boolean, modifier: Modifier = Modifier) {
-    Surface(
-        modifier = modifier,
-        shape = ExpressiveShapes.CardCompact,
-        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.58f)
-    ) {
-        Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)) {
-            Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Spacer(Modifier.height(2.dp))
-            AmountText(paise = paise, masked = masked, style = ExpressiveTextStyles.dataSmall.copy(fontWeight = FontWeight.Bold), compact = true)
-        }
-    }
-}
-
-@Composable
-private fun LoansTab(
-    state: PlanningUiState,
-    onAddLoan: () -> Unit,
-    onConvertEmi: (com.example.data.local.entity.RecurringPaymentEntity) -> Unit,
-    onPayEmi: (LoanEntity) -> Unit,
-    onInspectLoan: (LoanEntity) -> Unit,
-    onLoanHistory: (LoanEntity) -> Unit,
-    onEditLoan: (LoanEntity) -> Unit,
-    onRenameLoan: (LoanEntity) -> Unit,
-    onDeleteLoan: (LoanEntity) -> Unit
-) {
-    // Card EMIs that the latest statement shows as finished drop off the list.
-    val loans = state.loans.filter { !(it.id.startsWith("ccemi-") && it.paidInstallments >= it.tenureMonths) }
-    LazyColumn(
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(bottom = 96.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
-    ) {
-        // EMIs known only from SMS (amount and day, no tenure) until the user adds the loan details.
-        val bareEmis = state.recurringPayments.filter {
-            !it.isDeleted && it.isActive && it.categoryId == "cat_emi" && loans.none { l -> kotlin.math.abs(l.emiAmountPaise - it.amountPaise) <= 100 }
-        }
-        items(bareEmis, key = { "r-${it.id}" }) { r ->
-            val dueIn = DateUtils.daysUntil(r.nextDueDateMillis)
-            Card(shape = ExpressiveShapes.CardLarge, colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
-                Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f)) {
-                            Text(r.title, style = MaterialTheme.typography.titleMediumEmphasized)
-                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(top = 4.dp)) {
-                                DayBadge(dueLabel(dueIn), dueTone(dueIn))
-                                DayBadge("Tenure unknown", BadgeTone.Neutral)
-                            }
-                        }
-                        AmountText(paise = r.amountPaise, masked = state.prefs.hideBalances, style = MaterialTheme.typography.titleMedium)
-                    }
-                    Text(
-                        "Found from SMS: monthly amount and due day only. Add the loan amount and tenure to track paid and left.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    androidx.compose.material3.FilledTonalButton(onClick = { onConvertEmi(r) }, modifier = Modifier.fillMaxWidth()) {
-                        Icon(Icons.Filled.Edit, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(8.dp))
-                        Text("Add loan details")
-                    }
-                }
-            }
-        }
-        if (loans.isEmpty() && bareEmis.isEmpty()) {
-            item {
-                EmptyStateCard(
-                    icon = Icons.Filled.AccountBalance,
-                    title = "No loans or EMIs tracked",
-                    subtitle = "Add home, vehicle, personal, or consumer EMIs to view amortization & prepayment savings.",
-                    primaryActionLabel = "Add Loan",
-                    onPrimaryAction = onAddLoan
-                )
-            }
-        } else {
-            itemsIndexed(loans, key = { _, l -> l.id }) { _, loan ->
-                val outstanding = LoanEmiCalculator.effectiveOutstandingPaise(loan)
-                val interestLeft = LoanEmiCalculator.totalInterestRemainingPaise(loan)
-                val ratio = (loan.paidInstallments.toFloat() / loan.tenureMonths.coerceAtLeast(1).toFloat()).coerceIn(0f, 1f)
-                val provenance = if (loan.verifiedOutstandingPaise != null) "Verified Balance" else "Scheduled Balance"
-
-                var expanded by rememberSaveable(loan.id) { mutableStateOf(false) }
-                val left = (loan.tenureMonths - loan.paidInstallments).coerceAtLeast(0)
-                val now = System.currentTimeMillis()
-                val nextEmi = if (loan.installmentPayments == null) DateUtils.nextOccurrenceForDayOfMonth(loan.paymentDayOfMonth, now)
-                    else loan.upcomingInstallments(now).firstOrNull()?.let { loan.installmentDate(it) }
-                val nextIn = nextEmi?.let { DateUtils.daysUntil(it) } ?: 0
-                Card(
-                    onClick = { expanded = !expanded },
-                    shape = ExpressiveShapes.CardLarge,
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)
-                ) {
-                    Column(
-                        modifier = Modifier.padding(18.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Row(
-                                modifier = Modifier.weight(1f),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(12.dp)
-                            ) {
-                                Box(contentAlignment = Alignment.Center, modifier = Modifier.size(48.dp)) {
-                                    ExpressiveCircularWavyProgress(
-                                        progress = ratio,
-                                        strokeWidth = 5.dp,
-                                        modifier = Modifier.size(48.dp)
-                                    )
-                                    Text("${(ratio * 100).toInt()}%", style = ExpressiveTextStyles.dataSmall, fontWeight = FontWeight.Bold)
-                                }
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = loan.name,
-                                        style = MaterialTheme.typography.titleMediumEmphasized,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                    Text(
-                                        text = loan.lender,
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(top = 4.dp)) {
-                                        DayBadge("${loan.paidInstallments}/${loan.tenureMonths} paid", BadgeTone.Done)
-                                        DayBadge(if (left == 1) "Last EMI" else "$left left", if (left <= 1) BadgeTone.Soon else BadgeTone.Neutral)
-                                    }
-                                }
-                            }
-                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                Icon(
-                                    if (expanded) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
-                                    contentDescription = if (expanded) "Hide details" else "Show details"
-                                )
-                                MoreActionsButton(
-                                    "More actions for ${loan.name}",
-                                    listOf(
-                                        RowAction("Payment history", androidx.compose.material.icons.Icons.Filled.History) { onLoanHistory(loan) },
-                                        if (loan.id.startsWith("ccemi-")) RowAction("Rename", Icons.Filled.Edit) { onRenameLoan(loan) }
-                                        else RowAction("Edit loan details", Icons.Filled.Edit) { onEditLoan(loan) },
-                                        RowAction("Schedule & prepay simulator", androidx.compose.material.icons.Icons.Filled.Calculate) { onInspectLoan(loan) },
-                                        RowAction("Remove loan", androidx.compose.material.icons.Icons.Filled.Delete, destructive = true) { onDeleteLoan(loan) }
-                                    )
-                                )
-                            }
-                        }
-
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            CardStatPill("Outstanding", outstanding, state.prefs.hideBalances, Modifier.weight(1f))
-                            CardStatPill("Monthly EMI", loan.emiAmountPaise, state.prefs.hideBalances, Modifier.weight(1f))
-                            CardStatPill("Interest Left", interestLeft, state.prefs.hideBalances, Modifier.weight(1f))
-                        }
-
-                        androidx.compose.animation.AnimatedVisibility(visible = expanded) {
-                            LoanDetails(loan, outstanding, interestLeft, nextEmi, nextIn, provenance, state.prefs.hideBalances)
-                        }
-
-                        if (loan.id.startsWith("ccemi-")) Text(
-                            "Billed on the ${loan.lender} statement; updates from each new statement.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        ) else androidx.compose.material3.OutlinedButton(
-                            onClick = { onInspectLoan(loan) },
-                            shapes = appButtonShapes(),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Icon(Icons.Filled.Schedule, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(8.dp))
-                            Text("Schedule & prepay simulator")
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun AllocationRow(label: String, paise: Long, fraction: Float, color: Color, masked: Boolean) {
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text(label, style = MaterialTheme.typography.bodyMedium)
-            AmountText(paise = paise, masked = masked, style = ExpressiveTextStyles.dataSmall, compact = true)
-        }
-        ExpressiveWavyProgressBar(progress = fraction, activeColor = color)
-    }
-}
 
 @Composable
 private fun GoalsTab(

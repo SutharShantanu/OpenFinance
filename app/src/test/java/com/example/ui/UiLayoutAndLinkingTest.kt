@@ -170,7 +170,14 @@ class UiLayoutAndLinkingTest {
         composeRule.onAllNodesWithText("EMI ", substring = true)[0].performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithText("Link payment").assertDoesNotExist()
-        composeRule.onAllNodesWithText("Schedule & prepay simulator")[0].performScrollTo().assertIsDisplayed()
+        listOf("Payment history", "Prepayment simulator", "View repayment schedule").forEach {
+            composeRule.onNodeWithTag("loan_detail").performScrollToNode(hasText(it))
+            composeRule.onNodeWithText(it).assertIsDisplayed()
+        }
+        composeRule.onNodeWithText("View repayment schedule").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("loan_schedule").performScrollToNode(hasText("#1 ·", substring = true))
+        composeRule.onNodeWithText("Repayment schedule").assertIsDisplayed()
     }
 
     @Test

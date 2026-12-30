@@ -20,9 +20,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.DeleteOutline
-import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.UploadFile
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -49,7 +47,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.example.core.util.DateUtils
@@ -62,67 +59,12 @@ import com.example.ui.components.BadgeTone
 import com.example.ui.components.DayBadge
 import com.example.ui.components.ExpressiveSegmentedItem
 import com.example.ui.theme.ExpressiveShapes
-import com.example.ui.theme.ExpressiveTextStyles
 import com.example.ui.theme.ListStyle
 import com.example.ui.theme.MoneyFontFamily
 import com.example.ui.theme.appButtonShapes
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-
-@Composable
-internal fun CreditScoreSummaryCard(
-    latest: CreditScoreEntry?,
-    snapshot: CreditHealthSnapshot,
-    onClick: () -> Unit
-) {
-    Surface(
-        onClick = onClick,
-        shape = ExpressiveShapes.CardLarge,
-        color = MaterialTheme.colorScheme.secondaryContainer,
-        contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(16.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            Surface(
-                shape = ExpressiveShapes.Badge,
-                color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.12f),
-                modifier = Modifier.size(46.dp)
-            ) {
-                Icon(
-                    Icons.Filled.Speed,
-                    contentDescription = null,
-                    modifier = Modifier.padding(10.dp),
-                    tint = MaterialTheme.colorScheme.onSecondaryContainer
-                )
-            }
-            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(
-                    "CREDIT SCORE · ON-DEVICE",
-                    style = ExpressiveTextStyles.eyebrow,
-                    color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.8f)
-                )
-                Text(
-                    text = if (latest != null) "${latest.score} · ${CreditScoreEngine.bandFor(latest.score)}"
-                    else "Track score & simulator",
-                    style = MaterialTheme.typography.titleMediumEmphasized,
-                    fontFamily = if (latest != null) MoneyFontFamily else null
-                )
-                Text(
-                    text = if (latest != null) "${latest.bureau} · ${DateUtils.formatShortDate(latest.recordedAtMillis)} · Util ${snapshot.utilizationPercent}%"
-                    else "Log manually or import PDF · Util ${snapshot.utilizationPercent}%",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.8f)
-                )
-            }
-            Icon(Icons.Filled.ChevronRight, contentDescription = null)
-        }
-    }
-}
 
 @Composable
 internal fun CreditScoreDetailSheet(

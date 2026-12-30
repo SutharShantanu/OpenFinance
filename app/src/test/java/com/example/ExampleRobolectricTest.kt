@@ -384,17 +384,24 @@ class ExampleRobolectricTest {
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("planning_screen").assertIsDisplayed()
         waitForText("Cards & loans", "planning_hub")
-        fun open(row: String, title: String) {
+        fun open(row: String, title: String, then: () -> Unit = {}) {
             composeTestRule.onNodeWithTag("planning_hub").performScrollToNode(hasText(row, substring = true))
             composeTestRule.onAllNodes(hasText(row, substring = true) and hasClickAction()).onFirst().performClick()
             composeTestRule.waitForIdle()
-            composeTestRule.onNodeWithText(title).assertIsDisplayed()
-            composeTestRule.onNodeWithContentDescription("Back").performClick()
-            composeTestRule.waitForIdle()
+            composeTestRule.onAllNodes(hasText(title)).onFirst().assertIsDisplayed()
+            then()
+            while (composeTestRule.onAllNodesWithTag("planning_hub").fetchSemanticsNodes().isEmpty()) {
+                composeTestRule.onNodeWithContentDescription("Back").performClick()
+                composeTestRule.waitForIdle()
+            }
         }
         open("Manage", "Budgets")
-        open("utilization", "Cards")
-        open("EMI ", "Loans")
+        open("utilization", "Statement & billing") {
+            composeTestRule.onNodeWithTag("planning_edit").performClick()
+            composeTestRule.onNodeWithText("Edit credit card").assertIsDisplayed()
+            composeTestRule.onNodeWithContentDescription("Close").performClick()
+        }
+        open("EMI ", "Outstanding principal")
         open("Recurring payments", "Bills")
         open("Financial calendar", "Calendar")
     }

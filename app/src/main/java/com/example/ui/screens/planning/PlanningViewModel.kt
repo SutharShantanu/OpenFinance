@@ -16,9 +16,7 @@ import com.example.data.local.entity.SavingsGoalEntity
 import com.example.domain.engine.installmentDate
 import com.example.domain.engine.canLinkPayment
 import com.example.data.local.entity.TransactionEntity
-import com.example.data.local.entity.TransactionSource
 import com.example.data.local.entity.TransactionSplitEntity
-import com.example.data.local.entity.TransactionStatus
 import com.example.data.local.entity.TransactionType
 import com.example.data.preferences.UserPreferences
 import com.example.data.preferences.UserPreferencesRepository
@@ -27,7 +25,6 @@ import com.example.domain.engine.AccountingEngine
 import com.example.domain.engine.CreditCardSummary
 import com.example.domain.engine.DetectedRecurringCandidate
 import com.example.domain.engine.EnvelopeBudgetSummary
-import com.example.domain.engine.LoanEmiCalculator
 import com.example.domain.engine.PlanningEngine
 import com.example.domain.engine.RecurringDetectionEngine
 import com.example.domain.engine.SafeToSpendSummary
@@ -70,7 +67,8 @@ data class PlanningUiState(
     val envelopeSummary: EnvelopeBudgetSummary = EnvelopeBudgetSummary(0L, 0L, 0L, 0L, 0),
     val detectedRecurring: List<DetectedRecurringCandidate> = emptyList(),
     val subscriptionPriceAlerts: List<SubscriptionPriceAlert> = emptyList(),
-    val monthTransactions: List<TransactionEntity> = emptyList()
+    val monthTransactions: List<TransactionEntity> = emptyList(),
+    val splits: List<TransactionSplitEntity> = emptyList()
 )
 
 class PlanningViewModel(
@@ -254,7 +252,8 @@ class PlanningViewModel(
             envelopeSummary = envelopeSummary,
             detectedRecurring = detectedRecurring,
             subscriptionPriceAlerts = priceAlerts,
-            monthTransactions = monthTx
+            monthTransactions = monthTx,
+            splits = splits
         )
     }.stateIn(
         scope = viewModelScope,

@@ -42,7 +42,6 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -51,6 +50,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
@@ -97,12 +97,23 @@ internal fun PlanningModalSheet(
 ) {
     androidx.compose.ui.window.Dialog(
         onDismissRequest = onDismiss,
-        properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false, dismissOnClickOutside = false)
+        properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false, dismissOnClickOutside = false, decorFitsSystemWindows = false)
     ) {
+        // A dialog has its own window, so its status and navigation icons need the theme's contrast too.
+        val view = androidx.compose.ui.platform.LocalView.current
+        val lightSurface = MaterialTheme.colorScheme.surface.luminance() > 0.5f
+        androidx.compose.runtime.SideEffect {
+            (view.parent as? androidx.compose.ui.window.DialogWindowProvider)?.window?.let { window ->
+                androidx.core.view.WindowCompat.getInsetsController(window, view).run {
+                    isAppearanceLightStatusBars = lightSurface
+                    isAppearanceLightNavigationBars = lightSurface
+                }
+            }
+        }
         androidx.compose.material3.Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
             Column(modifier = Modifier.fillMaxSize().statusBarsPadding()) {
                 androidx.compose.material3.TopAppBar(
-                    title = { Text(title, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis) },
+                    title = { Text(title, style = com.example.ui.components.StitchTextStyles.headlineMd, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis) },
                     navigationIcon = {
                         IconButton(onClick = onDismiss) { Icon(Icons.Filled.Close, contentDescription = "Close") }
                     },
@@ -145,21 +156,22 @@ fun CreateBudgetSheet(
     monthKey: String,
     categories: List<CategoryEntity>,
     onSave: (BudgetEntity) -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    existing: BudgetEntity? = null
 ) {
     val expenseCats = remember(categories) { categories.filter { it.type == "EXPENSE" } }
-    var name by remember { mutableStateOf("") }
-    var limitText by remember { mutableStateOf("") }
-    var selectedCatId by remember { mutableStateOf<String?>(expenseCats.firstOrNull()?.id) }
-    var period by remember { mutableStateOf(BudgetPeriodType.MONTHLY) }
-    var rollover by remember { mutableStateOf(false) }
-    var alert50 by remember { mutableStateOf(true) }
-    var alert75 by remember { mutableStateOf(true) }
-    var alert90 by remember { mutableStateOf(true) }
-    var alert100 by remember { mutableStateOf(true) }
+    var name by remember { mutableStateOf(existing?.name.orEmpty()) }
+    var limitText by remember { mutableStateOf(existing?.let { MoneyFormatter.paiseToEditableString(it.limitPaise) }.orEmpty()) }
+    var selectedCatId by remember { mutableStateOf(if (existing != null) existing.categoryId else expenseCats.firstOrNull()?.id) }
+    var period by remember { mutableStateOf(BudgetPeriodType.entries.firstOrNull { it.name == existing?.periodType } ?: BudgetPeriodType.MONTHLY) }
+    var rollover by remember { mutableStateOf(existing?.rolloverEnabled ?: false) }
+    var alert50 by remember { mutableStateOf(existing?.alert50 ?: true) }
+    var alert75 by remember { mutableStateOf(existing?.alert75 ?: true) }
+    var alert90 by remember { mutableStateOf(existing?.alert90 ?: true) }
+    var alert100 by remember { mutableStateOf(existing?.alert100 ?: true) }
     var errorMsg by remember { mutableStateOf<String?>(null) }
 
-    PlanningModalSheet(title = "Create budget", onDismiss = onDismiss) {
+    PlanningModalSheet(title = if (existing != null) "Edit budget" else "Create budget", onDismiss = onDismiss) {
         OutlinedTextField(
             value = name,
             onValueChange = { name = it; errorMsg = null },
@@ -236,11 +248,10 @@ fun CreateBudgetSheet(
                     return@Button
                 }
                 onSave(
-                    BudgetEntity(
+                    (existing ?: BudgetEntity(name = "", monthKey = monthKey, limitPaise = paise)).copy(
                         name = name.trim().ifBlank { "Monthly Budget" },
                         categoryId = selectedCatId,
                         periodType = period.name,
-                        monthKey = monthKey,
                         limitPaise = paise,
                         rolloverEnabled = rollover,
                         alert50 = alert50,
@@ -261,18 +272,19 @@ fun CreateBudgetSheet(
 @Composable
 fun CreateCreditCardSheet(
     onSave: (CreditCardEntity) -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    existing: CreditCardEntity? = null
 ) {
-    var bankName by remember { mutableStateOf("") }
-    var nickname by remember { mutableStateOf("") }
-    var last4 by remember { mutableStateOf("") }
-    var limitText by remember { mutableStateOf("") }
+    var bankName by remember { mutableStateOf(existing?.bankName.orEmpty()) }
+    var nickname by remember { mutableStateOf(existing?.nickname.orEmpty()) }
+    var last4 by remember { mutableStateOf(existing?.lastFourDigits.orEmpty()) }
+    var limitText by remember { mutableStateOf(existing?.creditLimitPaise?.takeIf { it > 0L }?.let(MoneyFormatter::paiseToEditableString).orEmpty()) }
     var statementText by remember { mutableStateOf("") }
-    var billingDay by remember { mutableStateOf("15") }
-    var dueDay by remember { mutableStateOf("5") }
+    var billingDay by remember { mutableStateOf("${existing?.billingDayOfMonth ?: 15}") }
+    var dueDay by remember { mutableStateOf("${existing?.dueDayOfMonth ?: 5}") }
     var errorMsg by remember { mutableStateOf<String?>(null) }
 
-    PlanningModalSheet(title = "Add credit card", onDismiss = onDismiss) {
+    PlanningModalSheet(title = if (existing != null) "Edit credit card" else "Add credit card", onDismiss = onDismiss) {
         Text(
             "Only last 4 digits are stored. Never enter full card numbers or CVVs.",
             style = MaterialTheme.typography.bodySmall,
@@ -312,7 +324,8 @@ fun CreateCreditCardSheet(
             singleLine = true,
             modifier = Modifier.fillMaxWidth()
         )
-        OutlinedTextField(
+        // Statement amounts come from bills once a card exists, so editing leaves them alone.
+        if (existing == null) OutlinedTextField(
             value = statementText,
             onValueChange = { statementText = it; errorMsg = null },
             label = { Text("Current statement balance (optional)") },
@@ -362,8 +375,23 @@ fun CreateCreditCardSheet(
                 }
                 val bill = billingDay.toIntOrNull()
                 val due = dueDay.toIntOrNull()
-                if (bill == null || bill !in 1..28 || due == null || due !in 1..28) {
+                // Banks may bill on 29–31; keep such a day when it was already on the card.
+                fun allowed(day: Int?, current: Int?) = day != null && (day in 1..28 || day == current)
+                if (bill == null || due == null || !allowed(bill, existing?.billingDayOfMonth) || !allowed(due, existing?.dueDayOfMonth)) {
                     errorMsg = "Billing and due days must be between 1 and 28."
+                    return@Button
+                }
+                if (existing != null) {
+                    onSave(
+                        existing.copy(
+                            bankName = bankName.trim(),
+                            nickname = nickname.trim().ifBlank { bankName.trim() },
+                            lastFourDigits = last4,
+                            creditLimitPaise = limit,
+                            billingDayOfMonth = bill,
+                            dueDayOfMonth = due
+                        )
+                    )
                     return@Button
                 }
                 onSave(

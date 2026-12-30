@@ -5,7 +5,7 @@
 **Stitch archive:** `stitch_openfinance_android_redesign.zip` — 204 screen directories (204 HTML, 203 PNGs; `backup_portability_states_openfinance` has no PNG)  
 **Primary audit report:** [STITCH_UI_IMPLEMENTATION_AUDIT.md](STITCH_UI_IMPLEMENTATION_AUDIT.md)  
 
-> **Update, Sprint 8 Phase 1 (2026-12-30):** 6 of 204 rows (the five primary routes and dark Home) now use the Stitch layout, checked against debug-build emulator screenshots in [stitch_audit/sprint8_phase1/](stitch_audit/sprint8_phase1/). "Layout ported" means same structure, type and colours with the differences listed in the row, not pixel parity. The other 198 rows are unchanged; the counts and text below describe the audit before Phase 1.
+> **Update, Sprint 8 (2026-12-30):** 13 of 204 rows (Phase 1: five primary routes and dark Home; Phase 2 so far: seven budget, card and loan screens) now use the Stitch layout, checked against debug-build emulator screenshots in [sprint8_phase1](stitch_audit/sprint8_phase1/) and [sprint8_phase2](stitch_audit/sprint8_phase2/). "Layout ported" means same structure, type and colours with the differences listed in the row, not pixel parity. The other 191 rows are unchanged; the counts and text below describe the audit before Phase 1.
 >
 > **Audit result before Phase 1: 0 of 204 Stitch screens are implemented with visual parity.** Every reachable surface still uses the legacy Material 3 Expressive layout. This matrix records whether an equivalent *function* is reachable (Legacy UI), only partly represented (Partial), not represented (Missing), or not visually verifiable because Stitch supplied no PNG (Unverifiable).
 
@@ -126,9 +126,9 @@
 | 40 | `backup_verification_openfinance` | Backup & Restore | No | **Partial** | Sprint01Dialogs.kt › OfbakRestorePreviewDialog | Settings → Security & Backups → Restore | Restore preview verifies archive; no backup verification screen |
 | 41 | `biometric_setup_openfinance` | Security | No | **Legacy UI** | SettingsScreen.kt › Security & Backups, BiometricPrompt | Settings → Security & Backups | Settings fingerprint toggle + BiometricPrompt fallback |
 | 42 | `budget_alerts_openfinance` | Planning / Budgets | No | **Partial** | SettingsScreen.kt › Reminders | Settings → Reminders | Reminders has Budget limits toggle; no budget alert configuration screen |
-| 43 | `budget_details_openfinance` | Planning / Budgets | No | **Partial** | PlanningScreen.kt › BudgetsTab, CreateBudgetSheet | Planning → Budgets | Budget row shows spent/cap; no budget detail screen |
+| 43 | `budget_details_openfinance` | Planning / Budgets | **Layout ported** | **Stitch UI** | BudgetPages.kt (BudgetDetailPage) | Planning → Budgets → budget | Phase 2. Differences: setup list and copy/delete added |
 | 44 | `budget_history_openfinance` | Planning / Budgets | No | **Partial** | PlanningScreen.kt › BudgetsTab, CreateBudgetSheet | Planning → Budgets | Duplicate to next month only; no budget history view |
-| 45 | `budgets_overview_openfinance` | Planning / Budgets | No | **Legacy UI** | PlanningScreen.kt › BudgetsTab, CreateBudgetSheet | Planning → Budgets | Planning → Budgets tab |
+| 45 | `budgets_overview_openfinance` | Planning / Budgets | **Layout ported** | **Stitch UI** | BudgetPages.kt (BudgetsPage) | Planning → Budgets | Phase 2. Differences: month arrows; safe-to-spend and income plan added; no History or Alerts links |
 | 46 | `card_activity_payments_openfinance` | Cards | No | **Partial** | PlanningScreen.kt › CardsTab / CardStatementsSheets.kt | Planning → Cards | Expanded card shows limits/EMIs and pay action; no activity screen |
 | 47 | `card_statements_billing_openfinance` | Cards | No | **Partial** | PlanningScreen.kt › CardsTab / CardStatementsSheets.kt | Planning → Cards | Statement/min-due/unbilled shown inline; no billing screen |
 | 48 | `cash_flow_details_openfinance` | Insights / Cash Flow | No | **Partial** | InsightsScreen.kt › OverviewTab | Insights → Overview | Overview shows cash-flow chart/totals; no cash-flow detail screen |
@@ -142,8 +142,8 @@
 | 56 | `create_backup_openfinance` | Backup & Restore | No | **Legacy UI** | SettingsScreen.kt › Security & Backups, PassphraseDialog | Settings → Security & Backups | Drive, .ofbak and legacy .pwbackup export actions + PassphraseDialog |
 | 57 | `create_edit_budget_openfinance` | Planning / Budgets | No | **Partial** | PlanningScreen.kt › BudgetsTab, CreateBudgetSheet | Planning → Budgets | CreateBudgetSheet creates budgets; no edit-budget action found |
 | 58 | `create_edit_goal_openfinance` | Planning / Goals | No | **Partial** | PlanningScreen.kt › GoalsTab, GoalContributionSheet, CreateGoalSheet | Planning → Goals | CreateGoalSheet creates goals; no edit-goal action found |
-| 59 | `credit_card_details_openfinance` | Cards | No | **Partial** | PlanningScreen.kt › CardsTab / CardStatementsSheets.kt | Planning → Cards | Expanded card details inline; no standalone card detail route |
-| 60 | `credit_cards_overview_openfinance` | Cards | No | **Legacy UI** | PlanningScreen.kt › CardsTab / CardStatementsSheets.kt | Planning → Cards | Planning → Cards tab |
+| 59 | `credit_card_details_openfinance` | Cards | **Layout ported** | **Stitch UI** | CardPages.kt (CardDetailPage) | Planning → Cards → card | Phase 2. Statement facts, EMIs and recent activity sit on this page instead of separate screens |
+| 60 | `credit_cards_overview_openfinance` | Cards | **Layout ported** | **Stitch UI** | CardPages.kt (CardsPage) | Planning → Cards | Phase 2. Differences: credit score and archived cards added |
 | 61 | `credit_utilization_analysis_openfinance` | Cards / Insights | No | **Partial** | PlanningScreen.kt › CardsTab + InsightsScreen.kt | Planning → Cards / Insights | Utilization bar in Cards tab; no dedicated utilization analysis |
 | 62 | `currency_locale_setup_openfinance` | Onboarding | No | **Missing** | — | No dedicated route | No currency/locale onboarding step |
 | 63 | `data_collection_diagnostics_openfinance` | Settings / Data | No | **Missing** | — | No dedicated route | No diagnostics UI found |
@@ -202,9 +202,9 @@
 | 116 | `initial_setup_summary_openfinance` | Onboarding | No | **Missing** | — | No dedicated route | No initial setup summary screen |
 | 117 | `insights_edge_empty_states_openfinance` | Insights / States | No | **Missing** | StateComponents.kt (unused), CommonComponents.kt EmptyStateCard | No dedicated route | StateComponents.kt added but unused; legacy empty cards only |
 | 118 | `insights_openfinance` | Insights | **Layout ported** | **Stitch UI** | InsightsHub.kt | Insights | Phase 1. Layout follows Stitch. Differences: month arrows added; "Data & edge states" row omitted; tax row added |
-| 119 | `loan_details_openfinance` | Loans | No | **Partial** | PlanningScreen.kt › LoansTab, PlanningDialogs.kt | Planning → Loans | Loan cards + history/schedule sheets; no dedicated loan detail screen |
+| 119 | `loan_details_openfinance` | Loans | **Layout ported** | **Stitch UI** | LoanPages.kt (LoanDetailPage) | Planning → Loans → loan | Phase 2. Differences: payment history and prepayment simulator rows added |
 | 120 | `loan_repayment_analysis_openfinance` | Loans | No | **Partial** | PlanningScreen.kt › LoansTab, PlanningDialogs.kt | Planning → Loans | Schedule & prepay simulator sheet; no dedicated repayment-analysis screen |
-| 121 | `loans_overview_openfinance` | Loans | No | **Legacy UI** | PlanningScreen.kt › LoansTab, PlanningDialogs.kt | Planning → Loans | Planning → Loans tab |
+| 121 | `loans_overview_openfinance` | Loans | **Layout ported** | **Stitch UI** | LoanPages.kt (LoansPage) | Planning → Loans | Phase 2. Differences: EMIs found in SMS and closed loans added |
 | 122 | `local_data_setup_openfinance` | Onboarding | No | **Missing** | — | No dedicated route | No local-data setup screen |
 | 123 | `manage_backup_files_openfinance` | Backup & Restore | No | **Missing** | — | No dedicated route | No backup file manager UI |
 | 124 | `merchant_analysis_openfinance` | Insights / Spending | No | **Partial** | InsightsScreen.kt › CategoriesBreakdownTab / OverviewTab | Insights → Categories / Overview | Merchant data in Year in Review/Intelligence; no merchant screen |
@@ -246,7 +246,7 @@
 | 160 | `recovery_information_openfinance` | Security / App Lock | No | **Partial** | AppLockOverlay.kt recovery dialog | App Lock gate | Recovery dialog text/action exists; no recovery-info screen |
 | 161 | `recurring_payment_details_openfinance` | Planning / Bills | No | **Partial** | PlanningScreen.kt › BillsTab, CreateRecurringSheet | Planning → Bills | Bill row + history sheet/actions; no dedicated bill detail/edit screen |
 | 162 | `recurring_payments_openfinance` | Planning / Bills | No | **Legacy UI** | PlanningScreen.kt › BillsTab, CreateRecurringSheet | Planning → Bills | Planning → Bills tab |
-| 163 | `repayment_schedule_openfinance` | Loans | No | **Legacy UI** | PlanningScreen.kt › LoansTab, PlanningDialogs.kt | Planning → Loans | LoanScheduleAndPrepaySheet shows repayment schedule |
+| 163 | `repayment_schedule_openfinance` | Loans | **Layout ported** | **Stitch UI** | LoanPages.kt (LoanSchedulePage) | Planning → Loans → loan → schedule | Phase 2. Differences: principal and interest shown instead of paying account |
 | 164 | `report_preview_openfinance` | Reports | No | **Missing** | InsightsViewModel.kt (PDF export only) | No dedicated route (action in Insights → Overview) | No in-app report preview; PDF generated/opened externally |
 | 165 | `reports_overview_openfinance` | Reports | No | **Partial** | InsightsScreen.kt › OverviewTab (Export & PDF reports) | Insights → Overview | Export & PDF reports section inline in Insights Overview |
 | 166 | `reset_application_openfinance` | Settings / Reset | No | **Missing** | — | No dedicated route | No reset-application UI found in current code |
