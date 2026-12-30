@@ -288,19 +288,6 @@ fun SettingsScreen(
             .addOnFailureListener { viewModel.showStatusMessage("Google sign-in failed: ${it.message}") }
     }
 
-    val importCsvLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.OpenDocument()
-    ) { uri: Uri? ->
-        uri?.let {
-            scope.launch {
-                val text = withContext(Dispatchers.IO) {
-                    context.contentResolver.openInputStream(it)?.bufferedReader()?.use { r -> r.readText() }
-                }
-                if (text != null) viewModel.importCsvText(text)
-            }
-        }
-    }
-
     val exportEncryptedLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("application/octet-stream")
     ) { uri: Uri? ->
@@ -411,7 +398,6 @@ fun SettingsScreen(
                         onEditStatementPassword = { code -> statementPasswordBank = code },
                         onOpenAiConfig = { showAiConfig = true },
                         onOpenParserBench = { showParserBench = true },
-                        onImportCsv = { importCsvLauncher.launch(arrayOf("text/*", "text/csv", "text/comma-separated-values")) },
                         onOpenNotificationListener = { context.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) },
                         onRequestNotifPermission = {
                             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -477,7 +463,6 @@ fun SettingsScreen(
                             onEditStatementPassword = { code -> statementPasswordBank = code },
                             onOpenAiConfig = { showAiConfig = true },
                             onOpenParserBench = { showParserBench = true },
-                            onImportCsv = { importCsvLauncher.launch(arrayOf("text/*", "text/csv", "text/comma-separated-values")) },
                             onOpenNotificationListener = { context.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) },
                             onRequestNotifPermission = {
                                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -967,7 +952,6 @@ private fun SettingsDetailPane(
     onEditStatementPassword: (String) -> Unit,
     onOpenAiConfig: () -> Unit,
     onOpenParserBench: () -> Unit,
-    onImportCsv: () -> Unit,
     onOpenNotificationListener: () -> Unit,
     onRequestNotifPermission: () -> Unit,
     onOpenSetPin: () -> Unit,
@@ -997,7 +981,7 @@ private fun SettingsDetailPane(
         androidx.compose.runtime.key(dataStart) {
             com.example.ui.screens.data.DataScreen(
                 dataViewModel, if (showBack) onBack else null,
-                com.example.ui.screens.data.DataActions(onImportCsv, onExportCsv, onExportJson, onExportEncrypted, onOpenDrive, viewModel::showStatusMessage), modifier, dataStart.first
+                com.example.ui.screens.data.DataActions(onExportCsv, onExportJson, onExportEncrypted, onOpenDrive, viewModel::showStatusMessage), modifier, dataStart.first
             )
         }
         return

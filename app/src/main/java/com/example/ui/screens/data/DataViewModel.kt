@@ -8,11 +8,17 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.core.security.OfbakArchiveManager
 import com.example.data.local.entity.BackupGroup
+import com.example.data.local.entity.ImportRecord
 import com.example.data.preferences.UserPreferences
 import com.example.data.preferences.UserPreferencesRepository
 import com.example.data.repository.FinanceRepository
+import com.example.domain.engine.CsvFile
+import com.example.domain.engine.CsvPlan
+import com.example.domain.engine.CsvStatementEngine
+import com.example.domain.engine.ImportRow
 import com.example.platform.backup.BackupConfig
 import com.example.platform.backup.BackupEntry
+import com.example.platform.backup.BackupProblem
 import com.example.platform.backup.BackupStage
 import com.example.platform.backup.BackupTarget
 import com.example.platform.backup.LocalBackups
@@ -22,12 +28,15 @@ import com.example.platform.backup.DifferenceKind
 import com.example.platform.backup.RestoreResult
 import com.example.platform.schedule.ScheduledTask
 import com.example.platform.schedule.TaskScheduler
+import com.example.ui.components.shortLabel
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
@@ -67,6 +76,28 @@ data class RestoreState(
     val result: RestoreResult? = null
 ) {
     fun usesBackup(d: RecordDifference): Boolean = choices[d.id] ?: (d.kind == DifferenceKind.BACKUP_NEWER)
+}
+
+/** Where imported rows go. Neither id means the review queue. */
+data class ImportTarget(val label: String, val accountId: String? = null, val cardId: String? = null)
+
+data class ImportState(
+    val name: String = "",
+    val bytes: Int = 0,
+    val file: CsvFile? = null,
+    val plan: CsvPlan? = null,
+    val target: ImportTarget? = null,
+    val rows: List<ImportRow> = emptyList(),
+    /** Lines of duplicates the user wants anyway. */
+    val wanted: Set<Int> = emptySet(),
+    val busy: Boolean = false,
+    val error: String? = null,
+    val balances: Pair<Long, Long>? = null,
+    val result: ImportRecord? = null
+) {
+    val problems: List<ImportRow> get() = rows.filter { it.error != null }
+    val duplicates: List<ImportRow> get() = rows.filter { it.duplicate != null }
+    val chosen: List<ImportRow> get() = rows.filter { it.error == null && (it.duplicate == null || it.line in wanted) }
 }
 
 class DataViewModel(
@@ -183,9 +214,10 @@ class DataViewModel(
 
     fun choose(entry: BackupEntry) = load(entry.name) { backups.read(entry.location) }
 
-    fun choose(context: Context, uri: Uri) = load(
-        runCatching { context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { if (it.moveToFirst()) it.getString(0) else null } }.getOrNull() ?: "Backup file"
-    ) { backups.read(uri.toString()) }
+    private fun displayName(context: Context, uri: Uri) =
+        runCatching { context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { if (it.moveToFirst()) it.getString(0) else null } }.getOrNull() ?: "Chosen file"
+
+    fun choose(context: Context, uri: Uri) = load(displayName(context, uri)) { backups.read(uri.toString()) }
 
     private fun load(name: String, read: () -> ByteArray) {
         openJob?.cancel()
@@ -250,5 +282,101 @@ class DataViewModel(
         restoring.value = RestoreState()
     }
 
+    // Import
+
+    val importing = MutableStateFlow(ImportState())
+    val importHistory: StateFlow<List<ImportRecord>> = prefs.importHistory.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+    val importTargets: StateFlow<List<ImportTarget>> = combine(repo.accounts, repo.creditCards) { accounts, cards ->
+        accounts.filter { !it.isArchived }.map { ImportTarget(it.shortLabel(), accountId = it.id) } +
+            cards.filter { !it.isArchived }.map { ImportTarget("${it.bankName} card ••${it.lastFourDigits}", cardId = it.id) } + ImportTarget("Decide per entry, in Activity review")
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+    private var importJob: Job? = null
+
+    fun openImport(context: Context, uri: Uri) {
+        importJob?.cancel()
+        importing.value = ImportState(name = displayName(context, uri), busy = true)
+        importJob = viewModelScope.launch(Dispatchers.IO) {
+            try {
+                val bytes = (context.contentResolver.openInputStream(uri) ?: error("The file could not be opened.")).use { it.readBytes() }
+                val file = readStatement(bytes)
+                val plan = CsvStatementEngine.guess(file)
+                importing.update { it.copy(file = file, plan = plan, bytes = bytes.size, busy = false) }
+            } catch (e: CancellationException) { throw e } catch (e: Exception) {
+                importing.update { it.copy(busy = false, error = LocalBackups.explain(e).message) }
+            }
+        }
+    }
+
+    fun setImportPlan(plan: CsvPlan) = importing.update { it.copy(plan = plan) }
+    fun setImportTarget(target: ImportTarget) = importing.update { it.copy(target = target) }
+    fun wantDuplicate(line: Int, on: Boolean) = importing.update { it.copy(wanted = if (on) it.wanted + line else it.wanted - line) }
+
+    /** Reads every row with the chosen columns and looks for entries that are already here. */
+    fun checkImport() {
+        val s = importing.value
+        val file = s.file ?: return
+        val plan = s.plan ?: return
+        importing.update { it.copy(busy = true, rows = emptyList(), wanted = emptySet()) }
+        importJob = viewModelScope.launch(Dispatchers.Default) {
+            val rows = repo.markCsvDuplicates(CsvStatementEngine.rows(file, plan), s.target?.accountId, s.target?.cardId)
+            importing.update { it.copy(busy = false, rows = rows) }
+        }
+    }
+
+    fun runImport() {
+        val s = importing.value
+        val target = s.target ?: return
+        if (s.busy) return
+        importing.update { it.copy(busy = true, error = null) }
+        viewModelScope.launch {
+            try {
+                val batch = "csv" + java.util.UUID.randomUUID().toString().take(8)
+                val before = target.accountId?.let { repo.accountBalances()[it] }
+                val added = withContext(NonCancellable) {
+                    val n = repo.importCsvRows(s.chosen, target.accountId, target.cardId, batch)
+                    val record = ImportRecord(batch, s.name, System.currentTimeMillis(), target.label, n, s.duplicates.count { it.line !in s.wanted },
+                        s.problems.take(100).map { "Line ${it.line}: ${it.error}" }, s.problems.size)
+                    prefs.updateImportHistory { listOf(record) + it }
+                    record
+                }
+                val after = target.accountId?.let { repo.accountBalances()[it] }
+                importing.update { ImportState(name = it.name, result = added, balances = if (before != null && after != null) before to after else null) }
+                runCatching { refreshWidgets() }
+            } catch (e: CancellationException) { throw e } catch (e: Exception) {
+                importing.update { it.copy(busy = false, error = "Nothing was imported. ${LocalBackups.explain(e).message}") }
+            }
+        }
+    }
+
+    fun undoImport(record: ImportRecord) {
+        viewModelScope.launch {
+            message.value = try {
+                val n = repo.undoCsvImport(record.batch)
+                prefs.updateImportHistory { all -> all.map { if (it.batch == record.batch) it.copy(undone = true) else it } }
+                runCatching { refreshWidgets() }
+                "Removed ${plural(n, "entry", "entries")} from this import."
+            } catch (e: CancellationException) { throw e } catch (e: Exception) { "Not undone. ${LocalBackups.explain(e).message}" }
+        }
+    }
+
+    fun closeImport() {
+        if (importing.value.busy && importing.value.rows.isNotEmpty()) return
+        importJob?.cancel()
+        importing.value = ImportState()
+    }
+
     fun forgetUndo() { backups.forgetUndo(); refresh() }
+}
+
+/** Turns a statement file into rows, or says in words why it can't. */
+internal fun readStatement(bytes: ByteArray): CsvFile {
+    fun starts(vararg b: Int) = bytes.size >= b.size && b.indices.all { bytes[it] == b[it].toByte() }
+    if (bytes.size > 10_000_000) throw BackupProblem("This file is larger than 10 MB. Export a shorter period.")
+    if (starts(0x50, 0x4B) || starts(0xD0, 0xCF)) throw BackupProblem("This is an Excel file. Open it in a spreadsheet app and save it as CSV first.")
+    if (starts(0x25, 0x50, 0x44, 0x46)) throw BackupProblem("This is a PDF. Download the statement as CSV from your bank.")
+    val text = when {
+        starts(0xFF, 0xFE) || starts(0xFE, 0xFF) -> String(bytes, Charsets.UTF_16)
+        else -> String(bytes, Charsets.UTF_8).takeIf { '\uFFFD' !in it } ?: String(bytes, java.nio.charset.Charset.forName("windows-1252"))
+    }
+    return CsvStatementEngine.read(text)?.takeIf { it.rows.isNotEmpty() } ?: throw BackupProblem("No rows found. Choose a CSV file with one transaction per line.")
 }

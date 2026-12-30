@@ -73,3 +73,51 @@ Full suite on this code: 297 of 297 tests pass (285 before). Debug build succeed
 - The archive is built in memory. Very large document collections can fail with a message to leave documents out; nothing is lost.
 - Detected payments still waiting for review are not in a backup. Replace clears them, and the confirmation says so.
 - Backup reminders are not built.
+
+## Part B: Import (2026-12-31)
+
+8 Stitch screens are built and 7 were seen on the emulator, 4 of them also in dark mode. The duplicate step also follows `duplicate_records_review`, which was already counted. `select_import_file` stays the system file picker.
+
+### Problems fixed
+
+| Before | Now |
+|---|---|
+| A statement with only a day, no time, missed entries already added from bank messages | Rows are matched by day, amount, direction and account. A payment posted a day later matches when the payee fits too |
+| Rows with an unreadable date silently got today's date | They are listed with the line number and reason, and are not imported |
+| 31/02 was read as 3 March, and 28/12/26 as the year 26 | Dates are strict; two-digit years work |
+| A plus amount in a file with signed amounts counted as spending | It counts as money in |
+| Quoted text over several lines, doubled quotes, semicolon or tab files, and bank lines above the table broke the import | All are read |
+| Transfers in an own export came back as spending | They are listed as not importable, with the reason |
+| A bank message about a payment already imported from a statement added it again | It is recognised, unless it is from another account |
+
+Two equal payments on one day count as two: each entry already here answers for one row only.
+
+### How it works now
+
+Rows go to an account, a card, or the review queue as before. Everything is added in one step or not at all. If an account's balance is known, from the user or the bank, older rows do not change it. Each import can be undone.
+
+### Screens
+
+| Stitch screen | Compose | Path | Light | Dark | Screenshots | Differences |
+|---|---|---|---|---|---|---|
+| `data_import_overview` | ImportPages.kt (ImportOverviewPage) | Backup & data → Data import | Yes | Yes | data_import_overview_light.png, data_import_overview_dark.png | Backup files open Restore & recovery |
+| `import_file_analysis` | ImportPages.kt (ImportFilePage) | Data import → Choose a CSV file | Yes | Yes | import_file_analysis_light.png, import_file_analysis_dark.png | Account is chosen here; currency is always INR and not shown |
+| `import_data_mapping` | ImportPages.kt (ImportColumnsPage) | File analysis → Columns | Yes | No | import_data_mapping_light.png | Eight fields, each with an example from the file |
+| `import_validation` | ImportPages.kt (ImportCheckPage) | File analysis → Check | Yes | Yes | import_validation_light.png, import_validation_dark.png | Totals and first rows added |
+| `import_confirmation` | ImportPages.kt (ImportConfirmPage) | Validation → Continue | Yes | Yes | import_confirmation_light.png, import_confirmation_dark.png | Totals added |
+| `import_complete` | ImportPages.kt (ImportDonePage) | After an import | Yes | No | import_complete_light.png | Balance before and after, and undo added |
+| `import_progress` | ImportPages.kt (ImportDonePage) | During an import | No | No | none | No percentage: all rows are added in one step. Too quick to capture |
+| `document_import_history` | ImportPages.kt (ImportHistoryPage) | Data import → History | Yes | No | document_import_history_light.png | Lists CSV imports. Payslip files are listed in the payslip library |
+
+### Checks
+
+| Check | Result | How |
+|---|---|---|
+| Date-only duplicates, equal payments on one day, posting a day late, other accounts | PASS | Unit test |
+| Same file twice adds nothing; undo returns balances and entries exactly | PASS | Unit test |
+| Import, balance before and after, history and undo | PASS | Emulator |
+| Bank message after an import | PASS | Unit test |
+| Excel, PDF, empty and Windows-encoded files | PASS | Unit test |
+| Import into a card and into the review queue | PASS for cards in a unit test; review queue NOT TESTED on the emulator | |
+| 175% text | PASS | Emulator |
+| Statements from real banks | NOT TESTED | Column names follow common Indian formats |

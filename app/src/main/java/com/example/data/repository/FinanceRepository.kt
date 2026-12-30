@@ -1502,15 +1502,87 @@ class FinanceRepository(
         }
     }
 
-    suspend fun importCsvText(csvContent: String): Int {
+    /** Accounts whose balance is known to be right, with when and how much. */
+    private suspend fun settledBalances(): Map<String, Pair<Long, Long>> {
+        val stored = dao.getTransactionsOnce()
+        val messageAt = prefsRepo.preferences.first().whatsappBalanceTimestamps
+        return dao.getAccountsOnce().associate { account ->
+            val at = AccountMatcher.balanceKnownAtMillis(account, stored, messageAt[account.id])
+            account.id to (at to AccountEngine.balanceAsOfMillis(account, stored, at))
+        }.filterValues { it.first > 0L }
+    }
+
+    /** Older entries added or removed since [settled] was read are already part of a known balance, so they don't move it. */
+    private suspend fun keepSettled(settled: Map<String, Pair<Long, Long>>, except: Set<String> = emptySet()) {
+        val stored = dao.getTransactionsOnce()
+        for (account in dao.getAccountsOnce()) {
+            if (account.id in except) continue
+            val (at, before) = settled[account.id] ?: continue
+            val shift = before - AccountEngine.balanceAsOfMillis(account, stored, at)
+            if (shift != 0L) saveAccount(account.copy(reconciliationOffsetPaise = account.reconciliationOffsetPaise + shift))
+        }
+    }
+
+    /** [rows] compared with everything already here. */
+    suspend fun markCsvDuplicates(rows: List<com.example.domain.engine.ImportRow>, accountId: String?, cardId: String?) = CsvStatementEngine.markDuplicates(
+        rows, dao.getTransactionsOnce(), dao.getDetectionsOnce().filter { it.status == DetectionStatus.PENDING.name }, accountId, cardId
+    )
+
+    /**
+     * Imports statement rows in one transaction: into an account or card, or into the review queue when both are null.
+     * Ids start with [batch], so [undoCsvImport] can find them again.
+     */
+    suspend fun importCsvRows(rows: List<com.example.domain.engine.ImportRow>, accountId: String?, cardId: String?, batch: String): Int {
         ensureDefaultCategories()
         val categories = dao.getCategoriesOnce()
-        val existingTx = dao.getTransactionsOnce()
-        val parsed = CsvStatementEngine.parseCsvToDetections(csvContent, categories, existingTx)
-        if (parsed.isNotEmpty()) {
-            dao.upsertDetections(parsed)
+        val good = rows.filter { it.error == null }
+        if (accountId == null && cardId == null) {
+            dao.upsertDetections(good.map { CsvStatementEngine.toDetection(it, categories, "${batch}_${it.line}") })
+            return good.size
         }
-        return parsed.size
+        val rules = merchantCategoryRules(dao.getTransactionsOnce(), categories)
+        val digits = accountId?.let { id -> dao.getAccountsOnce().first { it.id == id }.lastFourDigits } ?: dao.getCreditCardsOnce().first { it.id == cardId }.lastFourDigits
+        runInTransaction {
+            val settled = settledBalances()
+            for (row in good) {
+                // Paying a card bill moves money you already spent, so it is a transfer on both sides.
+                val billPayment = if (row.moneyIn) cardId != null && cardCreditRegex.containsMatchIn(row.merchant) else cardId == null && cardBillRegex.containsMatchIn(row.merchant)
+                val category = if (billPayment) null else learnedCategoryId(row.merchant, row.notes, row.moneyIn, categories, rules) ?: CsvStatementEngine.suggestCategoryId(row, categories)
+                saveTransaction(
+                    TransactionEntity(
+                        id = "${batch}_${row.line}", amountPaise = row.paise, timestampMillis = row.timestampMillis, accountId = accountId, creditCardId = cardId, categoryId = category,
+                        type = when {
+                            billPayment -> TransactionType.TRANSFER.name
+                            !row.moneyIn -> TransactionType.EXPENSE.name
+                            cardId != null || category == "cat_refund" -> TransactionType.REFUND.name
+                            else -> TransactionType.INCOME.name
+                        },
+                        merchant = row.merchant.take(120), description = "From CSV statement $digits".trim(), notes = row.notes,
+                        paymentMethod = if (cardId != null) PaymentMethod.CREDIT_CARD.name else PaymentMethod.OTHER.name, source = TransactionSource.CSV_IMPORT.name,
+                        isReviewed = false, isCreditCardBillPayment = billPayment
+                    )
+                )
+            }
+            keepSettled(settled)
+        }
+        return good.size
+    }
+
+    /** Takes back everything one import added, including entries still waiting for review. Returns how many. */
+    suspend fun undoCsvImport(batch: String): Int {
+        var count = 0
+        runInTransaction {
+            val settled = settledBalances()
+            dao.getTransactionsOnce().filter { it.id.startsWith("${batch}_") }.forEach { deleteTransactionSoft(it); count++ }
+            dao.getDetectionsOnce().filter { it.id.startsWith("${batch}_") && it.status == DetectionStatus.PENDING.name }.forEach { dismissDetection(it); count++ }
+            keepSettled(settled)
+        }
+        return count
+    }
+
+    suspend fun accountBalances(): Map<String, Long> {
+        val stored = dao.getTransactionsOnce()
+        return dao.getAccountsOnce().associate { it.id to AccountingEngine.computeAccountBalancePaise(it, stored) }
     }
 
     suspend fun approveDetection(
@@ -1584,14 +1656,7 @@ class FinanceRepository(
         var detectionsAdded = 0
 
         // Balances the user or a bank message already settled, so older entries found by this scan don't shift them.
-        val settled = run {
-            val stored = dao.getTransactionsOnce()
-            val messageAt = prefsRepo.preferences.first().whatsappBalanceTimestamps
-            dao.getAccountsOnce().associate { account ->
-                val at = AccountMatcher.balanceKnownAtMillis(account, stored, messageAt[account.id])
-                account.id to (at to AccountEngine.balanceAsOfMillis(account, stored, at))
-            }.filterValues { it.first > 0L }
-        }
+        val settled = settledBalances()
         // Accounts whose balance comes from an SMS in this scan, with that SMS's time.
         val balanceSmsAt = mutableMapOf<String, Long>()
 
@@ -1979,15 +2044,7 @@ class FinanceRepository(
         }
         reconcileEmiReceipts(insights.paymentReceipts)
         if (toPost.isNotEmpty()) mirrorEntities()
-        runInTransaction {
-            val stored = dao.getTransactionsOnce()
-            for (account in dao.getAccountsOnce()) {
-                if (account.id in balanceSmsAt) continue
-                val (at, before) = settled[account.id] ?: continue
-                val shift = before - AccountEngine.balanceAsOfMillis(account, stored, at)
-                if (shift != 0L) saveAccount(account.copy(reconciliationOffsetPaise = account.reconciliationOffsetPaise + shift))
-            }
-        }
+        runInTransaction { keepSettled(settled, except = balanceSmsAt.keys) }
         balanceSmsAt.forEach { (id, at) -> prefsRepo.recordConfirmedBalanceTimestamp(id, at) }
         applyMerchantRules()
         runCatching { aiCategorize() }
@@ -2020,6 +2077,9 @@ class FinanceRepository(
 
     // ponytail: name match only; a real CRED cashback also lands here, but those are tiny.
     private val loanCreditRegex = Regex("""(?i)^cred\b|disburs|loan""")
+    // Narrower than billPaymentRegex: a statement also lists electricity and phone bills, which are spending.
+    private val cardBillRegex = Regex("""(?i)cred club|\bcred\b|credit\s*card|(?:sbi|hdfc|icici|axis)\s*card|\bcc\s*(?:payment|bill)|\bcheq\b""")
+    private val cardCreditRegex = Regex("""(?i)payment|auto\s*pay|\bbbps\b|\bneft\b|\bimps\b|\bupi\b|\bcred\b|thank you""")
     private val billPaymentRegex = Regex("""(?i)cred club|cred\b|bbps|bharat\s*connect|bharat\s*bill|billdesk|bill\s*pay|credit\s*card|sbi\s*card|hdfc\s*card|icici\s*card|axis\s*card|cc\s*(?:payment|bill)|cheq\b""")
 
     /**

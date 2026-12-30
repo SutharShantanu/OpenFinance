@@ -225,6 +225,7 @@ class UserPreferencesRepository(
         val GOOGLE_EMAIL = stringPreferencesKey("google_email")
         val GOOGLE_PHOTO = stringPreferencesKey("google_photo")
         val BIOMETRIC = booleanPreferencesKey("biometric_unlock")
+        val IMPORT_HISTORY = stringPreferencesKey("import_history")
         val BACKUP_CONFIG = stringPreferencesKey("local_backup_config")
         val DRIVE_BACKUP = booleanPreferencesKey("drive_backup_enabled")
         val DRIVE_BACKUP_PASSPHRASE_ENC = stringPreferencesKey("drive_backup_passphrase_enc")
@@ -979,6 +980,11 @@ class UserPreferencesRepository(
     val backupConfig: Flow<com.example.platform.backup.BackupConfig> = dataStore.data.map { com.example.platform.backup.BackupConfig.decode(it[Keys.BACKUP_CONFIG]) }
     suspend fun updateBackupConfig(change: (com.example.platform.backup.BackupConfig) -> com.example.platform.backup.BackupConfig) {
         dataStore.edit { it[Keys.BACKUP_CONFIG] = change(com.example.platform.backup.BackupConfig.decode(it[Keys.BACKUP_CONFIG])).encode() }
+    }
+
+    val importHistory: Flow<List<com.example.data.local.entity.ImportRecord>> = dataStore.data.map { com.example.data.local.entity.ImportRecord.decode(it[Keys.IMPORT_HISTORY]) }
+    suspend fun updateImportHistory(change: (List<com.example.data.local.entity.ImportRecord>) -> List<com.example.data.local.entity.ImportRecord>) {
+        dataStore.edit { it[Keys.IMPORT_HISTORY] = com.example.data.local.entity.ImportRecord.encode(change(com.example.data.local.entity.ImportRecord.decode(it[Keys.IMPORT_HISTORY])).take(50)) }
     }
 
     suspend fun setDriveBackupEnabled(on: Boolean) { dataStore.edit { it[Keys.DRIVE_BACKUP] = on } }

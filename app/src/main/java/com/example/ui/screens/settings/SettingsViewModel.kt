@@ -877,17 +877,6 @@ class SettingsViewModel(
         }
     }
 
-    fun importCsvText(csvContent: String) {
-        viewModelScope.launch {
-            val count = repo.importCsvText(csvContent)
-            messageFlow.value = if (count > 0) {
-                "Imported $count rows into Activity > Review Queue."
-            } else {
-                "No valid transactions detected in CSV."
-            }
-        }
-    }
-
     suspend fun getAiKeys(): Map<com.example.data.preferences.AiProviderType, String> =
         prefsRepo.getAiKeys()
 

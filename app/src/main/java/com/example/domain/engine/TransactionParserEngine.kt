@@ -180,7 +180,10 @@ object TransactionParserEngine {
                 tx.merchant.contains(parsed.merchant, ignoreCase = true) ||
                     parsed.merchant.contains(tx.merchant.takeIf { it.isNotBlank() } ?: "___", ignoreCase = true)
                 )
-            sameAmount && sameDirection && withinWindow && (merchantOverlap || parsed.accountHint.isNotEmpty())
+            // A statement row has only a day. It names its account, so another account's equal payment isn't taken for it.
+            val sameStatementDay = tx.source == TransactionSource.CSV_IMPORT.name && com.example.core.util.DateUtils.isoDay(tx.timestampMillis) == com.example.core.util.DateUtils.isoDay(timestampMillis) &&
+                (merchantOverlap || parsed.accountHint.takeLast(3).let { it.length == 3 && tx.description.endsWith(it) })
+            sameAmount && sameDirection && (sameStatementDay || withinWindow && (merchantOverlap || parsed.accountHint.isNotEmpty()))
         }
         if (matchedTx != null) return matchedTx.id
 

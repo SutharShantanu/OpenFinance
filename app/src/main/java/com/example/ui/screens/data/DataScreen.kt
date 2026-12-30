@@ -30,12 +30,13 @@ private val TITLES = mapOf(
     "" to "Backup & data", "create" to "Create backup", "include" to "Backup data", "destination" to "Backup destination", "password" to "Encryption setup",
     "progress" to "Creating backup", "history" to "Backup history", "backup" to "Backup details", "files" to "Manage backup files", "storage" to "Backup storage",
     "preferences" to "Backup preferences", "schedule" to "Scheduled backups", "security" to "Backup security", "restore" to "Restore & recovery", "select" to "Select backup",
-    "unlock" to "Unlock archive", "preview" to "Restore preview", "conflicts" to "Resolve conflicts", "confirm" to "Confirm restore", "restoring" to "Restoring data"
+    "unlock" to "Unlock archive", "preview" to "Restore preview", "conflicts" to "Resolve conflicts", "confirm" to "Confirm restore", "restoring" to "Restoring data",
+    "import" to "Data import", "importFile" to "File analysis", "importColumns" to "Column mapping", "importCheck" to "Import validation", "importDuplicates" to "Duplicate review",
+    "importConfirm" to "Confirm import", "importDone" to "Importing records", "importHistory" to "Import history", "importRecord" to "Import details"
 )
 
 /** Things the settings screen still owns. */
 class DataActions(
-    val importCsv: () -> Unit = {},
     val exportCsv: () -> Unit = {},
     val exportJson: () -> Unit = {},
     val exportLegacy: () -> Unit = {},
@@ -51,6 +52,10 @@ fun DataScreen(viewModel: DataViewModel, onBack: (() -> Unit)?, actions: DataAct
     val contents by viewModel.contents.collectAsStateWithLifecycle()
     val creating by viewModel.creating.collectAsStateWithLifecycle()
     val restore by viewModel.restoring.collectAsStateWithLifecycle()
+    val import by viewModel.importing.collectAsStateWithLifecycle()
+    val imports by viewModel.importHistory.collectAsStateWithLifecycle()
+    val targets by viewModel.importTargets.collectAsStateWithLifecycle()
+    val prefs by viewModel.preferences.collectAsStateWithLifecycle()
     val saved by viewModel.savedPassphrase.collectAsStateWithLifecycle()
     val checking by viewModel.checking.collectAsStateWithLifecycle()
     val message by viewModel.message.collectAsStateWithLifecycle()
@@ -71,18 +76,20 @@ fun DataScreen(viewModel: DataViewModel, onBack: (() -> Unit)?, actions: DataAct
     val home = { stack = arrayListOf("") }
     val name = here.substringBefore(':')
     val arg = here.substringAfter(':', "")
-    val busy = name == "progress" && creating.stage != null || name == "restoring" && restore.restoring
+    val busy = name == "progress" && creating.stage != null || name == "restoring" && restore.restoring || name == "importDone" && import.busy
     val pop: () -> Unit = {
         when {
-            busy -> actions.message(if (name == "progress") "Cancel the backup first." else "Wait until the restore is done.")
+            busy -> actions.message(when (name) { "progress" -> "Cancel the backup first."; "importDone" -> "Wait until the import is done."; else -> "Wait until the restore is done." })
             name == "progress" || name == "restoring" -> { viewModel.closeRestore(); home() }
+            name == "importDone" -> { viewModel.closeImport(); home() }
             stack.size > 1 -> stack = ArrayList(stack.dropLast(1))
         }
     }
     BackHandler(enabled = stack.size > 1, onBack = pop)
     // The opened archive and any typed password live in memory only, so after a restart these pages start over.
-    LaunchedEffect(here, restore.opened, restore.name, creating) {
+    LaunchedEffect(here, restore.opened, restore.name, creating, import) {
         when {
+            name in setOf("importFile", "importColumns", "importCheck", "importDuplicates", "importConfirm", "importDone") && import.name.isEmpty() -> stack = arrayListOf("", "import")
             name in setOf("preview", "conflicts", "confirm") && restore.opened == null && !restore.restoring && restore.result == null -> stack = arrayListOf("", "restore")
             name == "unlock" && restore.name.isEmpty() -> stack = arrayListOf("", "restore")
             name == "unlock" && restore.opened != null -> replace("preview")
@@ -95,6 +102,11 @@ fun DataScreen(viewModel: DataViewModel, onBack: (() -> Unit)?, actions: DataAct
     val file = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
         if (uri != null) { viewModel.choose(context, uri); go("unlock") }
     }
+    val csv = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
+        if (uri != null) { viewModel.openImport(context, uri); if (name == "importFile") replace("importFile") else go("importFile") }
+    }
+    // Some file apps label a CSV as plain text or as unknown data.
+    val pickCsv = { csv.launch(arrayOf("text/*", "application/csv", "application/vnd.ms-excel", "application/octet-stream")) }
     var oneFile by rememberSaveable { mutableStateOf(false) }
     var waiting by remember { mutableStateOf<Pair<String?, Boolean>?>(null) }
     val document = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri: Uri? ->
@@ -121,6 +133,8 @@ fun DataScreen(viewModel: DataViewModel, onBack: (() -> Unit)?, actions: DataAct
             title = when {
                 name == "progress" && creating.result != null -> "Backup verification"
                 name == "progress" && creating.error != null -> "Backup stopped"
+                name == "importDone" && import.result != null -> "Import complete"
+                name == "importDone" && import.error != null -> "Import stopped"
                 name == "restoring" && restore.result != null -> "Restore complete"
                 name == "restoring" && restore.error != null -> "Restore stopped"
                 else -> TITLES[name] ?: "Backup & data"
@@ -129,6 +143,7 @@ fun DataScreen(viewModel: DataViewModel, onBack: (() -> Unit)?, actions: DataAct
         ) {
             when (name) {
                 "" -> StitchTextAction("Preferences", { go("preferences") }, testTag = "backup_preferences")
+                "import" -> StitchTextAction("History", { go("importHistory") })
                 "history" -> StitchTextAction("New backup", { go("create") })
             }
         }
@@ -155,6 +170,15 @@ fun DataScreen(viewModel: DataViewModel, onBack: (() -> Unit)?, actions: DataAct
                 "preview" -> RestorePreviewPage(restore, viewModel::setReplace, go)
                 "conflicts" -> ConflictsPage(restore, viewModel::choose) { go("confirm") }
                 "confirm" -> ConfirmRestorePage(restore, { viewModel.restore(); replace("restoring") }) { viewModel.closeRestore(); home() }
+                "import" -> ImportOverviewPage(imports, pickCsv, { go("restore") }) { go("importHistory") }
+                "importFile" -> ImportFilePage(import, targets, viewModel::setImportPlan, viewModel::setImportTarget, pickCsv, { go("importColumns") }) { viewModel.checkImport(); go("importCheck") }
+                "importColumns" -> ImportColumnsPage(import, viewModel::setImportPlan, pop)
+                "importCheck" -> ImportCheckPage(import, prefs.hideBalances, go)
+                "importDuplicates" -> ImportDuplicatesPage(import, prefs.hideBalances, viewModel::wantDuplicate) { go("importConfirm") }
+                "importConfirm" -> ImportConfirmPage(import, prefs.hideBalances, { viewModel.runImport(); replace("importDone") }) { viewModel.closeImport(); home() }
+                "importDone" -> ImportDonePage(import, prefs.hideBalances, { go("importRecord:${import.result?.batch}") }) { viewModel.closeImport(); home() }
+                "importHistory" -> ImportHistoryPage(imports, go)
+                "importRecord" -> ImportRecordPage(imports.firstOrNull { it.batch == arg }, viewModel::undoImport)
                 "restoring" -> RestoringPage(restore) { viewModel.closeRestore(); home() }
             }
         }

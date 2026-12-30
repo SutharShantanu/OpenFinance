@@ -198,7 +198,7 @@ internal fun BackupOverviewPage(
         item { LinkRow("Encryption", "Passphrase and what happens if you lose it", "backup_security") { go("security") } }
         item { LinkRow("Google Drive backup", "Encrypted copy of your records in your own Drive, without documents", "backup_drive", actions.openDrive) }
         item { StitchSectionHeader("Move data in and out", modifier = Modifier.padding(top = 16.dp)); StitchHairline() }
-        item { LinkRow("Import bank statement CSV", "Add past transactions from your bank", "import_csv", actions.importCsv) }
+        item { LinkRow("Data import", "Bank statement CSV, with checks before anything is added", "import_csv") { go("import") } }
         item { LinkRow("Export transactions (CSV)", "Opens in Excel or Google Sheets. Not encrypted.", "export_csv", actions.exportCsv) }
         item { LinkRow("Export everything (JSON)", "All records as readable text. Not encrypted.", "export_json", actions.exportJson) }
         item { LinkRow("Export legacy backup (.pwbackup)", "Password-protected, for older OpenFinance versions", "export_legacy", actions.exportLegacy) }
