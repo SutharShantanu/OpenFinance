@@ -49,6 +49,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import com.example.ui.components.StitchFormSheet
 import com.example.core.util.DateUtils
 import com.example.core.util.MoneyFormatter
 import com.example.domain.engine.CreditHealthSnapshot
@@ -105,7 +106,7 @@ internal fun CreditScoreDetailSheet(
     val paydownPaise = (maxPaydownPaise * paydownFraction).toLong()
     val simulatedUtil = CreditScoreEngine.simulateUtilization(snapshot.totalUsedPaise, snapshot.totalLimitPaise, paydownPaise)
 
-    PlanningModalSheet(title = "Credit Score & Health", onDismiss = onDismiss) {
+    StitchFormSheet(title = "Credit Score & Health", onDismiss = onDismiss) {
         Surface(
             shape = ExpressiveShapes.CardCompact,
             color = MaterialTheme.colorScheme.surfaceContainerLow,

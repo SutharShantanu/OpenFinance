@@ -27,6 +27,13 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ShoppingBasket
+import androidx.compose.material.icons.filled.MedicalServices
+import androidx.compose.material.icons.filled.Flight
+import androidx.compose.material.icons.filled.Shield
+import androidx.compose.material.icons.filled.Spa
+import androidx.compose.material.icons.filled.CardGiftcard
+import androidx.compose.material.icons.filled.Replay
 import androidx.compose.material.icons.filled.TaskAlt
 import androidx.compose.material.icons.filled.Handshake
 import androidx.compose.material.icons.filled.VolunteerActivism
@@ -451,6 +458,13 @@ fun categoryIconForName(iconName: String): ImageVector = when (iconName.lowercas
     "savings" -> Icons.Filled.Savings
     "credit_card" -> Icons.Filled.CreditCard
     "account_balance" -> Icons.Filled.AccountBalance
+    "shopping_basket" -> Icons.Filled.ShoppingBasket
+    "medical_services" -> Icons.Filled.MedicalServices
+    "flight" -> Icons.Filled.Flight
+    "shield" -> Icons.Filled.Shield
+    "spa" -> Icons.Filled.Spa
+    "card_giftcard" -> Icons.Filled.CardGiftcard
+    "replay" -> Icons.Filled.Replay
     else -> Icons.Filled.Category
 }
 

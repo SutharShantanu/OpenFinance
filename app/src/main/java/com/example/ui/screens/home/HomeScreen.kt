@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -88,7 +89,8 @@ fun HomeScreen(
     onNavigateToActivity: () -> Unit,
     onNavigateToInsights: () -> Unit,
     onNavigateToPlanning: () -> Unit,
-    onNavigateToSettings: () -> Unit
+    onNavigateToSettings: () -> Unit,
+    onOpenAccounts: () -> Unit = {}
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val syncStatus by viewModel.smsSyncStatus.collectAsStateWithLifecycle()
@@ -282,7 +284,11 @@ fun HomeScreen(
                                         label = "Bank cash",
                                         paise = nw?.liquidBankAndCashPaise ?: state.totalAvailableBalancePaise,
                                         masked = state.prefs.hideBalances,
-                                        modifier = Modifier.weight(1f)
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .heightIn(min = 48.dp)
+                                            .testTag("home_bank_cash")
+                                            .clickable(role = Role.Button, onClickLabel = "Open accounts", onClick = onOpenAccounts)
                                     )
                                     StitchVerticalHairline(modifier = Modifier.padding(horizontal = 10.dp))
                                     NetWorthColumn(
@@ -545,6 +551,12 @@ fun HomeScreen(
                 viewModel.saveTransaction(tx)
                 editorInitialType = null
             },
+            onSaveWithSplits = { tx, splits ->
+                haptic(ExpressiveHaptic.Confirm)
+                viewModel.saveTransaction(tx, splits)
+                editorInitialType = null
+            },
+            hideBalances = state.prefs.hideBalances,
             onDismiss = { editorInitialType = null }
         )
     }

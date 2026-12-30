@@ -10,15 +10,11 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
@@ -27,15 +23,12 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
@@ -50,7 +43,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
@@ -80,62 +72,9 @@ import com.example.domain.engine.SalaryCalculator
 import com.example.domain.engine.VariablePayFrequency
 import com.example.ui.components.ConnectedGroupOption
 import com.example.ui.components.ExpressiveConnectedButtonGroup
+import com.example.ui.components.StitchFormSheet
 import com.example.ui.theme.ExpressiveShapes
 import com.example.ui.theme.ExpressiveTextStyles
-
-/**
- * Planning forms open full screen (M3: forms with keyboard input on compact screens), so a stray
- * swipe or scrim tap can't discard what was typed. Close (X) or back dismisses; Save lives in [content].
- */
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-internal fun PlanningModalSheet(
-    title: String,
-    onDismiss: () -> Unit,
-    scrollableContent: Boolean = true,
-    content: @Composable ColumnScope.() -> Unit
-) {
-    androidx.compose.ui.window.Dialog(
-        onDismissRequest = onDismiss,
-        properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false, dismissOnClickOutside = false, decorFitsSystemWindows = false)
-    ) {
-        // A dialog has its own window, so its status and navigation icons need the theme's contrast too.
-        val view = androidx.compose.ui.platform.LocalView.current
-        val lightSurface = MaterialTheme.colorScheme.surface.luminance() > 0.5f
-        androidx.compose.runtime.SideEffect {
-            (view.parent as? androidx.compose.ui.window.DialogWindowProvider)?.window?.let { window ->
-                androidx.core.view.WindowCompat.getInsetsController(window, view).run {
-                    isAppearanceLightStatusBars = lightSurface
-                    isAppearanceLightNavigationBars = lightSurface
-                }
-            }
-        }
-        androidx.compose.material3.Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
-            Column(modifier = Modifier.fillMaxSize().statusBarsPadding()) {
-                androidx.compose.material3.TopAppBar(
-                    title = { Text(title, style = com.example.ui.components.StitchTextStyles.headlineMd, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis) },
-                    navigationIcon = {
-                        IconButton(onClick = onDismiss) { Icon(Icons.Filled.Close, contentDescription = "Close") }
-                    },
-                    colors = androidx.compose.material3.TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface)
-                )
-                val baseModifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1f)
-                    .navigationBarsPadding()
-                    .imePadding()
-                    .padding(horizontal = 20.dp)
-                    .padding(bottom = 24.dp)
-                Column(
-                    modifier = if (scrollableContent) baseModifier.verticalScroll(rememberScrollState()) else baseModifier,
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    content()
-                }
-            }
-        }
-    }
-}
 
 @Composable
 internal fun SheetErrorText(errorMsg: String?, testTag: String = "sheet_error_text") {
@@ -171,7 +110,7 @@ fun CreateBudgetSheet(
     var alert100 by remember { mutableStateOf(existing?.alert100 ?: true) }
     var errorMsg by remember { mutableStateOf<String?>(null) }
 
-    PlanningModalSheet(title = if (existing != null) "Edit budget" else "Create budget", onDismiss = onDismiss) {
+    StitchFormSheet(title = if (existing != null) "Edit budget" else "Create budget", onDismiss = onDismiss) {
         OutlinedTextField(
             value = name,
             onValueChange = { name = it; errorMsg = null },
@@ -284,7 +223,7 @@ fun CreateCreditCardSheet(
     var dueDay by remember { mutableStateOf("${existing?.dueDayOfMonth ?: 5}") }
     var errorMsg by remember { mutableStateOf<String?>(null) }
 
-    PlanningModalSheet(title = if (existing != null) "Edit credit card" else "Add credit card", onDismiss = onDismiss) {
+    StitchFormSheet(title = if (existing != null) "Edit credit card" else "Add credit card", onDismiss = onDismiss) {
         Text(
             "Only last 4 digits are stored. Never enter full card numbers or CVVs.",
             style = MaterialTheme.typography.bodySmall,
@@ -427,7 +366,7 @@ fun PayCardBillSheet(
     var selectedAccountId by remember { mutableStateOf(accounts.firstOrNull()?.id) }
     var errorMsg by remember { mutableStateOf<String?>(null) }
 
-    PlanningModalSheet(title = "Pay bill: ${card.nickname}", onDismiss = onDismiss) {
+    StitchFormSheet(title = "Pay bill: ${card.nickname}", onDismiss = onDismiss) {
         OutlinedTextField(
             value = amountText,
             onValueChange = { amountText = it; errorMsg = null },
@@ -508,7 +447,7 @@ fun CreateLoanSheet(
     var linkedAcctId by remember { mutableStateOf(existing?.linkedAccountId) }
     var errorMsg by remember { mutableStateOf<String?>(null) }
 
-    PlanningModalSheet(title = if (existing == null) "Add loan / EMI" else "Edit loan details", onDismiss = onDismiss) {
+    StitchFormSheet(title = if (existing == null) "Add loan / EMI" else "Edit loan details", onDismiss = onDismiss) {
         OutlinedTextField(
             value = name,
             onValueChange = { name = it; errorMsg = null },
@@ -740,7 +679,7 @@ fun LoanScheduleAndPrepaySheet(
         )
     }
 
-    PlanningModalSheet(
+    StitchFormSheet(
         title = "${loan.name} — Schedule & Prepay",
         onDismiss = onDismiss,
         scrollableContent = false
@@ -884,7 +823,7 @@ fun CreateSalarySheet(
         )
     } else null
 
-    PlanningModalSheet(
+    StitchFormSheet(
         title = if (initialRecord == null) "Add Salary Record" else "Edit Salary Record",
         onDismiss = onDismiss
     ) {
@@ -1201,7 +1140,7 @@ fun CreateGoalSheet(
     var category by remember { mutableStateOf(GoalCategory.entries.firstOrNull { it.name == existing?.category } ?: GoalCategory.GENERAL) }
     var errorMsg by remember { mutableStateOf<String?>(null) }
 
-    PlanningModalSheet(title = if (existing != null) "Edit goal" else "Create savings goal", onDismiss = onDismiss) {
+    StitchFormSheet(title = if (existing != null) "Edit goal" else "Create savings goal", onDismiss = onDismiss) {
         OutlinedTextField(
             value = name,
             onValueChange = { name = it; errorMsg = null },
@@ -1281,7 +1220,7 @@ fun GoalContributionSheet(
     var selectedAccountId by remember { mutableStateOf(accounts.firstOrNull()?.id) }
     var errorMsg by remember { mutableStateOf<String?>(null) }
 
-    PlanningModalSheet(title = "Contribute: ${goal.name}", onDismiss = onDismiss) {
+    StitchFormSheet(title = "Contribute: ${goal.name}", onDismiss = onDismiss) {
         OutlinedTextField(
             value = amtText,
             onValueChange = { amtText = it; errorMsg = null },
@@ -1348,7 +1287,7 @@ fun CreateRecurringSheet(
     var reminderDays by remember { mutableStateOf(existing?.reminderDaysBefore ?: 2) }
     var errorMsg by remember { mutableStateOf<String?>(null) }
 
-    PlanningModalSheet(title = if (existing != null) "Edit bill" else "Add recurring payment", onDismiss = onDismiss) {
+    StitchFormSheet(title = if (existing != null) "Edit bill" else "Add recurring payment", onDismiss = onDismiss) {
         OutlinedTextField(
             value = title,
             onValueChange = { title = it; errorMsg = null },
@@ -1675,7 +1614,7 @@ fun LoanHistorySheet(
         "HOW IT STARTED" to rows.filter { it.kind == HistoryKind.Started }
     ).filter { it.second.isNotEmpty() }
 
-    PlanningModalSheet(title = loan.name, onDismiss = onDismiss, scrollableContent = false) {
+    StitchFormSheet(title = loan.name, onDismiss = onDismiss, scrollableContent = false) {
         LazyColumn(modifier = Modifier.fillMaxWidth()) {
             item {
                 Surface(

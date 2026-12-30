@@ -247,7 +247,8 @@ class HomeViewModel(
                 it.status == TransactionStatus.CONFIRMED.name &&
                 it.categoryId == null &&
                 it.type != TransactionType.TRANSFER.name &&
-                it.type != TransactionType.REVERSAL.name
+                it.type != TransactionType.REVERSAL.name &&
+                it.type != TransactionType.ADJUSTMENT.name
         }
         val alerts = buildList {
             if (pendingDetCount > 0) {
@@ -373,15 +374,9 @@ class HomeViewModel(
         }
     }
 
-    fun saveTransaction(tx: TransactionEntity) {
+    fun saveTransaction(tx: TransactionEntity, splits: List<com.example.data.local.entity.TransactionSplitEntity> = emptyList()) {
         viewModelScope.launch {
-            repo.saveTransaction(tx)
-        }
-    }
-
-    fun saveAccount(account: AccountEntity) {
-        viewModelScope.launch {
-            repo.saveAccount(account)
+            repo.saveTransaction(tx, splits)
         }
     }
 }

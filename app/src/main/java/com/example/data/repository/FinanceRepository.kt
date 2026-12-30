@@ -233,6 +233,21 @@ class FinanceRepository(
         recordOutbox("Account", updated.id, "UPSERT", json.encodeToString(updated), updated.revision)
     }
 
+    /**
+     * Saves account details together with the balance the user sees. A new account opens with [balancePaise]; for an
+     * existing one a changed balance becomes a dated adjustment entry, so earlier entries and balances stay as they were.
+     */
+    suspend fun saveAccountWithBalance(account: AccountEntity, balancePaise: Long) = runInTransaction {
+        val stored = dao.getAccountsOnce().firstOrNull { it.id == account.id }
+        if (stored == null) {
+            saveAccount(account.copy(openingBalancePaise = balancePaise))
+        } else {
+            saveAccount(account)
+            val delta = balancePaise - AccountingEngine.computeAccountBalancePaise(stored, dao.getTransactionsOnce())
+            if (delta != 0L) recordBalanceAdjustment(account.id, delta, "Balance corrected by you")
+        }
+    }
+
     /** Archives an account while preserving 100% of its historical transactions. */
     suspend fun archiveAccount(account: AccountEntity) {
         saveAccount(account.copy(isArchived = true))
@@ -321,7 +336,8 @@ class FinanceRepository(
     }
 
     // Transaction CRUD
-    suspend fun saveTransaction(tx: TransactionEntity) {
+    /** [splits] null leaves the stored split lines alone; a list, even an empty one, replaces them in the same write. */
+    suspend fun saveTransaction(tx: TransactionEntity, splits: List<TransactionSplitEntity>? = null) {
         com.example.domain.engine.LedgerValidator.requireValidTransaction(tx)
         runInTransaction {
             val now = System.currentTimeMillis()
@@ -333,6 +349,7 @@ class FinanceRepository(
                 paymentInstallment = if (stored != null) stored.paymentInstallment else tx.paymentInstallment
             )
             writeTransaction(updated)
+            if (splits != null) replaceTransactionSplits(tx.id, splits)
 
             if (updated.type == TransactionType.REVERSAL.name && !updated.linkedTransactionId.isNullOrBlank()) {
                 val original = dao.getTransactionById(updated.linkedTransactionId)

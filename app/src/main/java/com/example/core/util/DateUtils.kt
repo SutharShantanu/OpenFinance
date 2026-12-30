@@ -110,6 +110,24 @@ object DateUtils {
         return cal.timeInMillis
     }
 
+    /** Material date pickers speak UTC midnights; these two convert to and from the local day. */
+    fun localDayToUtc(millis: Long): Long {
+        val local = Calendar.getInstance().apply { timeInMillis = millis }
+        return Calendar.getInstance(java.util.TimeZone.getTimeZone("UTC")).apply {
+            clear()
+            set(local.get(Calendar.YEAR), local.get(Calendar.MONTH), local.get(Calendar.DAY_OF_MONTH))
+        }.timeInMillis
+    }
+
+    /** The picked day in local time: at midnight, or at the time of day of [timeOf]. */
+    fun utcDayToLocal(utcMillis: Long, timeOf: Long? = null): Long {
+        val utc = Calendar.getInstance(java.util.TimeZone.getTimeZone("UTC")).apply { timeInMillis = utcMillis }
+        return Calendar.getInstance().apply {
+            if (timeOf != null) timeInMillis = timeOf else clear()
+            set(utc.get(Calendar.YEAR), utc.get(Calendar.MONTH), utc.get(Calendar.DAY_OF_MONTH))
+        }.timeInMillis
+    }
+
     fun daysUntil(targetMillis: Long, nowMillis: Long = System.currentTimeMillis()): Int {
         val diff = targetMillis - nowMillis
         return (diff / (24L * 60L * 60L * 1000L)).toInt()

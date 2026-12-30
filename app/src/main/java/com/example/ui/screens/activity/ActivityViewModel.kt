@@ -131,13 +131,15 @@ class ActivityViewModel(
         val minPaise = MoneyFormatter.parseNonNegativeRupeesToPaise(filters.minRupees)
         val maxPaise = MoneyFormatter.parseNonNegativeRupeesToPaise(filters.maxRupees)
         val query = filters.searchQuery.trim()
+        val queryPaise = MoneyFormatter.parsePositiveRupeesToPaise(query)
 
         val filtered = txs.filter { tx ->
             val matchesQuery = query.isEmpty() ||
                 tx.merchant.contains(query, ignoreCase = true) ||
                 tx.description.contains(query, ignoreCase = true) ||
                 tx.notes.contains(query, ignoreCase = true) ||
-                tx.tagsCsv.contains(query, ignoreCase = true)
+                tx.tagsCsv.contains(query, ignoreCase = true) ||
+                tx.amountPaise == queryPaise
             val matchesType = filters.typeFilter == null || tx.type == filters.typeFilter.name
             val matchesAcct = filters.accountFilterId == null ||
                 tx.accountId == filters.accountFilterId ||
@@ -147,11 +149,7 @@ class ActivityViewModel(
                 splitsByTxId[tx.id].orEmpty().any { it.categoryId == filters.categoryFilterId }
             val matchesSource = filters.sourceFilter == null || tx.source == filters.sourceFilter.name
             val matchesTag = filters.tagFilter == null || filters.tagFilter in tx.parsedTags()
-            val matchesUncat = !filters.uncategorizedOnly || (
-                tx.categoryId == null &&
-                    tx.type != TransactionType.TRANSFER.name &&
-                    tx.type != TransactionType.REVERSAL.name
-                )
+            val matchesUncat = !filters.uncategorizedOnly || tx.needsCategory()
             val matchesMin = minPaise == null || tx.amountPaise >= minPaise
             val matchesMax = maxPaise == null || tx.amountPaise <= maxPaise
             val matchesStart = filters.startDateMillis == null || tx.timestampMillis >= filters.startDateMillis
@@ -168,9 +166,7 @@ class ActivityViewModel(
         val needsCategorization = txs.filter {
             !it.isDeleted &&
                 it.status == TransactionStatus.CONFIRMED.name &&
-                it.categoryId == null &&
-                it.type != TransactionType.TRANSFER.name &&
-                it.type != TransactionType.REVERSAL.name
+                it.needsCategory()
         }.sortedByDescending { it.timestampMillis }
 
         ActivityUiState(
@@ -206,8 +202,10 @@ class ActivityViewModel(
     fun saveTransaction(tx: TransactionEntity, splits: List<TransactionSplitEntity> = emptyList()) {
         viewModelScope.launch {
             val previous = uiState.value.allTransactions.firstOrNull { it.id == tx.id }
-            repo.saveTransaction(tx.copy(isReviewed = true))
-            repo.replaceTransactionSplits(tx.id, splits)
+            runCatching { repo.saveTransaction(tx.copy(isReviewed = true), splits) }.onFailure {
+                bannerFlow.value = it.message ?: "Could not save the transaction."
+                return@launch
+            }
             // Learn category, tags, and clean merchant alias when edited in the full editor too!
             val tags = tx.tagsCsv.split(',').map { it.trim() }.filter { it.isNotEmpty() }
             val renamed = previous != null &&
@@ -234,6 +232,33 @@ class ActivityViewModel(
                 }
             }
         }
+    }
+
+    /** [balancePaise] is the balance shown in the form; see [FinanceRepository.saveAccountWithBalance]. */
+    fun saveAccount(account: AccountEntity, balancePaise: Long) {
+        viewModelScope.launch {
+            bannerFlow.value = runCatching { repo.saveAccountWithBalance(account, balancePaise) }
+                .fold({ "${account.name} saved." }, { it.message ?: "Could not save the account." })
+        }
+    }
+
+    fun setAccountArchived(account: AccountEntity, archived: Boolean) {
+        viewModelScope.launch {
+            if (archived) repo.archiveAccount(account) else repo.reactivateAccount(account)
+            bannerFlow.value = if (archived) "${account.name} archived. Its history is kept." else "${account.name} is active again."
+        }
+    }
+
+    /** Only for accounts without entries: removing one that has history would orphan it. */
+    fun removeAccount(account: AccountEntity) {
+        viewModelScope.launch {
+            repo.deleteAccountSoft(account)
+            bannerFlow.value = "${account.name} removed."
+        }
+    }
+
+    fun showMessage(message: String) {
+        bannerFlow.value = message
     }
 
     fun savePayeeRule(rule: com.example.domain.engine.PayeeRule) {
@@ -375,6 +400,17 @@ class ActivityViewModel(
             bannerFlow.value = "Posted ${merchant.ifBlank { det.merchant }}."
         }
     }
+
+    /** Files [tx] under [category]; the category decides what kind of entry it is. No category means a transfer. */
+    fun fileUnder(tx: TransactionEntity, category: CategoryEntity?) = categorizeTransaction(
+        tx, category,
+        when {
+            category == null || category.accountingRole == CategoryAccountingRole.TRANSFER.name -> TransactionType.TRANSFER
+            category.id == "cat_refund" -> TransactionType.REFUND
+            category.type == CategoryType.INCOME.name -> TransactionType.INCOME
+            else -> TransactionType.EXPENSE
+        }
+    )
 
     fun categorizeTransaction(
         tx: TransactionEntity,

@@ -23,6 +23,7 @@ sealed interface OpenFinanceRoute {
     @Serializable data object Insights : OpenFinanceRoute
     @Serializable data object Planning : OpenFinanceRoute
     @Serializable data object Settings : OpenFinanceRoute
+    @Serializable data class Account(val id: String) : OpenFinanceRoute
 }
 
 data class TopLevelDestination(

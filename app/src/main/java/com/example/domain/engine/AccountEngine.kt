@@ -1,5 +1,6 @@
 package com.example.domain.engine
 
+import com.example.core.util.DateUtils
 import com.example.data.local.entity.AccountEntity
 import com.example.data.local.entity.TransactionEntity
 import com.example.data.local.entity.TransactionStatus
@@ -102,6 +103,27 @@ object AccountEngine {
         }
 
         return if (newestFirst) filtered.asReversed() else filtered
+    }
+
+    /**
+     * Balance at the end of each of the last [months] months, oldest first; the last one is today's balance.
+     * Months before the account was first used are left out instead of repeating its opening balance.
+     */
+    fun monthlyClosingBalances(
+        account: AccountEntity,
+        transactions: List<TransactionEntity>,
+        nowMillis: Long = System.currentTimeMillis(),
+        months: Int = 6
+    ): List<Pair<String, Long>> {
+        val own = transactions.filter { !it.isDeleted && (it.accountId == account.id || it.destinationAccountId == account.id) }
+        val firstMonth = DateUtils.monthKeyFromMillis(minOf(own.minOfOrNull { it.timestampMillis } ?: nowMillis, account.createdAt))
+        val current = DateUtils.currentMonthKey(nowMillis)
+        return (months - 1 downTo 0).map { DateUtils.shiftMonthKey(current, -it) }
+            .filter { it >= firstMonth || it == current }
+            .map { key ->
+                key to if (key == current) AccountingEngine.computeAccountBalancePaise(account, own)
+                else balanceAsOfMillis(account, own, DateUtils.monthBounds(key).second)
+            }
     }
 
     /**

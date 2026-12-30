@@ -42,6 +42,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import com.example.ui.components.StitchFormSheet
 import com.example.core.util.MoneyFormatter
 import com.example.domain.engine.CreditCardSummary
 import com.example.ui.theme.appButtonShapes
@@ -94,7 +95,7 @@ internal fun SmartPayCardSheet(
         return p
     }
 
-    PlanningModalSheet(title = "Pay ${card.bankName} ••${card.lastFourDigits}", onDismiss = onDismiss) {
+    StitchFormSheet(title = "Pay ${card.bankName} ••${card.lastFourDigits}", onDismiss = onDismiss) {
         val quickAmounts = buildList {
             if (summary.statementDuePaise > 0L) add("Statement" to summary.statementDuePaise)
             if (card.minimumDuePaise > 0L) add("Min due" to card.minimumDuePaise)

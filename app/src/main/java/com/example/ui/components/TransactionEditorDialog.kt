@@ -11,25 +11,15 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.selection.toggleable
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.AttachFile
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material3.Button
-import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.DropdownMenu
@@ -40,14 +30,10 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ExposedDropdownMenuAnchorType
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.minimumInteractiveComponentSize
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -61,7 +47,6 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
@@ -73,6 +58,7 @@ import com.example.core.util.DateUtils
 import com.example.core.util.MoneyFormatter
 import com.example.data.local.entity.AccountEntity
 import com.example.data.local.entity.CategoryEntity
+import com.example.data.local.entity.CategoryType
 import com.example.data.local.entity.CreditCardEntity
 import com.example.data.local.entity.PaymentMethod
 import com.example.data.local.entity.TransactionEntity
@@ -94,6 +80,7 @@ private data class DraftSplitLine(
 
 private val SUGGESTED_TAGS = listOf("work", "reimbursable", "tax-deductible", "travel", "family", "warranty")
 
+/** Records a new transaction, or edits [initialTransaction] without touching the links the user leaves alone. */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun TransactionEditorSheet(
@@ -106,79 +93,60 @@ fun TransactionEditorSheet(
     onSave: (TransactionEntity) -> Unit,
     onDismiss: () -> Unit,
     initialSplits: List<TransactionSplitEntity> = emptyList(),
-    onSaveWithSplits: ((TransactionEntity, List<TransactionSplitEntity>) -> Unit)? = null
+    onSaveWithSplits: ((TransactionEntity, List<TransactionSplitEntity>) -> Unit)? = null,
+    initialAccountId: String? = null,
+    hideBalances: Boolean = true,
+    onCreateCategory: ((String, CategoryType) -> Unit)? = null
 ) {
     val context = LocalContext.current
     val scope = androidx.compose.runtime.rememberCoroutineScope()
-    val activeAccounts = remember(accounts) { accounts.filter { !it.isArchived } }
-    val isManualCreation = initialTransaction == null
-    val canReclassifyType = initialTransaction != null && initialTransaction.source != TransactionSource.MANUAL.name
-    var selectedType by remember {
-        mutableStateOf(
-            if (isManualCreation) initialType
-            else initialTransaction?.let { runCatching { TransactionType.valueOf(it.type) }.getOrNull() } ?: initialType
-        )
-    }
-    var amountText by remember {
-        mutableStateOf(
-            initialTransaction?.let { MoneyFormatter.paiseToEditableString(it.amountPaise) }.orEmpty()
-        )
-    }
+    val creating = initialTransaction == null
+    val types = remember { selectableTypes(initialTransaction) }
+    val activeAccounts = accounts.filter { !it.isArchived }
+    var type by remember { mutableStateOf(initialTransaction?.let(::typeOf) ?: initialType) }
+    val amountLocked = type == TransactionType.ADJUSTMENT
+    var amountText by remember { mutableStateOf(initialTransaction?.let { MoneyFormatter.paiseToEditableString(it.amountPaise) }.orEmpty()) }
     var merchant by remember { mutableStateOf(initialTransaction?.merchant.orEmpty()) }
     var description by remember { mutableStateOf(initialTransaction?.description.orEmpty()) }
     var notes by remember { mutableStateOf(initialTransaction?.notes.orEmpty()) }
-    var useCreditCard by remember {
-        mutableStateOf(initialTransaction?.creditCardId != null)
-    }
-    var selectedAccountId by remember {
-        mutableStateOf(initialTransaction?.accountId ?: activeAccounts.firstOrNull()?.id)
-    }
-    var selectedDestAccountId by remember {
+    var timestampMillis by remember { mutableStateOf(initialTransaction?.timestampMillis ?: System.currentTimeMillis()) }
+    var ends by remember {
+        val first = (activeAccounts.firstOrNull { it.id == initialAccountId } ?: activeAccounts.firstOrNull())?.let { accountKey(it.id) }
+            ?: creditCards.firstOrNull { !it.isArchived }?.let { cardKey(it.id) } ?: NOT_LINKED
         mutableStateOf(
-            initialTransaction?.destinationAccountId
-                ?: activeAccounts.getOrNull(1)?.id
-                ?: activeAccounts.firstOrNull()?.id
+            initialTransaction?.let(::endsOf) ?: endsAfterTypeChange(MoneyEnds(first), TransactionType.EXPENSE, initialType)
         )
     }
-    var selectedCardId by remember {
-        mutableStateOf(initialTransaction?.creditCardId ?: creditCards.firstOrNull()?.id)
-    }
-    var isCcBillPayment by remember {
-        mutableStateOf(initialTransaction?.isCreditCardBillPayment ?: false)
-    }
-    var selectedCategoryId by remember {
+    var categoryId by remember {
         mutableStateOf(
             if (initialTransaction != null) initialTransaction.categoryId
-            else categories.firstOrNull { !it.isArchived && it.type == "EXPENSE" }?.id
-                ?: categories.firstOrNull { !it.isArchived }?.id
+            else if (initialType == TransactionType.TRANSFER) null
+            else categoriesFor(initialType, categories).firstOrNull()?.id
         )
     }
     var paymentMethod by remember {
-        mutableStateOf(
-            initialTransaction?.let { runCatching { PaymentMethod.valueOf(it.paymentMethod) }.getOrNull() }
-                ?: PaymentMethod.UPI
-        )
+        mutableStateOf(PaymentMethod.entries.firstOrNull { it.name == initialTransaction?.paymentMethod } ?: PaymentMethod.UPI)
     }
     var status by remember {
-        mutableStateOf(
-            initialTransaction?.let { runCatching { TransactionStatus.valueOf(it.status) }.getOrNull() }
-                ?: TransactionStatus.CONFIRMED
-        )
+        mutableStateOf(TransactionStatus.entries.firstOrNull { it.name == initialTransaction?.status } ?: TransactionStatus.CONFIRMED)
     }
     var linkedTxId by remember { mutableStateOf(initialTransaction?.linkedTransactionId) }
     var receiptUri by remember { mutableStateOf(initialTransaction?.receiptUri) }
+    val attachedHere = remember { mutableListOf<String>() }
     var decryptedPreview by remember { mutableStateOf<DecryptedReceipt?>(null) }
     var tags by remember { mutableStateOf(initialTransaction?.parsedTags().orEmpty()) }
     var customTagText by remember { mutableStateOf("") }
     var warrantyUntilMillis by remember { mutableStateOf(initialTransaction?.warrantyUntilMillis) }
     var splitEnabled by remember { mutableStateOf(initialSplits.isNotEmpty()) }
     var splitLines by remember {
-        mutableStateOf<List<DraftSplitLine>>(
-            if (initialSplits.isNotEmpty()) {
-                initialSplits.map { DraftSplitLine(it.id, it.categoryId, MoneyFormatter.paiseToEditableString(it.amountPaise)) }
-            } else {
-                emptyList()
-            }
+        mutableStateOf(initialSplits.map { DraftSplitLine(it.id, it.categoryId, MoneyFormatter.paiseToEditableString(it.amountPaise)) })
+    }
+    var pickingCategory by remember { mutableStateOf(false) }
+    var showMore by remember {
+        mutableStateOf(
+            initialTransaction?.let {
+                it.description.isNotBlank() || it.receiptUri != null || it.tagsCsv.isNotBlank() || it.warrantyUntilMillis != null || it.status == TransactionStatus.PENDING.name
+            } ?: false
         )
     }
     var errorMsg by remember { mutableStateOf<String?>(null) }
@@ -198,6 +166,7 @@ fun TransactionEditorSheet(
                 withContext(Dispatchers.IO) { ReceiptCryptoManager.importFromUri(context, source) }
             }.onSuccess { encryptedScheme ->
                 receiptUri = encryptedScheme
+                attachedHere += encryptedScheme
                 errorMsg = null
             }.onFailure { err ->
                 errorMsg = err.message ?: "Could not encrypt attachment."
@@ -215,447 +184,337 @@ fun TransactionEditorSheet(
         onResult = { uri: Uri? -> uri?.let(::attachEncryptedUri) }
     )
 
-    val filteredCategories = remember(categories, selectedType) {
-        val wantIncome = selectedType == TransactionType.INCOME || selectedType == TransactionType.REFUND
-        categories.filter {
-            !it.isArchived && it.type == if (wantIncome) "INCOME" else "EXPENSE"
-        }.ifEmpty { categories.filter { !it.isArchived } }
-    }
+    /** Deletes receipt files this form no longer needs. A file another entry still uses (a duplicate, say) stays. */
+    fun discardReceipts(keep: String?, candidates: List<String?>) = candidates.filterNotNull().distinct()
+        .filter { uri -> uri != keep && recentTransactions.none { it.id != initialTransaction?.id && it.receiptUri == uri } }
+        .forEach { ReceiptCryptoManager.deleteEncryptedReceipt(context, it) }
 
-    LaunchedEffect(selectedType, filteredCategories) {
-        if (selectedType != TransactionType.TRANSFER &&
-            selectedCategoryId != null &&
-            filteredCategories.none { it.id == selectedCategoryId }
-        ) {
-            selectedCategoryId = if (isManualCreation) filteredCategories.firstOrNull()?.id else null
+    val cancel = {
+        discardReceipts(keep = initialTransaction?.receiptUri, candidates = attachedHere)
+        onDismiss()
+    }
+    val filteredCategories = remember(categories, type) { categoriesFor(type, categories) }
+    val canSplit = onSaveWithSplits != null && type != TransactionType.TRANSFER &&
+        (splitEnabled || type == TransactionType.EXPENSE || type == TransactionType.INCOME)
+
+    fun save() {
+        val paise = if (amountLocked) initialTransaction!!.amountPaise else MoneyFormatter.parsePositiveRupeesToPaise(amountText)
+        if (paise == null) {
+            errorMsg = "Enter a valid positive amount in INR."
+            return
         }
+        endsError(type, ends, initialTransaction)?.let { errorMsg = it; return }
+        if (type == TransactionType.REVERSAL && recentTransactions.isNotEmpty() && linkedTxId == null) {
+            errorMsg = "Select the original transaction being reversed."
+            return
+        }
+        val splits = if (splitEnabled && type != TransactionType.TRANSFER) splitLines.map { line ->
+            val linePaise = MoneyFormatter.parsePositiveRupeesToPaise(line.amountRupees)
+            if (linePaise == null) {
+                errorMsg = "Every split line must have a positive INR amount."
+                return
+            }
+            TransactionSplitEntity(id = line.id, transactionId = initialTransaction?.id ?: "", categoryId = line.categoryId, amountPaise = linePaise)
+        } else emptyList()
+        if (splits.isNotEmpty() && splits.sumOf { it.amountPaise } != paise) {
+            errorMsg = "Split amounts must total ${MoneyFormatter.formatPaise(paise)}."
+            return
+        }
+        val entity = (initialTransaction ?: TransactionEntity(amountPaise = paise)).copy(
+            amountPaise = paise,
+            timestampMillis = timestampMillis,
+            type = type.name,
+            categoryId = splits.firstOrNull()?.categoryId ?: categoryId,
+            merchant = merchant.trim().ifBlank { type.label },
+            description = description.trim(),
+            paymentMethod = paymentMethod.name,
+            status = if (type == TransactionType.REVERSAL) TransactionStatus.REVERSED.name else status.name,
+            linkedTransactionId = linkedTxId,
+            receiptUri = receiptUri,
+            isReviewed = true,
+            notes = notes.trim(),
+            tagsCsv = tags.joinToString(","),
+            warrantyUntilMillis = if (type == TransactionType.EXPENSE) warrantyUntilMillis else null
+        ).withEnds(type, ends, initialTransaction)
+        val validation = com.example.domain.engine.LedgerValidator.validateTransaction(entity)
+        if (validation is com.example.domain.engine.LedgerValidationResult.Invalid) {
+            errorMsg = validation.message
+            return
+        }
+        discardReceipts(keep = receiptUri, candidates = attachedHere + initialTransaction?.receiptUri)
+        if (onSaveWithSplits != null) onSaveWithSplits(entity, splits) else onSave(entity)
     }
 
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        // A half-filled form must not vanish on a stray swipe or scrim tap: only Cancel / Save / back close it.
-        sheetState = rememberModalBottomSheetState(
-            skipPartiallyExpanded = true,
-            confirmValueChange = { it != androidx.compose.material3.SheetValue.Hidden }
-        ),
-        properties = androidx.compose.material3.ModalBottomSheetProperties(shouldDismissOnClickOutside = false)
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .navigationBarsPadding()
-                .imePadding()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp)
-                .padding(bottom = 28.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = if (isManualCreation) "Record Expense" else "Edit & Categorize",
-                    style = MaterialTheme.typography.titleLarge
-                )
-                IconButton(
-                    onClick = onDismiss,
-                    modifier = Modifier.minimumInteractiveComponentSize()
-                ) {
-                    Icon(Icons.Filled.Close, contentDescription = "Close")
-                }
-            }
-
-            // Manual entries only record Expenses; auto-detected/imported transactions can be reclassified.
-            if (canReclassifyType) {
-                val allowedTypes = buildList {
-                    add(TransactionType.EXPENSE)
-                    add(TransactionType.INCOME)
-                    add(TransactionType.TRANSFER)
-                    add(TransactionType.REFUND)
-                    if (selectedType == TransactionType.REVERSAL || selectedType == TransactionType.ADJUSTMENT) {
-                        add(selectedType)
+    StitchFormSheet(title = if (creating) "Record transaction" else "Edit transaction", onDismiss = cancel) {
+        if (types.isNotEmpty()) StitchUnderlineTabs(
+            tabs = types.map { StitchTab(it.label, "tx_type_${it.name.lowercase()}") },
+            selectedIndex = types.indexOf(type),
+            onSelect = { index ->
+                val next = types[index]
+                if (next != type) {
+                    ends = endsAfterTypeChange(ends, type, next)
+                    val offered = categoriesFor(next, categories)
+                    if (offered.none { it.id == categoryId }) {
+                        categoryId = if (creating && next != TransactionType.TRANSFER) offered.firstOrNull()?.id else null
                     }
+                    if (splitLines.any { line -> offered.none { it.id == line.categoryId } }) {
+                        splitEnabled = false
+                        splitLines = emptyList()
+                    }
+                    type = next
+                    errorMsg = null
                 }
-                ExpressiveConnectedButtonGroup(
-                    options = allowedTypes.map { t ->
-                        ConnectedGroupOption(
-                            value = t,
-                            label = t.label,
-                            testTag = "tx_type_${t.name.lowercase()}"
-                        )
-                    },
-                    selected = selectedType,
-                    onSelect = { t ->
-                        selectedType = t
-                        errorMsg = null
-                        if (t == TransactionType.TRANSFER) useCreditCard = false
-                    },
-                    scrollable = true
+            }
+        ) else Text(type.label, style = StitchTextStyles.labelLg, color = MaterialTheme.colorScheme.onSurfaceVariant)
+
+        if (amountLocked) {
+            StitchKeyValue("Balance correction", MoneyFormatter.formatPaise(initialTransaction!!.amountPaise, showPlusSign = true))
+        } else StitchAmountInput("Amount (INR)", amountText, { amountText = it; errorMsg = null }, testTag = "tx_amount_input") {
+            StitchHairline()
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                Text(
+                    initialTransaction?.let { "Original: ${MoneyFormatter.formatPaise(it.amountPaise, includeDecimalWhenWhole = true)}" }
+                        ?: (MoneyFormatter.parsePositiveRupeesToPaise(amountText)?.let { MoneyFormatter.formatPaise(it, includeDecimalWhenWhole = true) } ?: "INR"),
+                    style = StitchTextStyles.monoSm, color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Text(
+                    initialTransaction?.let { src -> TransactionSource.entries.firstOrNull { it.name == src.source }?.label }
+                        ?: when (type) {
+                            TransactionType.INCOME -> "Credit"
+                            TransactionType.TRANSFER -> "Not spending"
+                            else -> "Debit"
+                        },
+                    style = StitchTextStyles.labelMd, color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
+        }
 
-            OutlinedTextField(
-                value = amountText,
-                onValueChange = { amountText = it; errorMsg = null },
-                label = { Text("Amount (INR)") },
-                prefix = { Text("₹ ") },
-                isError = errorMsg != null && MoneyFormatter.parsePositiveRupeesToPaise(amountText) == null,
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                singleLine = true,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("tx_amount_input")
+        StitchFormField("Merchant or payee", merchant, { merchant = it }, testTag = "tx_merchant_input", placeholder = "Who was it with?")
+
+        val categoryName = categories.firstOrNull { it.id == categoryId }?.name
+        if (type != TransactionType.ADJUSTMENT && type != TransactionType.REVERSAL && !splitEnabled) StitchPickerField(
+            label = if (type == TransactionType.TRANSFER) "Category (optional)" else "Category",
+            value = categoryName ?: if (type == TransactionType.TRANSFER) "None" else "Uncategorized",
+            onClick = { pickingCategory = true },
+            icon = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+            testTag = "tx_category"
+        )
+
+        // Archived or removed accounts stay listed on entries that already use them.
+        fun accountOptions(current: String) = accounts.filter { !it.isArchived || accountKey(it.id) == current }.map { account ->
+            val balance = if (hideBalances) "" else " (${MoneyFormatter.formatPaise(com.example.domain.engine.AccountingEngine.computeAccountBalancePaise(account, recentTransactions))})"
+            accountKey(account.id) to account.shortLabel() + balance
+        }.let { list -> if (current.startsWith("a:") && list.none { it.first == current }) list + (current to "Removed account") else list }
+        fun cardOptions(current: String) = creditCards.filter { !it.isArchived || cardKey(it.id) == current }.map { cardKey(it.id) to it.shortLabel() }
+            .let { list -> if (current.startsWith("c:") && list.none { it.first == current }) list + (current to "Removed card") else list }
+        if (type == TransactionType.TRANSFER) {
+            StitchDropdownField(
+                "From",
+                accountOptions(ends.from) + cardOptions(ends.from).filter { it.first == ends.from } + (OUTSIDE to "Outside your accounts"),
+                ends.from, { ends = ends.copy(from = it); errorMsg = null }, testTag = "tx_from"
             )
-
-            OutlinedTextField(
-                value = merchant,
-                onValueChange = { merchant = it },
-                label = { Text("Merchant / payee") },
-                singleLine = true,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("tx_merchant_input")
+            StitchDropdownField(
+                "To",
+                accountOptions(ends.to) + cardOptions(ends.to).map { it.first to "Pay bill: ${it.second}" } +
+                    listOfNotNull((UNMATCHED_CARD to "Card bill (card not matched)").takeIf { ends.to == UNMATCHED_CARD }) +
+                    (OUTSIDE to "Outside your accounts"),
+                ends.to, { ends = ends.copy(to = it); errorMsg = null }, testTag = "tx_to"
             )
-
-            OutlinedTextField(
-                value = description,
-                onValueChange = { description = it },
-                label = { Text("Description (optional)") },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth()
+            Text(
+                "Transfers move money without counting as spending or income.",
+                style = StitchTextStyles.bodySm, color = MaterialTheme.colorScheme.onSurfaceVariant
             )
+        } else {
+            val options = accountOptions(ends.from) +
+                (if (type == TransactionType.INCOME) emptyList() else cardOptions(ends.from)) +
+                listOfNotNull((NOT_LINKED to "Not linked").takeIf { ends.from == NOT_LINKED })
+            StitchDropdownField(
+                if (type == TransactionType.INCOME || creditCards.isEmpty()) "Account" else "Account or card",
+                options, ends.from, { ends = MoneyEnds(it); errorMsg = null }, testTag = "tx_account"
+            )
+        }
 
-            // Account / Card Picker
-            if (selectedType == TransactionType.TRANSFER) {
-                AccountDropdown(
-                    label = "From account",
-                    accounts = activeAccounts,
-                    selectedId = selectedAccountId,
-                    onSelect = { selectedAccountId = it; errorMsg = null }
-                )
-                if (creditCards.isNotEmpty()) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = 48.dp)
-                            .toggleable(
-                                value = isCcBillPayment,
-                                role = Role.Switch,
-                                onValueChange = { isCcBillPayment = it; errorMsg = null }
+        Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+            StitchDateField("Date", timestampMillis, { timestampMillis = minOf(it, maxOf(System.currentTimeMillis(), timestampMillis)) }, Modifier.weight(1f))
+            StitchDropdownField(
+                "Method", PaymentMethod.entries.map { it to it.label }, paymentMethod, { paymentMethod = it }, Modifier.weight(1f)
+            )
+        }
+
+        StitchFormField("Notes (optional)", notes, { notes = it }, singleLine = false, placeholder = "Add context")
+
+        if (canSplit) {
+            StitchSwitchRow("Split across categories", splitEnabled) { enabled ->
+                splitEnabled = enabled
+                if (enabled && splitLines.isEmpty()) {
+                    val totalP = MoneyFormatter.parsePositiveRupeesToPaise(amountText) ?: 0L
+                    val half = totalP / 2L
+                    val firstCat = categoryId ?: filteredCategories.firstOrNull()?.id
+                    val secondCat = filteredCategories.firstOrNull { it.id != firstCat }?.id ?: firstCat
+                    splitLines = listOf(
+                        DraftSplitLine(categoryId = firstCat, amountRupees = if (half > 0) MoneyFormatter.paiseToEditableString(half) else ""),
+                        DraftSplitLine(categoryId = secondCat, amountRupees = if (totalP - half > 0) MoneyFormatter.paiseToEditableString(totalP - half) else "")
+                    )
+                }
+            }
+            if (splitEnabled) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    splitLines.forEachIndexed { idx, line ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            var catOpen by remember { mutableStateOf(false) }
+                            val catName = categories.firstOrNull { it.id == line.categoryId }?.name ?: "Category"
+                            ExposedDropdownMenuBox(
+                                expanded = catOpen,
+                                onExpandedChange = { catOpen = !catOpen },
+                                modifier = Modifier.weight(1.2f)
+                            ) {
+                                OutlinedTextField(
+                                    value = catName,
+                                    onValueChange = {},
+                                    readOnly = true,
+                                    singleLine = true,
+                                    label = { Text("Split ${idx + 1}") },
+                                    trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = catOpen) },
+                                    modifier = Modifier.menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable).fillMaxWidth()
+                                )
+                                DropdownMenu(expanded = catOpen, onDismissRequest = { catOpen = false }) {
+                                    filteredCategories.forEach { cat ->
+                                        DropdownMenuItem(
+                                            text = { Text(cat.name) },
+                                            onClick = {
+                                                splitLines = splitLines.toMutableList().also { it[idx] = line.copy(categoryId = cat.id) }
+                                                catOpen = false
+                                            }
+                                        )
+                                    }
+                                }
+                            }
+                            OutlinedTextField(
+                                value = line.amountRupees,
+                                onValueChange = { txt ->
+                                    splitLines = splitLines.toMutableList().also { it[idx] = line.copy(amountRupees = txt) }
+                                },
+                                label = { Text("INR") },
+                                singleLine = true,
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                                modifier = Modifier.weight(0.9f)
                             )
-                    ) {
-                        Text("Pay credit card bill?", style = MaterialTheme.typography.bodyMedium)
-                        Switch(checked = isCcBillPayment, onCheckedChange = null)
+                            if (splitLines.size > 2) {
+                                IconButton(onClick = { splitLines = splitLines.filterIndexed { i, _ -> i != idx } }) {
+                                    Icon(Icons.Filled.Close, contentDescription = "Remove split")
+                                }
+                            }
+                        }
                     }
-                }
-                if (isCcBillPayment && creditCards.isNotEmpty()) {
-                    CardDropdown(
-                        label = "To credit card",
-                        cards = creditCards,
-                        selectedId = selectedCardId,
-                        onSelect = { selectedCardId = it; errorMsg = null }
-                    )
-                } else {
-                    AccountDropdown(
-                        label = "To account",
-                        accounts = activeAccounts,
-                        selectedId = selectedDestAccountId,
-                        onSelect = { selectedDestAccountId = it; errorMsg = null }
-                    )
-                }
-            } else {
-                if (creditCards.isNotEmpty() &&
-                    (selectedType == TransactionType.EXPENSE || selectedType == TransactionType.REFUND)
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = 48.dp)
-                            .toggleable(
-                                value = useCreditCard,
-                                role = Role.Switch,
-                                onValueChange = { useCreditCard = it; errorMsg = null }
-                            ),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text("Paid via credit card?", style = MaterialTheme.typography.bodyMedium)
-                        Switch(checked = useCreditCard, onCheckedChange = null)
+                    if (splitLines.size < 5) {
+                        TextButton(onClick = {
+                            val totalP = MoneyFormatter.parsePositiveRupeesToPaise(amountText) ?: 0L
+                            val assigned = splitLines.sumOf { MoneyFormatter.parseNonNegativeRupeesToPaise(it.amountRupees) ?: 0L }
+                            val rem = (totalP - assigned).coerceAtLeast(0L)
+                            splitLines = splitLines + DraftSplitLine(
+                                categoryId = filteredCategories.firstOrNull()?.id,
+                                amountRupees = if (rem > 0L) MoneyFormatter.paiseToEditableString(rem) else ""
+                            )
+                        }) {
+                            Text("+ Add split line")
+                        }
                     }
-                }
-                if (useCreditCard && creditCards.isNotEmpty()) {
-                    CardDropdown(
-                        label = "Credit card",
-                        cards = creditCards,
-                        selectedId = selectedCardId,
-                        onSelect = { selectedCardId = it; errorMsg = null }
-                    )
-                } else if (activeAccounts.isNotEmpty()) {
-                    AccountDropdown(
-                        label = "Account",
-                        accounts = activeAccounts,
-                        selectedId = selectedAccountId,
-                        onSelect = { selectedAccountId = it; errorMsg = null }
-                    )
                 }
             }
+        }
 
-            if (selectedType != TransactionType.TRANSFER && filteredCategories.isNotEmpty()) {
+        // Linked transaction picker for Refunds / Reversals + smart matching chips
+        if ((type == TransactionType.REFUND || type == TransactionType.REVERSAL) &&
+            recentTransactions.isNotEmpty()
+        ) {
+            val ts = timestampMillis
+            val previewTx = remember(merchant, amountText, ts, initialTransaction?.id) {
+                TransactionEntity(
+                    id = initialTransaction?.id ?: "draft",
+                    type = type.name,
+                    amountPaise = MoneyFormatter.parsePositiveRupeesToPaise(amountText) ?: 0L,
+                    merchant = merchant,
+                    timestampMillis = ts
+                )
+            }
+            val suggestions = remember(previewTx.merchant, previewTx.amountPaise, recentTransactions) {
+                com.example.domain.engine.RefundMatcher.suggestOriginalExpenses(previewTx, recentTransactions)
+            }
+            if (suggestions.isNotEmpty() && linkedTxId == null) {
                 Text(
-                    text = if (selectedCategoryId == null) "Pick Category (Uncategorized)" else "Category",
-                    style = MaterialTheme.typography.labelLarge,
-                    color = if (selectedCategoryId == null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
+                    "Suggested original spends",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 Row(
                     modifier = Modifier.horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    filteredCategories.forEach { cat ->
+                    suggestions.forEach { s ->
                         FilterChip(
-                            selected = selectedCategoryId == cat.id,
-                            onClick = { selectedCategoryId = cat.id },
-                            label = { Text(cat.name) }
-                        )
-                    }
-                }
-                if (onSaveWithSplits != null && (selectedType == TransactionType.EXPENSE || selectedType == TransactionType.INCOME)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text("Split across categories", style = MaterialTheme.typography.bodyMedium)
-                        Switch(
-                            checked = splitEnabled,
-                            onCheckedChange = { enabled ->
-                                splitEnabled = enabled
-                                if (enabled && splitLines.isEmpty()) {
-                                    val totalP = MoneyFormatter.parsePositiveRupeesToPaise(amountText) ?: 0L
-                                    val half = totalP / 2L
-                                    val firstCat = selectedCategoryId ?: filteredCategories.firstOrNull()?.id
-                                    val secondCat = filteredCategories.firstOrNull { it.id != firstCat }?.id ?: firstCat
-                                    splitLines = listOf(
-                                        DraftSplitLine(categoryId = firstCat, amountRupees = if (half > 0) MoneyFormatter.paiseToEditableString(half) else ""),
-                                        DraftSplitLine(categoryId = secondCat, amountRupees = if (totalP - half > 0) MoneyFormatter.paiseToEditableString(totalP - half) else "")
-                                    )
-                                }
+                            selected = linkedTxId == s.expense.id,
+                            onClick = { linkedTxId = s.expense.id; errorMsg = null },
+                            label = {
+                                Text("${s.expense.merchant} · ${MoneyFormatter.formatCompactPaise(s.expense.amountPaise)} (${s.reason})")
                             }
                         )
                     }
-                    if (splitEnabled) {
-                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            splitLines.forEachIndexed { idx, line ->
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    var catOpen by remember { mutableStateOf(false) }
-                                    val catName = categories.firstOrNull { it.id == line.categoryId }?.name ?: "Category"
-                                    ExposedDropdownMenuBox(
-                                        expanded = catOpen,
-                                        onExpandedChange = { catOpen = !catOpen },
-                                        modifier = Modifier.weight(1.2f)
-                                    ) {
-                                        OutlinedTextField(
-                                            value = catName,
-                                            onValueChange = {},
-                                            readOnly = true,
-                                            singleLine = true,
-                                            label = { Text("Split ${idx + 1}") },
-                                            trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = catOpen) },
-                                            modifier = Modifier.menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable).fillMaxWidth()
-                                        )
-                                        DropdownMenu(expanded = catOpen, onDismissRequest = { catOpen = false }) {
-                                            filteredCategories.forEach { cat ->
-                                                DropdownMenuItem(
-                                                    text = { Text(cat.name) },
-                                                    onClick = {
-                                                        splitLines = splitLines.toMutableList().also { it[idx] = line.copy(categoryId = cat.id) }
-                                                        catOpen = false
-                                                    }
-                                                )
-                                            }
-                                        }
-                                    }
-                                    OutlinedTextField(
-                                        value = line.amountRupees,
-                                        onValueChange = { txt ->
-                                            splitLines = splitLines.toMutableList().also { it[idx] = line.copy(amountRupees = txt) }
-                                        },
-                                        label = { Text("INR") },
-                                        singleLine = true,
-                                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                                        modifier = Modifier.weight(0.9f)
-                                    )
-                                    if (splitLines.size > 2) {
-                                        IconButton(onClick = { splitLines = splitLines.filterIndexed { i, _ -> i != idx } }) {
-                                            Icon(Icons.Filled.Close, contentDescription = "Remove split")
-                                        }
-                                    }
-                                }
-                            }
-                            if (splitLines.size < 5) {
-                                TextButton(onClick = {
-                                    val totalP = MoneyFormatter.parsePositiveRupeesToPaise(amountText) ?: 0L
-                                    val assigned = splitLines.sumOf { MoneyFormatter.parseNonNegativeRupeesToPaise(it.amountRupees) ?: 0L }
-                                    val rem = (totalP - assigned).coerceAtLeast(0L)
-                                    splitLines = splitLines + DraftSplitLine(
-                                        categoryId = filteredCategories.firstOrNull()?.id,
-                                        amountRupees = if (rem > 0L) MoneyFormatter.paiseToEditableString(rem) else ""
-                                    )
-                                }) {
-                                    Text("+ Add split line")
-                                }
-                            }
-                        }
-                    }
                 }
             }
-
-            Text("Payment method", style = MaterialTheme.typography.labelLarge)
-            Row(
-                modifier = Modifier.horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                PaymentMethod.entries.forEach { method ->
-                    FilterChip(
-                        selected = paymentMethod == method,
-                        onClick = { paymentMethod = method },
-                        label = { Text(method.label) }
-                    )
-                }
-            }
-
-            // Linked transaction picker for Refunds / Reversals + smart matching chips
-            if ((selectedType == TransactionType.REFUND || selectedType == TransactionType.REVERSAL) &&
-                recentTransactions.isNotEmpty()
-            ) {
-                val ts = initialTransaction?.timestampMillis ?: System.currentTimeMillis()
-                val previewTx = remember(merchant, amountText, ts, initialTransaction?.id) {
-                    TransactionEntity(
-                        id = initialTransaction?.id ?: "draft",
-                        type = selectedType.name,
-                        amountPaise = MoneyFormatter.parsePositiveRupeesToPaise(amountText) ?: 0L,
-                        merchant = merchant,
-                        timestampMillis = ts
-                    )
-                }
-                val suggestions = remember(previewTx.merchant, previewTx.amountPaise, recentTransactions) {
-                    com.example.domain.engine.RefundMatcher.suggestOriginalExpenses(previewTx, recentTransactions)
-                }
-                if (suggestions.isNotEmpty() && linkedTxId == null) {
-                    Text(
-                        "Suggested original spends",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Row(
-                        modifier = Modifier.horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        suggestions.forEach { s ->
-                            FilterChip(
-                                selected = linkedTxId == s.expense.id,
-                                onClick = { linkedTxId = s.expense.id; errorMsg = null },
-                                label = {
-                                    Text("${s.expense.merchant} · ${MoneyFormatter.formatCompactPaise(s.expense.amountPaise)} (${s.reason})")
-                                }
-                            )
-                        }
-                    }
-                }
-                LinkedTxDropdown(
-                    transactions = recentTransactions.take(20),
-                    selectedId = linkedTxId,
-                    onSelect = { linkedTxId = it; errorMsg = null }
+            LinkedTxDropdown(
+                transactions = recentTransactions.filter { it.id != initialTransaction?.id },
+                selectedId = linkedTxId,
+                onSelect = { linkedTxId = it; errorMsg = null }
+            )
+            if (type == TransactionType.REVERSAL) {
+                Text(
+                    "Saving a reversal marks the linked original transaction as Reversed and removes it from net totals.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
-                if (selectedType == TransactionType.REVERSAL) {
-                    Text(
-                        "Saving a reversal marks the linked original transaction as Reversed and removes it from net totals.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
             }
+        }
 
-            // Net cost summary when an expense has linked refunds / friend repayments
-            if (selectedType == TransactionType.EXPENSE && initialTransaction != null) {
-                val (linkedCount, linkedPaise) = remember(initialTransaction.id, recentTransactions) {
-                    com.example.domain.engine.RefundMatcher.totalLinkedAgainst(initialTransaction.id, recentTransactions)
-                }
-                if (linkedCount > 0) {
-                    val gross = MoneyFormatter.parsePositiveRupeesToPaise(amountText) ?: initialTransaction.amountPaise
-                    val net = (gross - linkedPaise).coerceAtLeast(0L)
-                    androidx.compose.material3.Surface(
-                        shape = ExpressiveShapes.CardCompact,
-                        color = MaterialTheme.colorScheme.secondaryContainer,
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Text(
-                            "Gross ${MoneyFormatter.formatPaise(gross)} − $linkedCount linked refund/repayment(s) ${MoneyFormatter.formatPaise(linkedPaise)} = Net ${MoneyFormatter.formatPaise(net)}",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSecondaryContainer,
-                            modifier = Modifier.padding(12.dp)
-                        )
-                    }
-                }
+        // Net cost summary when an expense has linked refunds / friend repayments
+        if (type == TransactionType.EXPENSE && initialTransaction != null) {
+            val (linkedCount, linkedPaise) = remember(initialTransaction.id, recentTransactions) {
+                com.example.domain.engine.RefundMatcher.totalLinkedAgainst(initialTransaction.id, recentTransactions)
             }
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier
-                        .heightIn(min = 48.dp)
-                        .toggleable(
-                            value = status == TransactionStatus.PENDING,
-                            role = Role.Checkbox,
-                            onValueChange = {
-                                status = if (it) TransactionStatus.PENDING else TransactionStatus.CONFIRMED
-                            }
-                        )
-                        .padding(end = 8.dp)
+            if (linkedCount > 0) {
+                val gross = MoneyFormatter.parsePositiveRupeesToPaise(amountText) ?: initialTransaction.amountPaise
+                val net = (gross - linkedPaise).coerceAtLeast(0L)
+                androidx.compose.material3.Surface(
+                    shape = ExpressiveShapes.CardCompact,
+                    color = MaterialTheme.colorScheme.secondaryContainer,
+                    modifier = Modifier.fillMaxWidth()
                 ) {
-                    Checkbox(
-                        checked = status == TransactionStatus.PENDING,
-                        onCheckedChange = null
+                    Text(
+                        "Gross ${MoneyFormatter.formatPaise(gross)} − $linkedCount linked refund/repayment(s) ${MoneyFormatter.formatPaise(linkedPaise)} = Net ${MoneyFormatter.formatPaise(net)}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSecondaryContainer,
+                        modifier = Modifier.padding(12.dp)
                     )
-                    Spacer(Modifier.width(4.dp))
-                    Text("Mark as pending", style = MaterialTheme.typography.bodyMedium)
-                }
-
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(
-                        onClick = {
-                            photoPickerLauncher.launch(
-                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-                            )
-                        },
-                        modifier = Modifier.heightIn(min = 48.dp)
-                    ) {
-                        Icon(Icons.Filled.AttachFile, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(4.dp))
-                        Text(if (receiptUri == null) "Receipt" else "Replace")
-                    }
-                    OutlinedButton(
-                        onClick = {
-                            docPickerLauncher.launch(arrayOf("image/*", "application/pdf"))
-                        },
-                        modifier = Modifier.heightIn(min = 48.dp)
-                    ) {
-                        Text("PDF")
-                    }
                 }
             }
+        }
 
+        StitchTextAction(if (showMore) "Fewer details" else "More details: tags, receipt, pending", { showMore = !showMore }, testTag = "tx_more")
+        if (showMore) {
+            StitchFormField("Description", description, { description = it })
+            if (status != TransactionStatus.REVERSED) StitchSwitchRow("Mark as pending", status == TransactionStatus.PENDING) {
+                status = if (it) TransactionStatus.PENDING else TransactionStatus.CONFIRMED
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Filled.AttachFile, contentDescription = null, modifier = Modifier.size(18.dp))
+                StitchTextAction(if (receiptUri == null) "Attach photo" else "Replace with photo", {
+                    photoPickerLauncher.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                })
+                StitchTextAction("Attach PDF", { docPickerLauncher.launch(arrayOf("image/*", "application/pdf")) })
+            }
             if (!receiptUri.isNullOrBlank()) {
                 val preview = decryptedPreview
                 Row(
@@ -708,7 +567,6 @@ fun TransactionEditorSheet(
                         }
                     }
                     TextButton(onClick = {
-                        ReceiptCryptoManager.deleteEncryptedReceipt(context, receiptUri)
                         receiptUri = null
                     }) {
                         Text("Remove")
@@ -754,9 +612,9 @@ fun TransactionEditorSheet(
                 }
             }
 
-            if (selectedType == TransactionType.EXPENSE) {
+            if (type == TransactionType.EXPENSE) {
                 Text("Warranty reminder", style = MaterialTheme.typography.labelLarge)
-                val baseMillis = initialTransaction?.timestampMillis ?: System.currentTimeMillis()
+                val baseMillis = timestampMillis
                 Row(
                     modifier = Modifier.horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -784,225 +642,44 @@ fun TransactionEditorSheet(
                 }
             }
 
-            OutlinedTextField(
-                value = notes,
-                onValueChange = { notes = it },
-                label = { Text("Notes") },
-                maxLines = 3,
-                modifier = Modifier.fillMaxWidth()
-            )
+        }
 
-            errorMsg?.let {
-                Text(
-                    text = it,
-                    color = MaterialTheme.colorScheme.error,
-                    style = MaterialTheme.typography.bodySmall,
-                    modifier = Modifier
-                        .semantics { liveRegion = LiveRegionMode.Assertive }
-                        .testTag("tx_error_text")
-                )
-            }
-
-            Button(
-                onClick = {
-                    val paise = MoneyFormatter.parsePositiveRupeesToPaise(amountText)
-                    if (paise == null) {
-                        errorMsg = "Enter a valid positive amount in INR."
-                        return@Button
-                    }
-                    if (selectedType == TransactionType.TRANSFER) {
-                        if (selectedAccountId == null) {
-                            errorMsg = "Select a source account for the transfer."
-                            return@Button
-                        }
-                        if (isCcBillPayment) {
-                            if (selectedCardId == null) {
-                                errorMsg = "Select a credit card to pay."
-                                return@Button
-                            }
-                        } else {
-                            if (activeAccounts.size < 2 || selectedDestAccountId == null) {
-                                errorMsg = "Add at least two active accounts for an account-to-account transfer."
-                                return@Button
-                            }
-                            if (selectedAccountId == selectedDestAccountId) {
-                                errorMsg = "Choose two different accounts for a transfer."
-                                return@Button
-                            }
-                        }
-                    } else if (useCreditCard) {
-                        if (selectedCardId == null) {
-                            errorMsg = "Select a credit card."
-                            return@Button
-                        }
-                    } else if (activeAccounts.isNotEmpty() && selectedAccountId == null) {
-                        errorMsg = "Select an account."
-                        return@Button
-                    }
-
-                    if (selectedType == TransactionType.REVERSAL && recentTransactions.isNotEmpty() && linkedTxId == null) {
-                        errorMsg = "Select the original transaction being reversed."
-                        return@Button
-                    }
-
-                    val finalAccount = if (useCreditCard && selectedType != TransactionType.TRANSFER) {
-                        null
-                    } else {
-                        selectedAccountId
-                    }
-                    val finalCard = when {
-                        selectedType == TransactionType.TRANSFER && isCcBillPayment -> selectedCardId
-                        useCreditCard && selectedType != TransactionType.TRANSFER -> selectedCardId
-                        else -> null
-                    }
-                    val finalDest = if (selectedType == TransactionType.TRANSFER && !isCcBillPayment) {
-                        selectedDestAccountId
-                    } else {
-                        null
-                    }
-
-                    val resolvedSplits = if (splitEnabled && selectedType != TransactionType.TRANSFER) {
-                        val built = splitLines.mapNotNull { line ->
-                            val linePaise = MoneyFormatter.parsePositiveRupeesToPaise(line.amountRupees) ?: return@mapNotNull null
-                            TransactionSplitEntity(
-                                id = line.id,
-                                transactionId = initialTransaction?.id ?: "",
-                                categoryId = line.categoryId,
-                                amountPaise = linePaise
-                            )
-                        }
-                        if (built.size != splitLines.size) {
-                            errorMsg = "Every split line must have a positive INR amount."
-                            return@Button
-                        }
-                        if (built.sumOf { it.amountPaise } != paise) {
-                            errorMsg = "Split amounts must total ${MoneyFormatter.formatPaise(paise)}."
-                            return@Button
-                        }
-                        built
-                    } else {
-                        emptyList()
-                    }
-
-                    val entity = (initialTransaction ?: TransactionEntity(amountPaise = paise)).copy(
-                        amountPaise = paise,
-                        type = selectedType.name,
-                        accountId = finalAccount,
-                        destinationAccountId = finalDest,
-                        creditCardId = finalCard,
-                        categoryId = if (selectedType == TransactionType.TRANSFER) null else (resolvedSplits.firstOrNull()?.categoryId ?: selectedCategoryId),
-                        merchant = merchant.trim().ifBlank { selectedType.label },
-                        description = description.trim(),
-                        paymentMethod = paymentMethod.name,
-                        source = initialTransaction?.source ?: TransactionSource.MANUAL.name,
-                        status = if (selectedType == TransactionType.REVERSAL) {
-                            TransactionStatus.REVERSED.name
-                        } else {
-                            status.name
-                        },
-                        linkedTransactionId = linkedTxId,
-                        receiptUri = receiptUri,
-                        isReviewed = true,
-                        notes = notes.trim(),
-                        isCreditCardBillPayment = selectedType == TransactionType.TRANSFER && isCcBillPayment,
-                        tagsCsv = tags.joinToString(","),
-                        warrantyUntilMillis = if (selectedType == TransactionType.EXPENSE) warrantyUntilMillis else null
-                    )
-                    val validation = com.example.domain.engine.LedgerValidator.validateTransaction(entity)
-                    if (validation is com.example.domain.engine.LedgerValidationResult.Invalid) {
-                        errorMsg = validation.message
-                        return@Button
-                    }
-                    if (onSaveWithSplits != null) {
-                        onSaveWithSplits(entity, resolvedSplits)
-                    } else {
-                        onSave(entity)
-                    }
-                },
-                shape = CircleShape,
+        errorMsg?.let {
+            Text(
+                text = it,
+                color = MaterialTheme.colorScheme.error,
+                style = StitchTextStyles.bodyMd,
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 50.dp)
-                    .testTag("tx_save_button")
-            ) {
-                Text(if (isManualCreation) "Save ${selectedType.label}" else "Update Transaction")
-            }
+                    .semantics { liveRegion = LiveRegionMode.Assertive }
+                    .testTag("tx_error_text")
+            )
         }
-    }
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun AccountDropdown(
-    label: String,
-    accounts: List<AccountEntity>,
-    selectedId: String?,
-    onSelect: (String) -> Unit
-) {
-    var expanded by remember { mutableStateOf(false) }
-    val selectedName = accounts.firstOrNull { it.id == selectedId }?.name ?: "Select Account"
-
-    ExposedDropdownMenuBox(expanded = expanded, onExpandedChange = { expanded = !expanded }) {
-        OutlinedTextField(
-            value = selectedName,
-            onValueChange = {},
-            readOnly = true,
-            label = { Text(label) },
-            trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded) },
-            modifier = Modifier
-                .menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable)
-                .fillMaxWidth()
+        Row(modifier = Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            if (!creating) StitchPillButton(
+                "Cancel", cancel, Modifier.weight(1f),
+                containerColor = MaterialTheme.colorScheme.surfaceContainerHigh, contentColor = MaterialTheme.colorScheme.onSurface
+            )
+            StitchPillButton(if (creating) "Save transaction" else "Save changes", ::save, Modifier.weight(1f).testTag("tx_save_button"))
+        }
+        if (creating) Text(
+            "Stored only on this device",
+            style = StitchTextStyles.bodySm, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.align(Alignment.CenterHorizontally)
         )
-        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }, modifier = Modifier.exposedDropdownSize()) {
-            accounts.forEach { account ->
-                DropdownMenuItem(
-                    text = { Text(account.name) },
-                    onClick = {
-                        onSelect(account.id)
-                        expanded = false
-                    }
-                )
+    }
+
+    if (pickingCategory) CategoryPickerSheet(
+        categories = filteredCategories,
+        selectedId = categoryId,
+        noneLabel = if (type == TransactionType.TRANSFER) "None" else "Uncategorized",
+        onSelect = { categoryId = it?.id; pickingCategory = false },
+        onDismiss = { pickingCategory = false },
+        onCreate = if (type == TransactionType.TRANSFER) null else onCreateCategory?.let { create ->
+            { name ->
+                create(name, if (type == TransactionType.EXPENSE) CategoryType.EXPENSE else CategoryType.INCOME)
             }
         }
-    }
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun CardDropdown(
-    label: String,
-    cards: List<CreditCardEntity>,
-    selectedId: String?,
-    onSelect: (String) -> Unit
-) {
-    var expanded by remember { mutableStateOf(false) }
-    val selectedCard = cards.firstOrNull { it.id == selectedId }
-    val selectedLabel = selectedCard?.let { "${it.bankName} ${it.nickname} (••${it.lastFourDigits})" }
-        ?: "Select Card"
-
-    ExposedDropdownMenuBox(expanded = expanded, onExpandedChange = { expanded = !expanded }) {
-        OutlinedTextField(
-            value = selectedLabel,
-            onValueChange = {},
-            readOnly = true,
-            label = { Text(label) },
-            trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded) },
-            modifier = Modifier
-                .menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable)
-                .fillMaxWidth()
-        )
-        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }, modifier = Modifier.exposedDropdownSize()) {
-            cards.forEach { card ->
-                DropdownMenuItem(
-                    text = { Text("${card.bankName} ${card.nickname} (••${card.lastFourDigits})") },
-                    onClick = {
-                        onSelect(card.id)
-                        expanded = false
-                    }
-                )
-            }
-        }
-    }
+    )
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -1033,7 +710,7 @@ private fun LinkedTxDropdown(
                 text = { Text("None") },
                 onClick = { onSelect(null); expanded = false }
             )
-            transactions.forEach { tx ->
+            transactions.take(20).forEach { tx ->
                 DropdownMenuItem(
                     text = { Text("${tx.merchant} • ${MoneyFormatter.formatPaise(tx.amountPaise)}") },
                     onClick = {

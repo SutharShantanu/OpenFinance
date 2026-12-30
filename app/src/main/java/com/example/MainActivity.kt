@@ -46,6 +46,11 @@ import com.example.ui.components.LocalStitchShell
 import com.example.ui.components.StitchBottomNav
 import com.example.ui.components.StitchShellActions
 import com.example.ui.components.StitchSideRail
+import androidx.compose.ui.platform.LocalContext
+import androidx.navigation.toRoute
+import com.example.ui.screens.accounts.AccountScreen
+import com.example.ui.screens.accounts.openUpiApp
+import com.example.ui.screens.accounts.rememberBalanceCheck
 import com.example.ui.screens.activity.ActivityScreen
 import com.example.ui.screens.activity.ActivityViewModel
 import com.example.ui.screens.home.HomeScreen
@@ -332,6 +337,7 @@ private fun OpenFinanceMainShell(
     val currentDestination = backStackEntry?.destination
     var openAiInSettings by remember { mutableStateOf(false) }
     var openSalaryInSettings by remember { mutableStateOf(false) }
+    var openAccountsInSettings by remember { mutableStateOf(false) }
     var openIousInActivity by remember { mutableStateOf(false) }
     var showOnboardingGuide by remember { mutableStateOf(false) }
     var showAiChat by remember { mutableStateOf(false) }
@@ -350,6 +356,8 @@ private fun OpenFinanceMainShell(
 
     fun navigateTopLevel(route: OpenFinanceRoute) {
         haptic(ExpressiveHaptic.Tap)
+        // An open account is not part of a tab's saved state; otherwise the tab would keep reopening it.
+        navController.popBackStack<OpenFinanceRoute.Account>(inclusive = true)
         navController.navigate(route) {
             popUpTo(navController.graph.findStartDestination().id) {
                 saveState = true
@@ -417,7 +425,11 @@ private fun OpenFinanceMainShell(
                                 onNavigateToActivity = { navigateTopLevel(OpenFinanceRoute.Activity) },
                                 onNavigateToInsights = { navigateTopLevel(OpenFinanceRoute.Insights) },
                                 onNavigateToPlanning = { navigateTopLevel(OpenFinanceRoute.Planning) },
-                                onNavigateToSettings = { navigateTopLevel(OpenFinanceRoute.Settings) }
+                                onNavigateToSettings = { navigateTopLevel(OpenFinanceRoute.Settings) },
+                                onOpenAccounts = {
+                                    openAccountsInSettings = true
+                                    navigateTopLevel(OpenFinanceRoute.Settings)
+                                }
                             )
                         }
                         composable<OpenFinanceRoute.Activity> {
@@ -461,7 +473,24 @@ private fun OpenFinanceMainShell(
                                 onConsumedAiShortcut = { openAiInSettings = false },
                                 openSalaryImmediately = openSalaryInSettings,
                                 onConsumedSalaryShortcut = { openSalaryInSettings = false },
+                                openAccountsImmediately = openAccountsInSettings,
+                                onConsumedAccountsShortcut = { openAccountsInSettings = false },
+                                onOpenAccount = { navController.navigate(OpenFinanceRoute.Account(it)) },
                                 onOpenOnboarding = { showOnboardingGuide = true }
+                            )
+                        }
+                        composable<OpenFinanceRoute.Account> { entry ->
+                            val vm: ActivityViewModel = viewModel(factory = factory)
+                            val context = LocalContext.current
+                            AccountScreen(
+                                accountId = entry.toRoute<OpenFinanceRoute.Account>().id,
+                                viewModel = vm,
+                                onBack = { navController.popBackStack<OpenFinanceRoute.Account>(inclusive = true) },
+                                onCheckBalance = rememberBalanceCheck(onMessage = vm::showMessage, onSyncSms = vm::syncFromSms),
+                                onOpenUpi = { if (!openUpiApp(context)) vm.showMessage("No UPI app installed. Try *99# instead.") },
+                                onDialUssd = {
+                                    context.startActivity(android.content.Intent(android.content.Intent.ACTION_DIAL, android.net.Uri.parse("tel:" + android.net.Uri.encode("*99#"))))
+                                }
                             )
                         }
                     }

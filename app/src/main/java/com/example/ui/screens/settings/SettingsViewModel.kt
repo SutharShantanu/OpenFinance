@@ -821,17 +821,10 @@ class SettingsViewModel(
         viewModelScope.launch { prefsRepo.setGmailCardAlertsEnabled(enabled) }
     }
 
-    fun saveAccount(account: AccountEntity) {
+    fun saveAccount(account: AccountEntity, balancePaise: Long) {
         viewModelScope.launch {
-            repo.saveAccount(account)
-            messageFlow.value = "${account.name} saved."
-        }
-    }
-
-    fun deleteAccount(account: AccountEntity) {
-        viewModelScope.launch {
-            repo.deleteAccountSoft(account)
-            messageFlow.value = "${account.name} removed."
+            messageFlow.value = runCatching { repo.saveAccountWithBalance(account, balancePaise) }
+                .fold({ "${account.name} saved." }, { it.message ?: "Could not save the account." })
         }
     }
 
@@ -1008,28 +1001,6 @@ class SettingsViewModel(
 
     fun showStatusMessage(msg: String) {
         messageFlow.value = msg
-    }
-
-    fun archiveAccount(account: AccountEntity) {
-        viewModelScope.launch {
-            repo.archiveAccount(account)
-            messageFlow.value = "Archived '${account.name}'. Transaction history preserved."
-        }
-    }
-
-    fun reactivateAccount(account: AccountEntity) {
-        viewModelScope.launch {
-            repo.reactivateAccount(account)
-            messageFlow.value = "Reactivated '${account.name}'."
-        }
-    }
-
-    fun recordBalanceAdjustment(accountId: String, deltaPaise: Long, reason: String) {
-        viewModelScope.launch {
-            runCatching { repo.recordBalanceAdjustment(accountId, deltaPaise, reason) }
-                .onSuccess { messageFlow.value = "Balance adjustment recorded." }
-                .onFailure { messageFlow.value = it.message ?: "Could not record adjustment." }
-        }
     }
 
     val localMcpStatus: StateFlow<com.example.platform.mcp.LocalMcpStatus> =

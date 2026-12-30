@@ -27,6 +27,9 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.onLast
+import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.hasTestTag
@@ -225,6 +228,7 @@ class ExampleRobolectricTest {
     fun `transaction editor validates positive amount and self transfer`() {
         val acct = AccountEntity(id = "a1", name = "HDFC")
         val cats = DemoDataSeeder.defaultCategories()
+        val saved = mutableListOf<TransactionEntity>()
         composeTestRule.setContent {
             OpenFinanceTheme {
                 TransactionEditorSheet(
@@ -234,18 +238,36 @@ class ExampleRobolectricTest {
                     creditCards = emptyList(),
                     categories = cats,
                     recentTransactions = emptyList(),
-                    onSave = {},
+                    onSave = { saved += it },
                     onDismiss = {}
                 )
             }
         }
 
-        composeTestRule.onNodeWithText("Record Expense").assertIsDisplayed()
-        composeTestRule.onNodeWithTag("tx_type_income").assertDoesNotExist()
-        composeTestRule.onNodeWithTag("tx_type_transfer").assertDoesNotExist()
+        composeTestRule.onNodeWithText("Record transaction").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("tx_type_income").assert(isSelected())
         composeTestRule.onNodeWithTag("tx_save_button").performScrollTo().performClick()
         composeTestRule.onNodeWithTag("tx_error_text").performScrollTo().assertIsDisplayed()
         composeTestRule.onNodeWithText("Enter a valid positive amount in INR.").assertIsDisplayed()
+
+        // A transfer needs both ends chosen, and they can't be the same account.
+        composeTestRule.onNodeWithTag("tx_amount_input").performScrollTo().performTextInput("500")
+        composeTestRule.onNodeWithTag("tx_type_transfer").performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)
+        composeTestRule.onNodeWithTag("tx_save_button").performScrollTo().performClick()
+        composeTestRule.onNodeWithText("Select where the money comes from.").assertExists()
+        composeTestRule.onNodeWithTag("tx_from").performScrollTo().performClick()
+        composeTestRule.onAllNodesWithText("HDFC").onLast().performClick()
+        composeTestRule.onNodeWithTag("tx_save_button").performScrollTo().performClick()
+        composeTestRule.onNodeWithText("Choose two different accounts for a transfer.").assertExists()
+        assertTrue(saved.isEmpty())
+        composeTestRule.onNodeWithTag("tx_to").performScrollTo().performClick()
+        composeTestRule.onNodeWithText("Outside your accounts").performClick()
+        composeTestRule.onNodeWithTag("tx_save_button").performScrollTo().performClick()
+        val tx = saved.single()
+        assertEquals(TransactionType.TRANSFER.name, tx.type)
+        assertEquals("a1", tx.accountId)
+        assertNull(tx.destinationAccountId)
+        assertEquals(500_00L, tx.amountPaise)
     }
 
     @Test

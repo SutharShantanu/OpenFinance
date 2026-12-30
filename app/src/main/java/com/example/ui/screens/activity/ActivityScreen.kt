@@ -7,7 +7,6 @@
 package com.example.ui.screens.activity
 
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -19,7 +18,6 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -29,7 +27,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ReceiptLong
 import androidx.compose.material.icons.filled.Add
@@ -50,13 +47,10 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.DateRangePicker
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
@@ -83,16 +77,13 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.core.util.DateUtils
-import com.example.core.util.MoneyFormatter
 import com.example.data.local.entity.AccountEntity
 import com.example.data.local.entity.CategoryEntity
-import com.example.data.local.entity.CategoryAccountingRole
 import com.example.data.local.entity.CategoryType
 import com.example.data.local.entity.CreditCardEntity
 import com.example.data.local.entity.DebtDirection
@@ -100,18 +91,15 @@ import com.example.data.local.entity.DetectionDirection
 import com.example.data.local.entity.DetectionRecordEntity
 import com.example.data.local.entity.PersonDebtEntity
 import com.example.data.local.entity.TransactionEntity
-import com.example.data.local.entity.TransactionSource
 import com.example.data.local.entity.TransactionType
 import com.example.data.local.entity.parsedTags
 import com.example.ui.components.AmountText
 import com.example.ui.components.ConfirmDestructiveDialog
 import com.example.ui.components.ConnectedGroupOption
 import com.example.ui.components.EmptyStateCard
-import com.example.ui.components.ExpandableSection
 import com.example.ui.components.ExpressiveConnectedButtonGroup
 import com.example.ui.components.ExpressiveContextualTopBar
 import com.example.ui.components.ExpressiveSegmentedItem
-import com.example.ui.components.ExpressiveShapeSeat
 import com.example.ui.components.ProvenanceBadge
 import com.example.ui.components.SlidingTabContent
 import com.example.ui.components.StitchAmount
@@ -119,6 +107,15 @@ import com.example.ui.components.StitchDot
 import com.example.ui.components.StitchHairline
 import com.example.ui.components.StitchIconButton
 import com.example.ui.components.StitchSearchField
+import com.example.ui.components.StitchTag
+import com.example.ui.components.StitchGroupLabel
+import com.example.ui.components.StitchListRow
+import com.example.ui.components.StitchChevron
+import com.example.ui.components.CategoryPickerSheet
+import com.example.ui.components.groupCategories
+import com.example.ui.components.typeOf
+import com.example.data.local.entity.TransactionStatus
+import androidx.compose.foundation.lazy.items
 import com.example.ui.components.StitchTab
 import com.example.ui.components.StitchTextAction
 import com.example.ui.components.StitchTextStyles
@@ -132,7 +129,6 @@ import com.example.ui.theme.ExpressiveHaptic
 import com.example.ui.theme.ExpressiveMotion
 import com.example.ui.theme.ExpressiveShapes
 import com.example.ui.theme.ExpressiveTextStyles
-import com.example.ui.theme.ListStyle
 import com.example.ui.theme.LocalFinancialColors
 import com.example.ui.theme.appButtonShapes
 import com.example.ui.theme.appIconButtonShapes
@@ -152,26 +148,30 @@ fun ActivityScreen(
     val finColors = LocalFinancialColors.current
 
     var subTab by rememberSaveable { mutableIntStateOf(0) } // 0=Transactions, 1=Review, 2=Categories, 3=IOUs
+    // A page or a transaction opened on top of the tabs. The ledger keeps its scroll position underneath.
+    var page by rememberSaveable { mutableStateOf<ActivityPage?>(null) }
+    var detailTxId by rememberSaveable { mutableStateOf<String?>(null) }
     LaunchedEffect(openIous) {
         if (openIous) {
             subTab = 3
+            page = null
+            detailTxId = null
             onConsumedOpenIous()
         }
     }
-    var filtersExpanded by remember { mutableStateOf(false) }
+    val ledgerScroll = androidx.compose.foundation.lazy.rememberLazyListState()
     var showDatePicker by remember { mutableStateOf(false) }
 
-    var editingTx by remember { mutableStateOf<TransactionEntity?>(null) }
     var creatingType by remember { mutableStateOf<TransactionType?>(null) }
-    var inspectingTx by remember { mutableStateOf<TransactionEntity?>(null) }
+    var filingTx by remember { mutableStateOf<TransactionEntity?>(null) }
     var deletingTx by remember { mutableStateOf<TransactionEntity?>(null) }
+    var deletingSelected by remember { mutableStateOf(false) }
     var deletingCategory by remember { mutableStateOf<CategoryEntity?>(null) }
     var editingDetection by remember { mutableStateOf<DetectionRecordEntity?>(null) }
     var showPasteSmsDialog by remember { mutableStateOf(false) }
     var syncSpin by remember { mutableStateOf(0) }
     var showAddCategoryDialog by remember { mutableStateOf(false) }
     var showAddDebtDialog by remember { mutableStateOf(false) }
-    var iouPrefillTx by remember { mutableStateOf<TransactionEntity?>(null) }
     var settlingDebt by remember { mutableStateOf<PersonDebtEntity?>(null) }
     var deletingDebt by remember { mutableStateOf<PersonDebtEntity?>(null) }
     var selectedTxIds by remember { mutableStateOf<Set<String>>(emptySet()) }
@@ -193,7 +193,7 @@ fun ActivityScreen(
         containerColor = MaterialTheme.colorScheme.background,
         snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
-            AnimatedContent(
+            if (page == null && detailTxId == null) AnimatedContent(
                 targetState = selectedTxIds.isNotEmpty(),
                 transitionSpec = { ExpressiveMotion.fadeThrough() },
                 label = "activity_topbar_mode"
@@ -218,9 +218,7 @@ fun ActivityScreen(
                         IconButton(
                             onClick = {
                                 haptic(ExpressiveHaptic.Reject)
-                                val targets = state.filteredConfirmed.filter { it.id in selectedTxIds }
-                                targets.forEach { viewModel.deleteTransaction(it) }
-                                selectedTxIds = emptySet()
+                                deletingSelected = true
                             },
                             shapes = appIconButtonShapes()
                         ) {
@@ -247,6 +245,39 @@ fun ActivityScreen(
             }
         }
     ) { innerPadding ->
+        val openTx = detailTxId
+        if (openTx != null) {
+            TransactionDetailPage(openTx, state, viewModel, onBack = { detailTxId = null })
+            return@Scaffold
+        }
+        when (page) {
+            ActivityPage.FILTERS -> SearchFiltersPage(
+                state = state,
+                onChange = viewModel::updateFilters,
+                onClear = viewModel::clearFilters,
+                onPickDates = { showDatePicker = true },
+                onBack = { page = null }
+            )
+            ActivityPage.SOURCES -> TransactionSourcesPage(
+                state = state,
+                onShowSource = { source ->
+                    viewModel.clearFilters()
+                    viewModel.updateFilters { it.copy(sourceFilter = source) }
+                    page = null
+                },
+                onReview = { page = null; subTab = 1 },
+                onPasteSms = { showPasteSmsDialog = true },
+                onBack = { page = null }
+            )
+            ActivityPage.DUPLICATES -> DuplicateReviewPage(
+                state = state,
+                onSkip = viewModel::dismissDetection,
+                onAddAnyway = { editingDetection = it },
+                onBack = { page = null }
+            )
+            null -> Unit
+        }
+        if (page != null) return@Scaffold
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -276,8 +307,9 @@ fun ActivityScreen(
                 when (currentTab) {
                     0 -> TransactionsLedgerTab(
                         state = state,
-                        filtersExpanded = filtersExpanded,
-                        onToggleFilters = { filtersExpanded = !filtersExpanded },
+                        listState = ledgerScroll,
+                        onOpenFilters = { page = ActivityPage.FILTERS },
+                        onOpenSources = { page = ActivityPage.SOURCES },
                         onToggleUncategorized = {
                             viewModel.updateFilters { f -> f.copy(uncategorizedOnly = !f.uncategorizedOnly) }
                         },
@@ -286,19 +318,14 @@ fun ActivityScreen(
                         onAiCategorize = viewModel::aiCategorize,
                         onOpenDatePicker = { showDatePicker = true },
                         onOpenReview = { subTab = 1 },
-                        onPasteSms = { showPasteSmsDialog = true },
                         selectedIds = selectedTxIds,
                         onToggleSelection = { txId ->
                             selectedTxIds = if (txId in selectedTxIds) selectedTxIds - txId else selectedTxIds + txId
                         },
-                        onInspectTx = { inspectingTx = it },
+                        onInspectTx = { detailTxId = it.id },
                         onDeleteTx = { deletingTx = it },
                         onSearchChange = { q -> viewModel.updateFilters { it.copy(searchQuery = q) } },
                         onTypeFilterChange = { t -> viewModel.updateFilters { it.copy(typeFilter = t) } },
-                        onSortChange = { s -> viewModel.updateFilters { it.copy(sortOption = s) } },
-                        onAccountFilterChange = { id -> viewModel.updateFilters { it.copy(accountFilterId = id) } },
-                        onSourceFilterChange = { src -> viewModel.updateFilters { it.copy(sourceFilter = src) } },
-                        onTagFilterChange = { tag -> viewModel.updateFilters { it.copy(tagFilter = if (it.tagFilter == tag) null else tag) } },
                         onClearFilters = { viewModel.clearFilters() },
                         onCreateExpense = { creatingType = TransactionType.EXPENSE }
                     )
@@ -314,7 +341,8 @@ fun ActivityScreen(
                             haptic(ExpressiveHaptic.Tap)
                             viewModel.dismissDetection(det)
                         },
-                        onCategorizeTx = { inspectingTx = it },
+                        onCategorizeTx = { filingTx = it },
+                        onOpenDuplicates = { page = ActivityPage.DUPLICATES },
                         onMarkAsTransfer = { tx ->
                             haptic(ExpressiveHaptic.Confirm)
                             viewModel.categorizeTransaction(tx, null, TransactionType.TRANSFER)
@@ -337,7 +365,7 @@ fun ActivityScreen(
 
                     else -> PersonDebtsTab(
                         state = state,
-                        onAddDebt = { iouPrefillTx = null; showAddDebtDialog = true },
+                        onAddDebt = { showAddDebtDialog = true },
                         onSettleDebt = { settlingDebt = it },
                         onDeleteDebt = { deletingDebt = it }
                     )
@@ -348,8 +376,8 @@ fun ActivityScreen(
 
     if (showDatePicker) {
         val pickerState = rememberDateRangePickerState(
-            initialSelectedStartDateMillis = state.filters.startDateMillis,
-            initialSelectedEndDateMillis = state.filters.endDateMillis
+            initialSelectedStartDateMillis = state.filters.startDateMillis?.let(DateUtils::localDayToUtc),
+            initialSelectedEndDateMillis = state.filters.endDateMillis?.let(DateUtils::localDayToUtc)
         )
         DatePickerDialog(
             onDismissRequest = { showDatePicker = false },
@@ -358,8 +386,9 @@ fun ActivityScreen(
                     onClick = {
                         viewModel.updateFilters {
                             it.copy(
-                                startDateMillis = pickerState.selectedStartDateMillis,
-                                endDateMillis = pickerState.selectedEndDateMillis?.let { end -> end + 86_399_999L }
+                                startDateMillis = pickerState.selectedStartDateMillis?.let { day -> DateUtils.utcDayToLocal(day) },
+                                endDateMillis = (pickerState.selectedEndDateMillis ?: pickerState.selectedStartDateMillis)
+                                    ?.let { day -> DateUtils.utcDayToLocal(day + 86_400_000L) - 1L }
                             )
                         }
                         showDatePicker = false
@@ -400,217 +429,18 @@ fun ActivityScreen(
         }
     }
 
-    inspectingTx?.let { tx ->
-        val categoriesById = remember(state.categories) { state.categories.associateBy { it.id } }
-        val accountsById = remember(state.accounts) { state.accounts.associateBy { it.id } }
-        val cardsById = remember(state.creditCards) { state.creditCards.associateBy { it.id } }
-        ModalBottomSheet(
-            onDismissRequest = { inspectingTx = null },
-            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-            dragHandle = { BottomSheetDefaults.DragHandle() }
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 20.dp)
-                    .padding(bottom = 28.dp)
-                    .navigationBarsPadding(),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            tx.merchant.ifBlank { categoriesById[tx.categoryId]?.name ?: tx.type },
-                            style = MaterialTheme.typography.headlineSmallEmphasized
-                        )
-                        Text(
-                            DateUtils.formatDateTime(tx.timestampMillis),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                    AmountText(
-                        paise = if (tx.type == TransactionType.EXPENSE.name) -tx.amountPaise else tx.amountPaise,
-                        masked = state.prefs.hideBalances,
-                        style = ExpressiveTextStyles.numeralMedium
-                    )
-                }
-
-                if (tx.source != TransactionSource.MANUAL.name || tx.categoryId == null) {
-                    val activeCats = remember(state.categories) { state.categories.filter { !it.isArchived } }
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text(
-                            text = if (tx.categoryId == null) "PICK CATEGORY TO FILE THIS" else "RE-FILE UNDER CATEGORY",
-                            style = ExpressiveTextStyles.eyebrow,
-                            color = MaterialTheme.colorScheme.primary
-                        )
-                        Row(
-                            modifier = Modifier.horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            FilterChip(
-                                selected = tx.type == TransactionType.TRANSFER.name,
-                                onClick = {
-                                    haptic(ExpressiveHaptic.Confirm)
-                                    viewModel.categorizeTransaction(tx, null, TransactionType.TRANSFER)
-                                    inspectingTx = null
-                                },
-                                label = { Text("Transfer") },
-                                shape = CircleShape
-                            )
-                            // Lent / borrowed / settlement work in either direction (money in or out).
-                            activeCats.filter { it.accountingRole == CategoryAccountingRole.TRANSFER.name }.forEach { cat ->
-                                FilterChip(
-                                    selected = tx.categoryId == cat.id,
-                                    onClick = {
-                                        haptic(ExpressiveHaptic.Confirm)
-                                        viewModel.categorizeTransaction(tx, cat, TransactionType.TRANSFER)
-                                        inspectingTx = null
-                                    },
-                                    label = { Text(cat.name) },
-                                    shape = CircleShape
-                                )
-                            }
-                            activeCats.filter { it.type == CategoryType.EXPENSE.name && it.accountingRole != CategoryAccountingRole.TRANSFER.name }.forEach { cat ->
-                                FilterChip(
-                                    selected = tx.categoryId == cat.id,
-                                    onClick = {
-                                        haptic(ExpressiveHaptic.Confirm)
-                                        viewModel.categorizeTransaction(tx, cat, TransactionType.EXPENSE)
-                                        inspectingTx = null
-                                    },
-                                    label = { Text(cat.name) },
-                                    shape = CircleShape
-                                )
-                            }
-                        }
-                        if (tx.source != TransactionSource.MANUAL.name) {
-                            Row(
-                                modifier = Modifier.horizontalScroll(rememberScrollState()),
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                activeCats.filter { it.type == CategoryType.INCOME.name }.forEach { cat ->
-                                    val asType = if (cat.id == "cat_refund") TransactionType.REFUND else TransactionType.INCOME
-                                    FilterChip(
-                                        selected = tx.categoryId == cat.id,
-                                        onClick = {
-                                            haptic(ExpressiveHaptic.Confirm)
-                                            viewModel.categorizeTransaction(tx, cat, asType)
-                                            inspectingTx = null
-                                        },
-                                        label = { Text(cat.name) },
-                                        shape = CircleShape
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-
-                Column(verticalArrangement = Arrangement.spacedBy(ListStyle.Segmented.gap)) {
-                    val accountName = accountsById[tx.accountId]?.name
-                        ?: cardsById[tx.creditCardId]?.let { "${it.bankName} ${it.nickname}" }
-                        ?: "Unspecified"
-                    val txSplits = state.splitsByTxId[tx.id].orEmpty()
-                    val catSummary = if (txSplits.isNotEmpty()) {
-                        txSplits.joinToString(", ") { s ->
-                            val cName = categoriesById[s.categoryId]?.name ?: "Other"
-                            "$cName (${MoneyFormatter.formatCompactPaise(s.amountPaise)})"
-                        }
-                    } else {
-                        categoriesById[tx.categoryId]?.name ?: "Uncategorized"
-                    }
-                    val tagsLabel = tx.parsedTags().takeIf { it.isNotEmpty() }?.joinToString(" ") { "#$it" }
-                    val rows = listOfNotNull(
-                        "Type" to tx.type,
-                        "Account / Card" to accountName,
-                        (if (txSplits.isNotEmpty()) "Split Categories" else "Category") to catSummary,
-                        tagsLabel?.let { "Tags" to it },
-                        "Payment Method" to tx.paymentMethod,
-                        "Source" to tx.source,
-                        tx.notes.takeIf { it.isNotBlank() }?.let { "Notes" to it }
-                    )
-                    rows.forEachIndexed { idx, (k, v) ->
-                        ExpressiveSegmentedItem(
-                            index = idx,
-                            count = rows.size,
-                            headline = v,
-                            overline = k.uppercase(),
-                            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
-                        )
-                    }
-                }
-
-                EncryptedReceiptAndWarrantyBlock(
-                    receiptUri = tx.receiptUri,
-                    warrantyUntilMillis = tx.warrantyUntilMillis
-                )
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    androidx.compose.material3.FilledTonalButton(
-                        onClick = {
-                            haptic(ExpressiveHaptic.Confirm)
-                            viewModel.duplicateTransaction(tx)
-                            inspectingTx = null
-                        },
-                        shapes = appButtonShapes(),
-                        modifier = Modifier.weight(1f).heightIn(min = 48.dp)
-                    ) {
-                        Text("Duplicate")
-                    }
-                    androidx.compose.material3.FilledTonalButton(
-                        onClick = {
-                            iouPrefillTx = tx
-                            inspectingTx = null
-                            showAddDebtDialog = true
-                        },
-                        shapes = appButtonShapes(),
-                        modifier = Modifier.weight(1f).heightIn(min = 48.dp)
-                    ) {
-                        Text("Track IOU")
-                    }
-                }
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    Button(
-                        onClick = {
-                            editingTx = tx
-                            inspectingTx = null
-                        },
-                        shapes = appButtonShapes(),
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        Icon(Icons.Filled.Edit, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text("Edit")
-                    }
-                    OutlinedButton(
-                        onClick = {
-                            deletingTx = tx
-                            inspectingTx = null
-                        },
-                        shapes = appButtonShapes(),
-                        colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        Icon(Icons.Filled.Delete, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text("Delete")
-                    }
-                }
-            }
-        }
+    filingTx?.let { tx ->
+        CategoryPickerSheet(
+            categories = state.categories.filter { !it.isArchived },
+            selectedId = tx.categoryId,
+            noneLabel = "Transfer, not spending or income",
+            onSelect = { cat ->
+                haptic(ExpressiveHaptic.Confirm)
+                viewModel.fileUnder(tx, cat)
+                filingTx = null
+            },
+            onDismiss = { filingTx = null }
+        )
     }
 
     creatingType?.let { type ->
@@ -631,46 +461,23 @@ fun ActivityScreen(
                 viewModel.saveTransaction(tx, splits)
                 creatingType = null
             },
+            hideBalances = state.prefs.hideBalances,
+            onCreateCategory = viewModel::saveCategory,
             onDismiss = { creatingType = null }
         )
     }
 
-    editingTx?.let { tx ->
-        TransactionEditorSheet(
-            initialTransaction = tx,
-            accounts = state.accounts,
-            creditCards = state.creditCards,
-            categories = state.categories,
-            recentTransactions = state.allTransactions,
-            initialSplits = state.splitsByTxId[tx.id].orEmpty(),
-            onSave = { updated ->
-                haptic(ExpressiveHaptic.Confirm)
-                viewModel.saveTransaction(updated)
-                editingTx = null
-            },
-            onSaveWithSplits = { updated, splits ->
-                haptic(ExpressiveHaptic.Confirm)
-                viewModel.saveTransaction(updated, splits)
-                editingTx = null
-            },
-            onDismiss = { editingTx = null }
-        )
-    }
-
     if (showAddDebtDialog) {
-        val prefill = iouPrefillTx
-        val defaultDir = if (prefill?.type == TransactionType.INCOME.name) DebtDirection.BORROWED else DebtDirection.LENT
         AddPersonDebtDialog(
-            initialPersonName = prefill?.merchant.orEmpty(),
-            initialAmountPaise = prefill?.amountPaise ?: 0L,
-            initialDirection = defaultDir,
-            linkedTransactionId = prefill?.id,
+            initialPersonName = "",
+            initialAmountPaise = 0L,
+            initialDirection = DebtDirection.LENT,
+            linkedTransactionId = null,
             onSave = { person, dir, amt, due, linkedId, note ->
                 viewModel.savePersonDebt(person, dir, amt, due, linkedId, note)
                 showAddDebtDialog = false
-                iouPrefillTx = null
             },
-            onDismiss = { showAddDebtDialog = false; iouPrefillTx = null }
+            onDismiss = { showAddDebtDialog = false }
         )
     }
 
@@ -697,10 +504,24 @@ fun ActivityScreen(
         )
     }
 
+    if (deletingSelected) {
+        val targets = state.allTransactions.filter { it.id in selectedTxIds }
+        ConfirmDestructiveDialog(
+            title = if (targets.size == 1) "Delete 1 transaction?" else "Delete ${targets.size} transactions?",
+            message = "They leave your ledger, and your balances and totals update.",
+            onConfirm = {
+                targets.forEach { viewModel.deleteTransaction(it) }
+                selectedTxIds = emptySet()
+                deletingSelected = false
+            },
+            onDismiss = { deletingSelected = false }
+        )
+    }
+
     deletingTx?.let { tx ->
         ConfirmDestructiveDialog(
             title = "Delete transaction",
-            message = "Remove '${tx.merchant.ifBlank { tx.type }}' from your ledger? Reconciled balances remain protected.",
+            message = "Remove '${tx.merchant.ifBlank { tx.type }}' from your ledger? Your balances and totals update.",
             onConfirm = {
                 viewModel.deleteTransaction(tx)
                 deletingTx = null
@@ -712,7 +533,7 @@ fun ActivityScreen(
     deletingCategory?.let { cat ->
         ConfirmDestructiveDialog(
             title = "Remove category",
-            message = "Archive '${cat.name}'? Existing transactions stay untouched.",
+            message = "Remove '${cat.name}'? Existing transactions stay untouched.",
             onConfirm = {
                 viewModel.deleteCategory(cat)
                 deletingCategory = null
@@ -834,32 +655,30 @@ fun ActivityScreen(
 @Composable
 private fun TransactionsLedgerTab(
     state: ActivityUiState,
-    filtersExpanded: Boolean,
-    onToggleFilters: () -> Unit,
+    listState: androidx.compose.foundation.lazy.LazyListState,
+    onOpenFilters: () -> Unit,
+    onOpenSources: () -> Unit,
     onToggleUncategorized: () -> Unit,
     aiCategorizing: Boolean,
     aiProgress: AiCategorizeProgress?,
     onAiCategorize: () -> Unit,
     onOpenDatePicker: () -> Unit,
     onOpenReview: () -> Unit,
-    onPasteSms: () -> Unit,
     selectedIds: Set<String>,
     onToggleSelection: (String) -> Unit,
     onInspectTx: (TransactionEntity) -> Unit,
     onDeleteTx: (TransactionEntity) -> Unit,
     onSearchChange: (String) -> Unit,
     onTypeFilterChange: (TransactionType?) -> Unit,
-    onSortChange: (TransactionSortOption) -> Unit,
-    onAccountFilterChange: (String?) -> Unit,
-    onSourceFilterChange: (TransactionSource?) -> Unit = {},
-    onTagFilterChange: (String?) -> Unit,
     onClearFilters: () -> Unit,
     onCreateExpense: () -> Unit
 ) {
     val categoriesById = remember(state.categories) { state.categories.associateBy { it.id } }
-    val groupedByYear = remember(state.filteredConfirmed) {
+    // Sorted by amount, days would break the order, so the list is flat and each row carries its date.
+    val byAmount = state.filters.sortOption == TransactionSortOption.AMOUNT_DESC || state.filters.sortOption == TransactionSortOption.AMOUNT_ASC
+    val groupedByYear = remember(state.filteredConfirmed, byAmount) {
         state.filteredConfirmed.groupBy { tx ->
-            Calendar.getInstance().apply { timeInMillis = tx.timestampMillis }.get(Calendar.YEAR)
+            if (byAmount) 0 else Calendar.getInstance().apply { timeInMillis = tx.timestampMillis }.get(Calendar.YEAR)
         }
     }
     val selectedMonthLabel = remember(state.filteredConfirmed) {
@@ -879,6 +698,7 @@ private fun TransactionsLedgerTab(
     }
 
     LazyColumn(
+        state = listState,
         modifier = Modifier
             .fillMaxSize()
             .testTag("activity_transaction_list"),
@@ -906,8 +726,9 @@ private fun TransactionsLedgerTab(
                     )
                 }
                 StitchTextAction(
-                    text = "Paste SMS",
-                    onClick = onPasteSms
+                    text = "Sources",
+                    onClick = onOpenSources,
+                    testTag = "activity_sources"
                 )
             }
         }
@@ -1015,9 +836,10 @@ private fun TransactionsLedgerTab(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 FilterChip(
-                    selected = filtersExpanded || state.filters.typeFilter != null || state.filters.accountFilterId != null,
-                    onClick = onToggleFilters,
-                    label = { Text("Filters") },
+                    selected = state.filters.activeCount() > 0,
+                    onClick = onOpenFilters,
+                    label = { Text(if (state.filters.activeCount() > 0) "Filters (${state.filters.activeCount()})" else "Filters") },
+                    modifier = Modifier.testTag("activity_filters"),
                     leadingIcon = { Icon(Icons.Filled.FilterList, contentDescription = null, modifier = Modifier.size(16.dp)) },
                     shape = CircleShape
                 )
@@ -1041,12 +863,7 @@ private fun TransactionsLedgerTab(
                     leadingIcon = { Icon(Icons.Filled.DateRange, contentDescription = null, modifier = Modifier.size(16.dp)) },
                     shape = CircleShape
                 )
-                if (state.filters.typeFilter != null || state.filters.accountFilterId != null ||
-                    state.filters.sourceFilter != null ||
-                    state.filters.tagFilter != null ||
-                    state.filters.uncategorizedOnly || state.filters.startDateMillis != null ||
-                    state.filters.searchQuery.isNotBlank()
-                ) {
+                if (state.filters.activeCount() > 0) {
                     FilterChip(
                         selected = false,
                         onClick = onClearFilters,
@@ -1057,97 +874,6 @@ private fun TransactionsLedgerTab(
                         ),
                         shape = CircleShape
                     )
-                }
-            }
-        }
-
-        item {
-            ExpandableSection(visible = filtersExpanded) {
-                Surface(
-                    shape = RoundedCornerShape(16.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainerLow,
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Column(
-                        modifier = Modifier.padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        Text("TRANSACTION TYPE", style = StitchTextStyles.eyebrow, color = MaterialTheme.colorScheme.primary)
-                        val typeOptions = listOf(ConnectedGroupOption<TransactionType?>(null, "All")) +
-                            listOf(TransactionType.EXPENSE, TransactionType.INCOME, TransactionType.TRANSFER).map {
-                                ConnectedGroupOption<TransactionType?>(it, it.label)
-                            }
-                        ExpressiveConnectedButtonGroup(
-                            options = typeOptions,
-                            selected = state.filters.typeFilter,
-                            onSelect = onTypeFilterChange
-                        )
-                        Text("SORT ORDER", style = StitchTextStyles.eyebrow, color = MaterialTheme.colorScheme.primary)
-                        ExpressiveConnectedButtonGroup(
-                            options = TransactionSortOption.entries.map { ConnectedGroupOption(it, it.label) },
-                            selected = state.filters.sortOption,
-                            onSelect = onSortChange
-                        )
-                        Text("SOURCE", style = StitchTextStyles.eyebrow, color = MaterialTheme.colorScheme.primary)
-                        Row(
-                            modifier = Modifier.horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            FilterChip(
-                                selected = state.filters.sourceFilter == null,
-                                onClick = { onSourceFilterChange(null) },
-                                label = { Text("All sources") },
-                                shape = CircleShape
-                            )
-                            TransactionSource.entries.forEach { src ->
-                                FilterChip(
-                                    selected = state.filters.sourceFilter == src,
-                                    onClick = { onSourceFilterChange(if (state.filters.sourceFilter == src) null else src) },
-                                    label = { Text(src.label) },
-                                    shape = CircleShape
-                                )
-                            }
-                        }
-                        if (state.accounts.isNotEmpty()) {
-                            Text("ACCOUNT", style = StitchTextStyles.eyebrow, color = MaterialTheme.colorScheme.primary)
-                            Row(
-                                modifier = Modifier.horizontalScroll(rememberScrollState()),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                FilterChip(
-                                    selected = state.filters.accountFilterId == null,
-                                    onClick = { onAccountFilterChange(null) },
-                                    label = { Text("All accounts") },
-                                    shape = CircleShape
-                                )
-                                state.accounts.filter { !it.isArchived }.forEach { acct ->
-                                    FilterChip(
-                                        selected = state.filters.accountFilterId == acct.id,
-                                        onClick = { onAccountFilterChange(acct.id) },
-                                        label = { Text(acct.name) },
-                                        shape = CircleShape
-                                    )
-                                }
-                            }
-                        }
-                        if (state.availableTags.isNotEmpty()) {
-                            Text("TAGS", style = StitchTextStyles.eyebrow, color = MaterialTheme.colorScheme.primary)
-                            Row(
-                                modifier = Modifier.horizontalScroll(rememberScrollState()),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                state.availableTags.forEach { tag ->
-                                    FilterChip(
-                                        selected = state.filters.tagFilter == tag,
-                                        onClick = { onTagFilterChange(tag) },
-                                        label = { Text("#$tag") },
-                                        shape = CircleShape
-                                    )
-                                }
-                            }
-                        }
-                    }
                 }
             }
         }
@@ -1165,7 +891,7 @@ private fun TransactionsLedgerTab(
             }
         } else {
             groupedByYear.forEach { (year, yearTxs) ->
-                item(key = "year_$year") {
+                if (!byAmount) item(key = "year_$year") {
                     Text(
                         text = year.toString(),
                         style = StitchTextStyles.eyebrow,
@@ -1175,18 +901,10 @@ private fun TransactionsLedgerTab(
                             .testTag("activity_year_header_$year")
                     )
                 }
-                yearTxs.groupBy { DateUtils.formatDayMonth(it.timestampMillis) }
+                yearTxs.groupBy { if (byAmount) "" else DateUtils.formatDayMonth(it.timestampMillis) }
                     .forEach { (dateHeader, dayTxs) ->
-                        item(key = "header_${year}_$dateHeader") {
-                            Column {
-                                Text(
-                                    text = dateHeader.uppercase(),
-                                    style = StitchTextStyles.eyebrow,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.padding(top = 6.dp, bottom = 4.dp, start = 2.dp)
-                                )
-                                StitchHairline()
-                            }
+                        if (!byAmount) item(key = "header_${year}_$dateHeader") {
+                            DayHeader(dayLabel(dayTxs.first().timestampMillis), dayNetPaise(dayTxs), state.prefs.hideBalances)
                         }
                         dayTxs.forEach { tx ->
                             item(key = "tx_${tx.id}") {
@@ -1194,18 +912,16 @@ private fun TransactionsLedgerTab(
                                 val splits = state.splitsByTxId[tx.id].orEmpty()
                                 val tags = tx.parsedTags()
                                 val isSelected = tx.id in selectedIds
-                                val signed = if (tx.type == TransactionType.EXPENSE.name) -tx.amountPaise else tx.amountPaise
-                                val needsCategoryLabel = cat == null &&
-                                    splits.isEmpty() &&
-                                    tx.type != TransactionType.TRANSFER.name &&
-                                    tx.type != TransactionType.REVERSAL.name
+                                val signed = tx.signedPaise()
+                                val needsCategoryLabel = splits.isEmpty() && tx.needsCategory()
                                 val extras = buildList {
+                                    if (tx.status == TransactionStatus.REVERSED.name) add("Reversed")
                                     if (splits.isNotEmpty()) add("Split ×${splits.size}")
                                     if (tags.isNotEmpty()) add(tags.take(2).joinToString(" ") { "#$it" })
                                     if (!tx.receiptUri.isNullOrBlank()) add("Receipt")
                                     tx.warrantyUntilMillis?.let { add("Warranty") }
                                 }.joinToString(" · ")
-                                val baseSupport = "${if (needsCategoryLabel) "Pick category" else (cat?.name ?: tx.paymentMethod)} · ${DateUtils.formatFriendlyDateTime(tx.timestampMillis)}"
+                                val baseSupport = "${if (needsCategoryLabel) "Pick category" else (cat?.name ?: typeOf(tx).label)} · ${if (byAmount) DateUtils.formatShortDate(tx.timestampMillis) else DateUtils.formatDateTime(tx.timestampMillis).substringAfter(", ")}"
                                 SwipeToRevealRow(onDelete = { onDeleteTx(tx) }) {
                                     Row(
                                         modifier = Modifier
@@ -1273,6 +989,7 @@ private fun ReviewQueueTab(
     onCategorizeTx: (TransactionEntity) -> Unit,
     onMarkAsTransfer: (TransactionEntity) -> Unit,
     onConfirmPendingTx: (TransactionEntity) -> Unit,
+    onOpenDuplicates: () -> Unit,
     onPasteSms: () -> Unit
 ) {
     LazyColumn(
@@ -1291,7 +1008,18 @@ private fun ReviewQueueTab(
                 )
             }
         } else {
-            itemsIndexed(state.pendingDetections, key = { _, d -> d.id }) { _, det ->
+            val duplicates = state.pendingDetections.count { it.matchedDuplicateTxId != null }
+            if (duplicates > 0) item(key = "duplicates") {
+                StitchListRow(
+                    title = if (duplicates == 1) "1 possible duplicate" else "$duplicates possible duplicates",
+                    supporting = "Check these first so nothing is counted twice.",
+                    onClick = onOpenDuplicates,
+                    showBottomDivider = true,
+                    modifier = Modifier.testTag("review_duplicates"),
+                    trailing = { StitchChevron() }
+                )
+            }
+            itemsIndexed(state.pendingDetections.filter { it.matchedDuplicateTxId == null }, key = { _, d -> d.id }) { _, det ->
                 Card(
                     shape = ExpressiveShapes.CardLarge,
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)
@@ -1472,8 +1200,6 @@ private fun CategoriesManagerTab(
     onDeleteRule: (String) -> Unit
 ) {
     val active = remember(categories) { categories.filter { !it.isArchived } }
-    val expenseCats = remember(active) { active.filter { it.type == CategoryType.EXPENSE.name } }
-    val incomeCats = remember(active) { active.filter { it.type == CategoryType.INCOME.name } }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -1499,73 +1225,23 @@ private fun CategoriesManagerTab(
                 onDeleteRule = onDeleteRule
             )
         }
-        if (expenseCats.isNotEmpty()) {
-            item {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("EXPENSE CATEGORIES", style = ExpressiveTextStyles.eyebrow, color = MaterialTheme.colorScheme.primary)
-                    Column(verticalArrangement = Arrangement.spacedBy(ListStyle.Segmented.gap)) {
-                        expenseCats.forEachIndexed { idx, cat ->
-                            ExpressiveSegmentedItem(
-                                index = idx,
-                                count = expenseCats.size,
-                                headline = cat.name,
-                                leading = {
-                                    ExpressiveShapeSeat(
-                                        seed = cat.name,
-                                        containerColor = Color(cat.colorHex).copy(alpha = 0.16f),
-                                        contentColor = Color(cat.colorHex),
-                                        size = 40.dp
-                                    ) {
-                                        Icon(categoryIconForName(cat.iconName), contentDescription = null, modifier = Modifier.size(18.dp))
-                                    }
-                                },
-                                trailing = {
-                                    if (!cat.isDefault) {
-                                        IconButton(onClick = { onDeleteCategory(cat) }, shapes = appIconButtonShapes()) {
-                                            Icon(Icons.Filled.Delete, contentDescription = "Archive ${cat.name}")
-                                        }
-                                    } else {
-                                        ProvenanceBadge("Default")
-                                    }
-                                }
-                            )
+        items(groupCategories(active)) { (name, list) ->
+            Column {
+                StitchGroupLabel(name)
+                list.forEach { cat ->
+                    StitchListRow(
+                        title = cat.name,
+                        showBottomDivider = true,
+                        leading = {
+                            Icon(categoryIconForName(cat.iconName), contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(20.dp))
+                        },
+                        trailing = {
+                            if (cat.isDefault) StitchTag("Built in", MaterialTheme.colorScheme.onSurfaceVariant)
+                            else IconButton(onClick = { onDeleteCategory(cat) }, shapes = appIconButtonShapes()) {
+                                Icon(Icons.Filled.Delete, contentDescription = "Remove ${cat.name}")
+                            }
                         }
-                    }
-                }
-            }
-        }
-        if (incomeCats.isNotEmpty()) {
-            item {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("INCOME CATEGORIES", style = ExpressiveTextStyles.eyebrow, color = MaterialTheme.colorScheme.primary)
-                    Column(verticalArrangement = Arrangement.spacedBy(ListStyle.Segmented.gap)) {
-                        incomeCats.forEachIndexed { idx, cat ->
-                            ExpressiveSegmentedItem(
-                                index = idx,
-                                count = incomeCats.size,
-                                headline = cat.name,
-                                leading = {
-                                    ExpressiveShapeSeat(
-                                        seed = cat.name,
-                                        containerColor = Color(cat.colorHex).copy(alpha = 0.16f),
-                                        contentColor = Color(cat.colorHex),
-                                        size = 40.dp
-                                    ) {
-                                        Icon(categoryIconForName(cat.iconName), contentDescription = null, modifier = Modifier.size(18.dp))
-                                    }
-                                },
-                                trailing = {
-                                    if (!cat.isDefault) {
-                                        IconButton(onClick = { onDeleteCategory(cat) }, shapes = appIconButtonShapes()) {
-                                            Icon(Icons.Filled.Delete, contentDescription = "Archive ${cat.name}")
-                                        }
-                                    } else {
-                                        ProvenanceBadge("Default")
-                                    }
-                                }
-                            )
-                        }
-                    }
+                    )
                 }
             }
         }
