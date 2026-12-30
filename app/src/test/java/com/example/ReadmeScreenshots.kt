@@ -5,6 +5,10 @@ import android.content.Context
 import android.graphics.Bitmap
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
@@ -95,16 +99,16 @@ class ReadmeScreenshots {
 
     @Test fun insights() {
         val vm = InsightsViewModel(repo, prefs, com.example.data.ai.ByokAiService())
-        shoot("insights", content = { InsightsScreen(viewModel = vm, onOpenAiSettings = {}) })
+        shoot("insights", content = { InsightsScreen(viewModel = vm) })
     }
 
     @Test fun planningCards() {
         val vm = PlanningViewModel(repo, prefs)
-        shoot("planning-cards", content = { PlanningScreen(viewModel = vm) }) { compose.onNodeWithText("Cards").performClick() }
+        shoot("planning-cards", content = { PlanningScreen(viewModel = vm) }) { compose.onNodeWithTag("planning_hub").performScrollToNode(hasText("utilization", substring = true)); compose.onAllNodes(hasText("utilization", substring = true)).onFirst().performClick() }
     }
 
     @Test fun planningLoans() {
         val vm = PlanningViewModel(repo, prefs)
-        shoot("planning-loans", content = { PlanningScreen(viewModel = vm) }) { compose.onNodeWithText("Loans").performClick() }
+        shoot("planning-loans", content = { PlanningScreen(viewModel = vm) }) { compose.onNodeWithTag("planning_hub").performScrollToNode(hasText("EMI ", substring = true)); compose.onAllNodes(hasText("EMI ", substring = true)).onFirst().performClick() }
     }
 }

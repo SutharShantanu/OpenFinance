@@ -7,57 +7,24 @@ import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.ui.Alignment
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.MenuOpen
-import androidx.compose.material.icons.filled.Menu
-import androidx.compose.material3.Badge
-import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.NavigationBarDefaults
-import androidx.compose.material3.NavigationItemIconPosition
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.ShortNavigationBar
-import androidx.compose.material3.ShortNavigationBarArrangement
-import androidx.compose.material3.ShortNavigationBarDefaults
-import androidx.compose.material3.ShortNavigationBarItem
-import androidx.compose.material3.Text
-import androidx.compose.material3.WideNavigationRail
-import androidx.compose.material3.WideNavigationRailDefaults
-import androidx.compose.material3.WideNavigationRailItem
-import androidx.compose.material3.WideNavigationRailValue
-import androidx.compose.material3.rememberWideNavigationRailState
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
@@ -75,12 +42,15 @@ import com.example.ui.AppLockOverlay
 import com.example.ui.OpenFinanceViewModelFactory
 import com.example.ui.navigation.OpenFinanceRoute
 import com.example.ui.navigation.TOP_LEVEL_DESTINATIONS
+import com.example.ui.components.LocalStitchShell
+import com.example.ui.components.StitchBottomNav
+import com.example.ui.components.StitchShellActions
+import com.example.ui.components.StitchSideRail
 import com.example.ui.screens.activity.ActivityScreen
 import com.example.ui.screens.activity.ActivityViewModel
 import com.example.ui.screens.home.HomeScreen
 import com.example.ui.screens.home.HomeViewModel
 import com.example.ui.screens.insights.AiChatBottomSheet
-import com.example.ui.screens.insights.FloatingAiButton
 import com.example.ui.screens.insights.InsightsScreen
 import com.example.ui.screens.insights.InsightsViewModel
 import com.example.ui.screens.planning.PlanningScreen
@@ -89,9 +59,7 @@ import com.example.ui.screens.settings.SettingsScreen
 import com.example.ui.screens.settings.SettingsViewModel
 import com.example.ui.theme.ExpressiveHaptic
 import com.example.ui.theme.ExpressiveMotion
-import com.example.ui.theme.ExpressiveTextStyles
 import com.example.ui.theme.OpenFinanceTheme
-import com.example.ui.theme.appIconButtonShapes
 import com.example.ui.theme.rememberHaptics
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -326,6 +294,11 @@ class MainActivity : ComponentActivity() {
                                 (application as? OpenFinanceApp)?.appScope?.launch {
                                     activeContainer.preferencesRepository.setOnboardingCompleted(true)
                                 }
+                            },
+                            onToggleTheme = {
+                                (application as? OpenFinanceApp)?.appScope?.launch {
+                                    activeContainer.preferencesRepository.setThemeMode(if (darkTheme) ThemeMode.LIGHT else ThemeMode.DARK)
+                                }
                             }
                         )
                         com.example.ui.ReleaseSheetsHost(activeContainer.preferencesRepository)
@@ -351,30 +324,19 @@ private fun OpenFinanceMainShell(
     pendingDetectionCount: Int,
     pendingRoute: String? = null,
     onConsumedRoute: () -> Unit = {},
-    onCompleteOnboarding: () -> Unit = {}
+    onCompleteOnboarding: () -> Unit = {},
+    onToggleTheme: () -> Unit = {}
 ) {
     val navController = rememberNavController()
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentDestination = backStackEntry?.destination
     var openAiInSettings by remember { mutableStateOf(false) }
     var openSalaryInSettings by remember { mutableStateOf(false) }
-    var settingsInSalary by remember { mutableStateOf(false) }
+    var openIousInActivity by remember { mutableStateOf(false) }
     var showOnboardingGuide by remember { mutableStateOf(false) }
     var showAiChat by remember { mutableStateOf(false) }
-    var activityFabExpanded by remember { mutableStateOf(false) }
-    var activityFabIsMenu by remember { mutableStateOf(true) }
-    var planningHasFab by remember { mutableStateOf(true) }
     val sharedInsightsVm: InsightsViewModel = viewModel(factory = factory)
     val aiState by sharedInsightsVm.uiState.collectAsStateWithLifecycle()
-    val isOnActivity = currentDestination?.hasRoute(OpenFinanceRoute.Activity::class) == true
-    val isOnPlanning = currentDestination?.hasRoute(OpenFinanceRoute.Planning::class) == true
-    val isOnSettings = currentDestination?.hasRoute(OpenFinanceRoute.Settings::class) == true
-    LaunchedEffect(isOnActivity) {
-        if (!isOnActivity) activityFabExpanded = false
-    }
-    LaunchedEffect(isOnSettings) {
-        if (!isOnSettings) settingsInSalary = false
-    }
     val shouldAutoShowOnboarding = aiState.hasLoadedData &&
         !aiState.prefs.onboardingCompleted &&
         aiState.accountSummaries.isEmpty() &&
@@ -383,22 +345,8 @@ private fun OpenFinanceMainShell(
     LaunchedEffect(shouldAutoShowOnboarding) {
         if (shouldAutoShowOnboarding) showOnboardingGuide = true
     }
-    val aiFabBottomPadding by animateDpAsState(
-        targetValue = when {
-            isOnActivity && activityFabIsMenu -> 104.dp
-            isOnActivity || (isOnPlanning && planningHasFab) -> 88.dp
-            else -> 16.dp
-        },
-        label = "ai_fab_bottom_padding"
-    )
-    val aiFabEndPadding by animateDpAsState(
-        targetValue = if (isOnActivity && activityFabIsMenu) 32.dp else 16.dp,
-        label = "ai_fab_end_padding"
-    )
     val haptic = rememberHaptics()
-    val railState = rememberWideNavigationRailState(WideNavigationRailValue.Collapsed)
-    val railExpanded = railState.targetValue == WideNavigationRailValue.Expanded
-    val coroutineScope = rememberCoroutineScope()
+    val selectedRoute = TOP_LEVEL_DESTINATIONS.firstOrNull { currentDestination?.hasRoute(it.route::class) == true }?.route
 
     fun navigateTopLevel(route: OpenFinanceRoute) {
         haptic(ExpressiveHaptic.Tap)
@@ -423,126 +371,29 @@ private fun OpenFinanceMainShell(
 
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         val isCompact = maxWidth < 600.dp
-        val isCompactHeight = maxHeight < 500.dp
 
+        CompositionLocalProvider(
+            LocalStitchShell provides StitchShellActions(
+                onOpenAi = {
+                    haptic(ExpressiveHaptic.Tap)
+                    showAiChat = true
+                },
+                aiBusy = aiState.aiLoading,
+                onToggleTheme = onToggleTheme
+            )
+        ) {
         Scaffold(
             contentWindowInsets = WindowInsets(0, 0, 0, 0),
             containerColor = MaterialTheme.colorScheme.background,
             bottomBar = {
                 if (isCompact) {
-                    ShortNavigationBar(
-                        containerColor = MaterialTheme.colorScheme.surfaceContainer,
-                        contentColor = MaterialTheme.colorScheme.onSurface,
-                        arrangement = ShortNavigationBarArrangement.EqualWeight,
-                        windowInsets = ShortNavigationBarDefaults.windowInsets
-                    ) {
-                        TOP_LEVEL_DESTINATIONS.forEach { dest ->
-                            val selected = currentDestination?.hasRoute(dest.route::class) == true
-                            val showBadge = dest.route == OpenFinanceRoute.Activity && pendingDetectionCount > 0
-                            ShortNavigationBarItem(
-                                selected = selected,
-                                onClick = { navigateTopLevel(dest.route) },
-                                iconPosition = NavigationItemIconPosition.Top,
-                                modifier = Modifier.testTag(dest.testTag),
-                                icon = {
-                                    val iconVec = if (selected) dest.selectedIcon else dest.unselectedIcon
-                                    if (showBadge) {
-                                        BadgedBox(
-                                            badge = {
-                                                Badge(
-                                                    containerColor = MaterialTheme.colorScheme.error,
-                                                    contentColor = MaterialTheme.colorScheme.onError
-                                                ) {
-                                                    Text(if (pendingDetectionCount > 9) "9+" else "$pendingDetectionCount")
-                                                }
-                                            }
-                                        ) {
-                                            Icon(iconVec, contentDescription = null)
-                                        }
-                                    } else {
-                                        Icon(iconVec, contentDescription = null)
-                                    }
-                                },
-                                label = {
-                                    Text(text = dest.label)
-                                }
-                            )
-                        }
-                    }
+                    StitchBottomNav(TOP_LEVEL_DESTINATIONS, selectedRoute, pendingDetectionCount, ::navigateTopLevel)
                 }
             }
         ) { innerPadding ->
             Row(modifier = Modifier.fillMaxSize()) {
                 if (!isCompact) {
-                    WideNavigationRail(
-                        state = railState,
-                        colors = WideNavigationRailDefaults.colors(
-                            containerColor = MaterialTheme.colorScheme.surfaceContainer
-                        ),
-                        arrangement = if (isCompactHeight) {
-                            androidx.compose.foundation.layout.Arrangement.SpaceEvenly
-                        } else {
-                            androidx.compose.foundation.layout.Arrangement.Top
-                        },
-                        header = if (isCompactHeight) {
-                            null
-                        } else {
-                            {
-                                Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
-                                    IconButton(
-                                        onClick = {
-                                            haptic(ExpressiveHaptic.Tap)
-                                            coroutineScope.launch { railState.toggle() }
-                                        },
-                                        shapes = appIconButtonShapes()
-                                    ) {
-                                        Icon(
-                                            imageVector = if (railExpanded) Icons.AutoMirrored.Filled.MenuOpen else Icons.Filled.Menu,
-                                            contentDescription = if (railExpanded) "Collapse navigation rail" else "Expand navigation rail"
-                                        )
-                                    }
-                                    if (railExpanded) {
-                                        Spacer(Modifier.height(6.dp))
-                                        Text(
-                                            text = "OPENFINANCE",
-                                            style = ExpressiveTextStyles.eyebrow,
-                                            color = MaterialTheme.colorScheme.primary,
-                                            modifier = Modifier.padding(horizontal = 4.dp)
-                                        )
-                                    }
-                                }
-                            }
-                        },
-                        modifier = Modifier.fillMaxHeight()
-                    ) {
-                        TOP_LEVEL_DESTINATIONS.forEach { dest ->
-                            val selected = currentDestination?.hasRoute(dest.route::class) == true
-                            val showBadge = dest.route == OpenFinanceRoute.Activity && pendingDetectionCount > 0
-                            WideNavigationRailItem(
-                                selected = selected,
-                                onClick = { navigateTopLevel(dest.route) },
-                                railExpanded = railExpanded,
-                                modifier = Modifier.testTag(dest.testTag),
-                                icon = {
-                                    val iconVec = if (selected) dest.selectedIcon else dest.unselectedIcon
-                                    if (showBadge) {
-                                        BadgedBox(
-                                            badge = {
-                                                Badge {
-                                                    Text(if (pendingDetectionCount > 9) "9+" else "$pendingDetectionCount")
-                                                }
-                                            }
-                                        ) {
-                                            Icon(iconVec, contentDescription = null)
-                                        }
-                                    } else {
-                                        Icon(iconVec, contentDescription = null)
-                                    }
-                                },
-                                label = { Text(dest.label) }
-                            )
-                        }
-                    }
+                    StitchSideRail(TOP_LEVEL_DESTINATIONS, selectedRoute, pendingDetectionCount, ::navigateTopLevel)
                 }
 
                 Box(
@@ -573,29 +424,33 @@ private fun OpenFinanceMainShell(
                             val vm: ActivityViewModel = viewModel(factory = factory)
                             ActivityScreen(
                                 viewModel = vm,
-                                onFabMenuExpandedChange = { activityFabExpanded = it },
-                                onFabIsMenuChange = { activityFabIsMenu = it }
+                                openIous = openIousInActivity,
+                                onConsumedOpenIous = { openIousInActivity = false }
                             )
                         }
                         composable<OpenFinanceRoute.Insights> {
                             InsightsScreen(
                                 viewModel = sharedInsightsVm,
-                                onOpenAiSettings = {
-                                    openAiInSettings = true
-                                    navigateTopLevel(OpenFinanceRoute.Settings)
-                                },
                                 onOpenSalarySettings = {
                                     openSalaryInSettings = true
                                     navigateTopLevel(OpenFinanceRoute.Settings)
                                 },
-                                showFloatingAiButton = false
+                                onOpenPlanning = { navigateTopLevel(OpenFinanceRoute.Planning) }
                             )
                         }
                         composable<OpenFinanceRoute.Planning> {
                             val vm: PlanningViewModel = viewModel(factory = factory)
                             PlanningScreen(
                                 viewModel = vm,
-                                onAddFabVisibleChange = { planningHasFab = it }
+                                epfBalancePaise = aiState.netWorthBreakdown.epfAndPpfPaise,
+                                onOpenIous = {
+                                    openIousInActivity = true
+                                    navigateTopLevel(OpenFinanceRoute.Activity)
+                                },
+                                onOpenSalary = {
+                                    openSalaryInSettings = true
+                                    navigateTopLevel(OpenFinanceRoute.Settings)
+                                }
                             )
                         }
                         composable<OpenFinanceRoute.Settings> {
@@ -606,33 +461,13 @@ private fun OpenFinanceMainShell(
                                 onConsumedAiShortcut = { openAiInSettings = false },
                                 openSalaryImmediately = openSalaryInSettings,
                                 onConsumedSalaryShortcut = { openSalaryInSettings = false },
-                                onSalarySectionVisibleChange = { settingsInSalary = it },
                                 onOpenOnboarding = { showOnboardingGuide = true }
                             )
                         }
                     }
-
-                    androidx.compose.animation.AnimatedVisibility(
-                        visible = !(isOnActivity && activityFabExpanded) &&
-                            !(isOnPlanning && !planningHasFab) &&
-                            !(isOnSettings && settingsInSalary),
-                        enter = fadeIn() + scaleIn(initialScale = 0.85f),
-                        exit = fadeOut() + scaleOut(targetScale = 0.85f),
-                        modifier = Modifier
-                            .align(Alignment.BottomEnd)
-                            .padding(end = aiFabEndPadding, bottom = aiFabBottomPadding)
-                    ) {
-                        FloatingAiButton(
-                            loading = aiState.aiLoading,
-                            hasConversation = aiState.aiChat.isNotEmpty(),
-                            onClick = {
-                                haptic(ExpressiveHaptic.Tap)
-                                showAiChat = true
-                            }
-                        )
-                    }
                 }
             }
+        }
         }
 
         if (showOnboardingGuide) {

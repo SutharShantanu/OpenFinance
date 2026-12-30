@@ -10,6 +10,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.test.assertRangeInfoEquals
 import androidx.compose.ui.test.assertHeightIsAtLeast
@@ -161,7 +163,11 @@ class UiLayoutAndLinkingTest {
             }
         }
         composeRule.waitForIdle()
-        composeRule.onNodeWithText("Loans").performScrollTo().performClick()
+        // Loan rows on the Planning landing page open the Loans section.
+        composeRule.waitUntil(15_000) {
+            runCatching { composeRule.onNodeWithTag("planning_hub").performScrollToNode(hasText("EMI ", substring = true)) }.isSuccess
+        }
+        composeRule.onAllNodesWithText("EMI ", substring = true)[0].performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithText("Link payment").assertDoesNotExist()
         composeRule.onAllNodesWithText("Schedule & prepay simulator")[0].performScrollTo().assertIsDisplayed()

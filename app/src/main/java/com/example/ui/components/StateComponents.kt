@@ -57,12 +57,13 @@ fun OpenFinanceLoadingState(
     ) {
         CircularProgressIndicator(
             color = MaterialTheme.colorScheme.primary,
-            trackColor = MaterialTheme.colorScheme.surfaceContainerHigh
+            trackColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+            strokeWidth = 2.dp
         )
         Spacer(Modifier.height(16.dp))
         Text(
             text = message,
-            style = MaterialTheme.typography.bodyMedium,
+            style = StitchTextStyles.bodyMd,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.Center
         )
@@ -179,42 +180,38 @@ private fun StateCard(
                 .fillMaxWidth()
                 .padding(horizontal = 24.dp, vertical = 28.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+            verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             Icon(
                 imageVector = icon,
                 contentDescription = null,
                 tint = iconTint,
-                modifier = Modifier.size(36.dp)
+                modifier = Modifier.size(32.dp)
             )
             Text(
                 text = title,
-                style = MaterialTheme.typography.titleMedium,
+                style = StitchTextStyles.headlineMd,
                 color = MaterialTheme.colorScheme.onSurface,
                 textAlign = TextAlign.Center,
                 modifier = Modifier.semantics { heading() }
             )
             Text(
                 text = description,
-                style = MaterialTheme.typography.bodyMedium,
+                style = StitchTextStyles.bodyMd,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center
             )
             if (primaryActionLabel != null && onPrimaryAction != null) {
-                Spacer(Modifier.height(4.dp))
-                Button(
-                    onClick = onPrimaryAction,
-                    modifier = Modifier.heightIn(min = 48.dp)
-                ) {
-                    Text(primaryActionLabel)
-                }
+                Spacer(Modifier.height(6.dp))
+                StitchPillButton(text = primaryActionLabel, onClick = onPrimaryAction)
             }
             if (secondaryActionLabel != null && onSecondaryAction != null) {
                 OutlinedButton(
                     onClick = onSecondaryAction,
-                    modifier = Modifier.heightIn(min = 48.dp)
+                    modifier = Modifier.heightIn(min = 48.dp),
+                    shape = RoundedCornerShape(50)
                 ) {
-                    Text(secondaryActionLabel)
+                    Text(secondaryActionLabel, style = StitchTextStyles.labelLg)
                 }
             }
         }

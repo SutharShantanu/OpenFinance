@@ -19,14 +19,11 @@ import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -46,7 +43,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ReceiptLong
-import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.ImportExport
 import androidx.compose.material.icons.filled.Fingerprint
 import androidx.compose.material.icons.filled.CloudDownload
@@ -58,7 +54,6 @@ import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.CreditCard
 import androidx.compose.material.icons.filled.AccountBalance
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Archive
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Close
@@ -66,10 +61,8 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Work
 import androidx.compose.material.icons.filled.Savings
 import androidx.compose.material.icons.filled.Description
-import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Email
-import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Link
 import androidx.compose.material.icons.filled.LinkOff
@@ -77,7 +70,6 @@ import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Restore
-import androidx.compose.material.icons.filled.Science
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Security
@@ -86,17 +78,14 @@ import androidx.compose.material.icons.filled.Sms
 import androidx.compose.material.icons.filled.Sync
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.Warning
-import androidx.compose.material.icons.filled.UploadFile
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -104,14 +93,12 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -128,9 +115,10 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.graphics.asImageBitmap
@@ -140,13 +128,25 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.local.entity.AccountEntity
 import com.example.data.local.entity.BalanceProvenance
 import com.example.data.preferences.AccentPalette
-import com.example.data.preferences.DEFAULT_SUPPORTED_APPS
 import com.example.data.preferences.ThemeMode
-import com.example.domain.engine.AccountBalanceSummary
 import com.example.domain.engine.ParsedTransactionResult
 import com.example.domain.engine.SmsInsightEngine
 import com.example.domain.engine.StatementTextParser
 import com.example.platform.email.GmailStatements
+import com.example.ui.components.StitchChevron
+import com.example.ui.components.StitchDot
+import com.example.ui.components.StitchHairline
+import com.example.ui.components.StitchListRow
+import com.example.ui.components.StitchMasthead
+import com.example.ui.components.StitchPillButton
+import com.example.ui.components.StitchSearchField
+import com.example.ui.components.StitchSubHeader
+import com.example.ui.components.StitchTab
+import com.example.ui.components.StitchTextAction
+import com.example.ui.components.StitchTextStyles
+import com.example.ui.components.StitchTonalBand
+import com.example.ui.components.StitchTopBar
+import com.example.ui.components.StitchUnderlineTabs
 import com.example.ui.components.AmountText
 import com.example.ui.components.MoreActionsButton
 import com.example.ui.components.ConfirmDestructiveDialog
@@ -156,9 +156,7 @@ import com.example.ui.components.ConnectedGroupOption
 import com.example.ui.components.EmptyStateCard
 import com.example.ui.components.ExpressiveConnectedButtonGroup
 import com.example.ui.components.ExpressiveSegmentedItem
-import com.example.ui.components.ExpressiveShapeSeat
 import com.example.ui.components.ExpressiveSwitch
-import com.example.ui.components.HeaderIconButton
 import com.example.ui.components.ProvenanceBadge
 import com.example.ui.components.RoundBackButton
 import com.example.ui.components.SectionHeader
@@ -206,7 +204,6 @@ fun SettingsScreen(
     onConsumedAiShortcut: () -> Unit = {},
     openSalaryImmediately: Boolean = false,
     onConsumedSalaryShortcut: () -> Unit = {},
-    onSalarySectionVisibleChange: (Boolean) -> Unit = {},
     onOpenOnboarding: () -> Unit = {}
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -217,7 +214,7 @@ fun SettingsScreen(
     val haptic = rememberHaptics()
     val snackbarHostState = remember { SnackbarHostState() }
 
-    var activeSection by remember { mutableStateOf<SettingsSection?>(null) }
+    var activeSection by rememberSaveable { mutableStateOf<SettingsSection?>(null) }
     var searchQuery by remember { mutableStateOf("") }
     var deleteAccountTarget by remember { mutableStateOf<AccountEntity?>(null) }
     var showAiConfig by remember { mutableStateOf(openAiConfigImmediately) }
@@ -249,10 +246,6 @@ fun SettingsScreen(
             activeSection = SettingsSection.SALARY
             onConsumedSalaryShortcut()
         }
-    }
-
-    LaunchedEffect(activeSection) {
-        onSalarySectionVisibleChange(activeSection == SettingsSection.SALARY)
     }
 
     LaunchedEffect(state.statusMessage) {
@@ -326,7 +319,7 @@ fun SettingsScreen(
             scope.launch {
                 val ok = withContext(Dispatchers.IO) {
                     runCatching {
-                        context.contentResolver.openOutputStream(uri)?.use { out -> out.write(payload.toByteArray()) }
+                        context.contentResolver.openOutputStream(uri)!!.use { out -> out.write(payload.toByteArray()) }
                     }.isSuccess
                 }
                 viewModel.showStatusMessage(if (ok) "Encrypted vault backup saved." else "Could not write backup.")
@@ -343,7 +336,7 @@ fun SettingsScreen(
             scope.launch {
                 val ok = withContext(Dispatchers.IO) {
                     runCatching {
-                        context.contentResolver.openOutputStream(uri)?.use { out -> out.write(archiveBytes) }
+                        context.contentResolver.openOutputStream(uri)!!.use { out -> out.write(archiveBytes) }
                     }.isSuccess
                 }
                 viewModel.showStatusMessage(
@@ -381,7 +374,7 @@ fun SettingsScreen(
                 val json = viewModel.exportJsonBackup()
                 val ok = withContext(Dispatchers.IO) {
                     runCatching {
-                        context.contentResolver.openOutputStream(uri)?.use { out -> out.write(json.toByteArray()) }
+                        context.contentResolver.openOutputStream(uri)!!.use { out -> out.write(json.toByteArray()) }
                     }.isSuccess
                 }
                 viewModel.showStatusMessage(if (ok) "JSON backup exported." else "Failed to export JSON.")
@@ -397,7 +390,7 @@ fun SettingsScreen(
                 val csv = viewModel.exportCsv()
                 val ok = withContext(Dispatchers.IO) {
                     runCatching {
-                        context.contentResolver.openOutputStream(uri)?.use { out -> out.write(csv.toByteArray()) }
+                        context.contentResolver.openOutputStream(uri)!!.use { out -> out.write(csv.toByteArray()) }
                     }.isSuccess
                 }
                 viewModel.showStatusMessage(if (ok) "CSV ledger exported." else "Failed to export CSV.")
@@ -437,11 +430,13 @@ fun SettingsScreen(
                         onGoogleSignIn = googleSignIn,
                         onGoogleSignOut = viewModel::signOutGoogle,
                         state = state,
+                        onSetTheme = viewModel::setThemeMode,
+                        onCreateBackup = { showOfbakExportPassphrase = true },
+                        onOpenOnboarding = onOpenOnboarding,
                         searchQuery = searchQuery,
                         selectedSection = detailSection,
                         onSearchChange = { searchQuery = it },
                         onSelectSection = { activeSection = it },
-                        onOpenDiscovery = { viewModel.syncFromSms() },
                         modifier = Modifier
                             .weight(0.42f)
                             .fillMaxHeight()
@@ -495,6 +490,9 @@ fun SettingsScreen(
                         onGoogleSignIn = googleSignIn,
                         onGoogleSignOut = viewModel::signOutGoogle,
                             state = state,
+                            onSetTheme = viewModel::setThemeMode,
+                            onCreateBackup = { showOfbakExportPassphrase = true },
+                            onOpenOnboarding = onOpenOnboarding,
                             searchQuery = searchQuery,
                             selectedSection = null,
                             onSearchChange = { searchQuery = it },
@@ -502,7 +500,6 @@ fun SettingsScreen(
                                 haptic(ExpressiveHaptic.Tap)
                                 activeSection = it
                             },
-                            onOpenDiscovery = { viewModel.syncFromSms() },
                             modifier = Modifier.fillMaxSize()
                         )
                     } else {
@@ -908,6 +905,16 @@ fun SettingsScreen(
     }
 }
 
+/** Landing-page groups, in Stitch order. Every [SettingsSection] must appear exactly once. */
+private val SETTINGS_GROUPS = listOf(
+    "Appearance" to listOf(SettingsSection.APPEARANCE),
+    "Accounts & income" to listOf(SettingsSection.ACCOUNTS, SettingsSection.SALARY, SettingsSection.INSURANCE, SettingsSection.STATEMENTS),
+    "Privacy & security" to listOf(SettingsSection.SECURITY, SettingsSection.PERMISSIONS),
+    "Backup & data portability" to listOf(SettingsSection.IMPORT_EXPORT),
+    "Assistant & automation" to listOf(SettingsSection.DETECTION, SettingsSection.CONNECTED_APPS, SettingsSection.ALERTS, SettingsSection.BACKGROUND),
+    "Help" to listOf(SettingsSection.ABOUT)
+)
+
 @Composable
 private fun SettingsOverviewPane(
     state: SettingsUiState,
@@ -915,7 +922,9 @@ private fun SettingsOverviewPane(
     selectedSection: SettingsSection?,
     onSearchChange: (String) -> Unit,
     onSelectSection: (SettingsSection) -> Unit,
-    onOpenDiscovery: () -> Unit,
+    onSetTheme: (ThemeMode) -> Unit,
+    onCreateBackup: () -> Unit,
+    onOpenOnboarding: () -> Unit,
     modifier: Modifier = Modifier,
     salaryRecords: List<com.example.data.local.entity.SalaryRecordEntity> = emptyList(),
     onGoogleSignIn: () -> Unit = {},
@@ -923,160 +932,165 @@ private fun SettingsOverviewPane(
 ) {
     val p = state.prefs
     val activeAccounts = remember(state.accountSummaries) { state.accountSummaries.filter { !it.account.isArchived } }
-    val filteredSections = remember(searchQuery) {
-        val q = searchQuery.trim()
-        if (q.isEmpty()) SettingsSection.entries
-        else SettingsSection.entries.filter {
-            it.title.contains(q, ignoreCase = true) || it.subtitle.contains(q, ignoreCase = true)
+    val query = searchQuery.trim()
+
+    fun subtitle(section: SettingsSection): String = when (section) {
+        SettingsSection.ACCOUNTS -> "${activeAccounts.size} accounts · cards · from bank SMS"
+        SettingsSection.SALARY -> salaryRecords.firstOrNull()?.let {
+            "In-hand ${com.example.core.util.MoneyFormatter.formatCompactPaise(it.actualInHandPaise, p.hideBalances)}/mo · CTC ${com.example.core.util.MoneyFormatter.formatCompactPaise(it.annualCtcPaise, p.hideBalances)}"
+        } ?: "Add your CTC so Health uses salary, not all credits"
+        SettingsSection.INSURANCE -> {
+            val policies = com.example.domain.engine.InsuranceEngine.decodePolicies(p.insurancePoliciesJson)
+            if (policies.isEmpty()) "Add health, life & motor policies"
+            else "${policies.size} polic${if (policies.size == 1) "y" else "ies"} · ${com.example.core.util.MoneyFormatter.formatCompactPaise(com.example.domain.engine.InsuranceEngine.totalHealthCoverPaise(policies))} health cover"
         }
+        SettingsSection.STATEMENTS -> if (p.gmailConnected) {
+            p.gmailStatus.ifBlank { "Gmail connected · ${p.lockedStatementBanks.size} locked PDFs" }
+        } else {
+            "Connect Gmail for e-statements"
+        }
+        SettingsSection.APPEARANCE -> "${p.themeMode.label} · ${if (p.dynamicColorEnabled) "Wallpaper" else p.accentPalette.label}"
+        SettingsSection.DETECTION -> if (p.aiEnabled && p.hasAiKey) "${p.aiProvider.label} · on" else "Optional · bring your own key"
+        SettingsSection.CONNECTED_APPS -> if (p.hasSplitupToken) "Splitup connected · local MCP server" else "Splitup, MCP apps & local read-only server"
+        SettingsSection.IMPORT_EXPORT -> "Bring in CSVs or take your data out"
+        SettingsSection.SECURITY -> listOfNotNull(if (p.hasAppPin) "App lock on" else "App lock off", if (p.driveBackupEnabled) "Drive backup on" else null).joinToString(" · ")
+        SettingsSection.ALERTS -> listOf(p.notifyCardReminders, p.notifyEmiReminders, p.notifyRecurringReminders, p.notifyBudgetAlerts, p.notifySalaryReminders, p.notifyGoalMilestones, p.notifyLowBalanceAlerts, p.notifyInsuranceReminders, p.notifyBankFeeAlerts).count { it }.let { "$it of 9 reminders on" }
+        SettingsSection.BACKGROUND -> com.example.platform.schedule.ScheduledTask.entries.count { it.name !in p.tasksOff && it.ready(p) }.let { "$it daily task${if (it == 1) "" else "s"} on" }
+        SettingsSection.PERMISSIONS -> "Check what OpenFinance can read"
+        SettingsSection.ABOUT -> "OpenFinance · on-device"
+    }
+
+    @Composable
+    fun SectionRow(section: SettingsSection) {
+        StitchListRow(
+            title = section.title,
+            supporting = subtitle(section),
+            onClick = { onSelectSection(section) },
+            trailing = { if (selectedSection == section) StitchDot(MaterialTheme.colorScheme.primary) else StitchChevron() },
+            showBottomDivider = true
+        )
     }
 
     Column(modifier = modifier) {
-        TopAppBar(
-            title = { Text("Settings", style = MaterialTheme.typography.headlineLarge) },
-            colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background)
-        )
-
+        StitchTopBar()
         LazyColumn(
-            modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
+            modifier = Modifier
+                .fillMaxSize()
+                .testTag("settings_hub"),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 32.dp),
+            verticalArrangement = Arrangement.spacedBy(24.dp)
         ) {
             item {
-                OutlinedTextField(
+                StitchMasthead(
+                    context = "YOUR MONEY. YOUR DEVICE. YOUR CONTROL.",
+                    title = "Settings",
+                    contextStyle = StitchTextStyles.monoSm
+                )
+            }
+            item {
+                StitchSearchField(
                     value = searchQuery,
                     onValueChange = onSearchChange,
-                    placeholder = { Text("Search settings, Gmail, backups…") },
-                    leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
-                    trailingIcon = {
-                        if (searchQuery.isNotEmpty()) {
-                            IconButton(onClick = { onSearchChange("") }, shapes = appIconButtonShapes()) {
-                                Icon(Icons.Filled.Close, contentDescription = "Clear search")
-                            }
-                        }
-                    },
-                    shape = CircleShape,
-                    singleLine = true,
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                        unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                        unfocusedBorderColor = Color.Transparent,
-                        focusedBorderColor = MaterialTheme.colorScheme.primary
-                    ),
-                    modifier = Modifier.fillMaxWidth()
+                    placeholder = "Search settings, Gmail, backups…"
                 )
             }
 
-            if (searchQuery.isBlank()) {
+            if (query.isNotEmpty()) {
+                val matches = SettingsSection.entries.filter {
+                    it.title.contains(query, ignoreCase = true) || it.subtitle.contains(query, ignoreCase = true)
+                }
                 item {
-                    // Account card: who is signed in, or one tap to sign in with Google.
-                    Card(
-                        shape = ExpressiveShapes.CardLarge,
-                        colors = CardDefaults.cardColors(
-                            containerColor = MaterialTheme.colorScheme.primaryContainer,
-                            contentColor = MaterialTheme.colorScheme.onPrimaryContainer
+                    Column {
+                        StitchHairline()
+                        matches.forEach { SectionRow(it) }
+                        if (matches.isEmpty()) Text(
+                            "No settings match “$query”.",
+                            style = StitchTextStyles.bodyMd,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(vertical = 12.dp)
                         )
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth().padding(16.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(14.dp)
-                        ) {
-                            val signedIn = p.googleEmail.isNotBlank()
-                            if (signedIn && p.googlePhotoUrl.isNotBlank()) {
-                                coil.compose.AsyncImage(
-                                    model = p.googlePhotoUrl,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(52.dp).clip(CircleShape)
-                                )
-                            } else {
-                                Surface(shape = CircleShape, color = MaterialTheme.colorScheme.primary, modifier = Modifier.size(52.dp)) {
-                                    Box(contentAlignment = Alignment.Center) {
-                                        Text(
-                                            p.googleName.take(1).ifBlank { "G" },
-                                            style = MaterialTheme.typography.titleLarge,
-                                            color = MaterialTheme.colorScheme.onPrimary
-                                        )
-                                    }
-                                }
-                            }
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    if (signedIn) p.googleName.ifBlank { "Google account" } else "Sign in with Google",
-                                    style = MaterialTheme.typography.titleMediumEmphasized,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                Text(
-                                    if (signedIn) p.googleEmail else "Your data stays on this phone either way.",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                            if (signedIn) {
-                                OutlinedButton(onClick = onGoogleSignOut, shapes = appButtonShapes()) { Text("Sign out") }
-                            } else {
-                                Button(onClick = onGoogleSignIn, shapes = appButtonShapes(), modifier = Modifier.testTag("btn_google_sign_in")) {
-                                    Text("Sign in")
-                                }
-                            }
+                    }
+                }
+                return@LazyColumn
+            }
+
+            item {
+                val signedIn = p.googleEmail.isNotBlank()
+                StitchListRow(
+                    title = if (signedIn) p.googleName.ifBlank { "Google account" } else "Google account",
+                    supporting = if (signedIn) p.googleEmail else "Optional. Your data stays on this phone either way.",
+                    leading = if (signedIn && p.googlePhotoUrl.isNotBlank()) {
+                        {
+                            coil.compose.AsyncImage(
+                                model = p.googlePhotoUrl,
+                                contentDescription = null,
+                                modifier = Modifier.size(40.dp).clip(CircleShape)
+                            )
                         }
+                    } else null,
+                    trailing = {
+                        if (signedIn) StitchTextAction("Sign out", onClick = onGoogleSignOut)
+                        else StitchTextAction("Sign in", onClick = onGoogleSignIn, testTag = "btn_google_sign_in")
+                    },
+                    showTopDivider = true,
+                    showBottomDivider = true
+                )
+            }
+
+            SETTINGS_GROUPS.forEach { (group, sections) ->
+                item(key = group) {
+                    Column {
+                        Text(
+                            group,
+                            style = StitchTextStyles.labelMd,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(bottom = 12.dp).semantics { heading() }
+                        )
+                        StitchHairline()
+                        if (SettingsSection.APPEARANCE in sections) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text("Theme", style = StitchTextStyles.titleMd, modifier = Modifier.weight(1f))
+                                StitchUnderlineTabs(
+                                    tabs = listOf(StitchTab("Auto"), StitchTab("Light"), StitchTab("Dark")),
+                                    selectedIndex = listOf(ThemeMode.SYSTEM, ThemeMode.LIGHT, ThemeMode.DARK).indexOf(p.themeMode),
+                                    onSelect = { onSetTheme(listOf(ThemeMode.SYSTEM, ThemeMode.LIGHT, ThemeMode.DARK)[it]) },
+                                    fillWidth = false
+                                )
+                            }
+                            StitchHairline()
+                        }
+                        if (SettingsSection.IMPORT_EXPORT in sections) {
+                            StitchTonalBand(modifier = Modifier.padding(vertical = 16.dp)) {
+                                Column(modifier = Modifier.padding(24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                                    Text("Encrypted local vault", style = StitchTextStyles.titleMd)
+                                    Text(
+                                        "One password-protected .ofbak file with all your records. Keep a copy off this phone.",
+                                        style = StitchTextStyles.bodySm,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                    StitchPillButton("Create encrypted backup", onClick = onCreateBackup, modifier = Modifier.fillMaxWidth())
+                                }
+                            }
+                            StitchHairline()
+                        }
+                        sections.forEach { SectionRow(it) }
+                        if (SettingsSection.ABOUT in sections) StitchListRow(
+                            title = "Help & getting started",
+                            supporting = "Replay the introduction",
+                            onClick = onOpenOnboarding,
+                            trailing = { StitchChevron() },
+                            showBottomDivider = true
+                        )
                     }
                 }
             }
 
             item {
-                Column(verticalArrangement = Arrangement.spacedBy(ListStyle.Segmented.gap)) {
-                    filteredSections.forEachIndexed { idx, section ->
-                        val dynamicSubtitle = when (section) {
-                            SettingsSection.ACCOUNTS -> "${activeAccounts.size} accounts · cards · from bank SMS"
-                            SettingsSection.SALARY -> salaryRecords.firstOrNull()?.let {
-                                "In-hand ${com.example.core.util.MoneyFormatter.formatCompactPaise(it.actualInHandPaise, p.hideBalances)}/mo · CTC ${com.example.core.util.MoneyFormatter.formatCompactPaise(it.annualCtcPaise, p.hideBalances)}"
-                            } ?: "Add your CTC so Health uses salary, not all credits"
-                            SettingsSection.INSURANCE -> {
-                                val policies = com.example.domain.engine.InsuranceEngine.decodePolicies(p.insurancePoliciesJson)
-                                if (policies.isEmpty()) "Add health, life & motor policies"
-                                else "${policies.size} polic${if (policies.size == 1) "y" else "ies"} · ${com.example.core.util.MoneyFormatter.formatCompactPaise(com.example.domain.engine.InsuranceEngine.totalHealthCoverPaise(policies))} health cover"
-                            }
-                            SettingsSection.STATEMENTS -> if (p.gmailConnected) {
-                                p.gmailStatus.ifBlank { "Gmail connected · ${p.lockedStatementBanks.size} locked PDFs" }
-                            } else {
-                                "Connect Gmail for e-statements"
-                            }
-                            SettingsSection.APPEARANCE -> "${p.themeMode.label} · ${if (p.dynamicColorEnabled) "Wallpaper" else p.accentPalette.label}"
-                            SettingsSection.DETECTION -> if (p.aiEnabled && p.hasAiKey) "${p.aiProvider.label} · on" else "Optional · bring your own key"
-                            SettingsSection.CONNECTED_APPS -> if (p.hasSplitupToken) "Splitup connected · local MCP server" else "Splitup, MCP apps & local read-only server"
-                            SettingsSection.IMPORT_EXPORT -> "Bring in CSVs or take your data out"
-                            SettingsSection.SECURITY -> listOfNotNull(if (p.hasAppPin) "App lock on" else "App lock off", if (p.driveBackupEnabled) "Drive backup on" else null).joinToString(" · ")
-                            SettingsSection.ALERTS -> listOf(p.notifyCardReminders, p.notifyEmiReminders, p.notifyRecurringReminders, p.notifyBudgetAlerts, p.notifySalaryReminders, p.notifyGoalMilestones, p.notifyLowBalanceAlerts, p.notifyInsuranceReminders, p.notifyBankFeeAlerts).count { it }.let { "$it of 9 reminders on" }
-                            SettingsSection.BACKGROUND -> com.example.platform.schedule.ScheduledTask.entries.count { it.name !in p.tasksOff && it.ready(p) }.let { "$it daily task${if (it == 1) "" else "s"} on" }
-                            SettingsSection.PERMISSIONS -> "Check what OpenFinance can read"
-                            SettingsSection.ABOUT -> "OpenFinance · on-device"
-                        }
-                        ExpressiveSegmentedItem(
-                            index = idx,
-                            count = filteredSections.size,
-                            selected = if (selectedSection != null) selectedSection == section else null,
-                            headline = section.title,
-                            supporting = dynamicSubtitle,
-                            onClick = { onSelectSection(section) },
-                            leading = {
-                                ExpressiveShapeSeat(
-                                    seed = section.name,
-                                    containerColor = MaterialTheme.colorScheme.secondaryContainer,
-                                    contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
-                                    size = 42.dp
-                                ) {
-                                    Icon(section.icon, contentDescription = null, modifier = Modifier.size(20.dp))
-                                }
-                            },
-                            trailing = {
-                                Icon(Icons.Filled.ChevronRight, contentDescription = null)
-                            }
-                        )
-                    }
-                }
+                Text(
+                    "OpenFinance Android · v${com.example.BuildConfig.VERSION_NAME}",
+                    style = StitchTextStyles.bodySm,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
             }
         }
     }
@@ -1185,11 +1199,9 @@ private fun SettingsDetailPane(
 
     var addMcpOpen by remember { mutableStateOf(false) }
     Column(modifier = modifier.background(MaterialTheme.colorScheme.background)) {
-        TopAppBar(
-            title = { Text(section.title, style = MaterialTheme.typography.titleLarge) },
-            navigationIcon = {
-                if (showBack) RoundBackButton(onClick = onBack)
-            },
+        StitchSubHeader(
+            title = section.title,
+            onBack = if (showBack) onBack else null,
             actions = {
                 // Accounts & Cards: scan bank SMS and sync all cards as one connected button group (like Home's header).
                 if (section == SettingsSection.ACCOUNTS) com.example.ui.components.HeaderButtonGroup(
@@ -1265,8 +1277,7 @@ private fun SettingsDetailPane(
                     ),
                     modifier = Modifier.padding(end = 8.dp)
                 )
-            },
-            colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background)
+            }
         )
 
         LazyColumn(

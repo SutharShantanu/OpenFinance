@@ -62,6 +62,8 @@ data class InsightsUiState(
     val selectedMonthKey: String = DateUtils.currentMonthKey(),
     val prefs: UserPreferences = UserPreferences(),
     val monthlyTrend: List<MonthlyCashFlowSummary> = emptyList(),
+    /** April up to the selected month. */
+    val financialYearTrend: List<MonthlyCashFlowSummary> = emptyList(),
     val dailySeries: List<Pair<Int, Long>> = emptyList(),
     val categoryBreakdown: List<CategoryBreakdownItem> = emptyList(),
     val paymentBreakdown: List<PaymentMethodBreakdownItem> = emptyList(),
@@ -469,6 +471,7 @@ class InsightsViewModel(
             selectedMonthKey = monthKey,
             prefs = prefs,
             monthlyTrend = AnalyticsEngine.multiMonthTrend(monthKey, 6, txs),
+            financialYearTrend = AnalyticsEngine.multiMonthTrend(monthKey, monthsIntoFinancialYear(monthKey), txs),
             dailySeries = AnalyticsEngine.dailySpendingSeries(monthKey, txs),
             categoryBreakdown = AnalyticsEngine.categoryBreakdown(monthKey, txs, categories, splits),
             paymentBreakdown = AnalyticsEngine.paymentMethodBreakdown(monthKey, txs),

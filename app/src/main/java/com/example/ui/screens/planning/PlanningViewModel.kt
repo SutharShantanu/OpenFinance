@@ -315,6 +315,9 @@ class PlanningViewModel(
         }
     }
 
+    val personDebts: StateFlow<List<com.example.data.local.entity.PersonDebtEntity>> = repo.personDebts
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
     /** All transactions, for a loan's payment history. */
     val transactions: StateFlow<List<TransactionEntity>> = repo.transactions
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())

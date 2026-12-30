@@ -8,113 +8,82 @@ package com.example.ui.screens.insights
 import android.content.Intent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.ui.text.withStyle
-import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.PieChart
-import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.TableView
-import androidx.compose.material3.Badge
-import androidx.compose.material3.BadgedBox
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
-import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FloatingActionButton
-import androidx.compose.material3.FloatingActionButtonDefaults
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.core.util.DateUtils
 import com.example.core.util.MoneyFormatter
 import com.example.ui.components.AmountText
 import com.example.ui.components.CategoryDonutChart
-import com.example.ui.components.ConnectedGroupOption
 import com.example.ui.components.DailySpendingChart
 import com.example.ui.components.EmptyStateCard
-import com.example.ui.components.ExpressiveConnectedButtonGroup
-import com.example.ui.components.ExpressiveLoadingIndicator
 import com.example.ui.components.ExpressiveProgressBar
 import com.example.ui.components.ExpressiveSegmentedItem
 import com.example.ui.components.ExpressiveShapeSeat
 import com.example.ui.components.ExpressiveSplitButton
-import com.example.ui.components.HeaderButtonGroup
 import com.example.ui.components.HealthScoreGauge
 import com.example.ui.components.IncomeExpenseBarChart
-import com.example.ui.components.MenuAction
 import com.example.ui.components.MonthSelectorBar
-import com.example.ui.components.NetWorthLineChart
-import com.example.ui.components.OdometerAmountText
 import com.example.ui.components.ProvenanceBadge
 import com.example.ui.components.SectionHeader
 import com.example.ui.components.SlidingTabContent
 import com.example.ui.components.SplitButtonDropdownItem
+import com.example.ui.components.StitchSubHeader
+import com.example.ui.components.StitchTextAction
+import com.example.ui.components.StitchTopBar
 import com.example.ui.theme.ExpressiveHaptic
 import com.example.ui.theme.ExpressiveShapes
 import com.example.ui.theme.ExpressiveTextStyles
 import com.example.ui.theme.ListStyle
 import com.example.ui.theme.LocalFinancialColors
-import com.example.ui.theme.appButtonShapes
 import com.example.ui.theme.rememberHaptics
 import kotlinx.coroutines.launch
-import kotlin.math.roundToInt
 
 @Composable
 fun InsightsScreen(
     viewModel: InsightsViewModel,
-    onOpenAiSettings: () -> Unit,
     onOpenSalarySettings: () -> Unit = {},
-    showFloatingAiButton: Boolean = true
+    onOpenPlanning: () -> Unit = {}
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
@@ -122,8 +91,9 @@ fun InsightsScreen(
     val haptic = rememberHaptics()
     val snackbarHostState = remember { SnackbarHostState() }
 
-    var subTab by remember { mutableIntStateOf(0) } // 0=Overview, 1=Categories, 2=Net Worth, 3=Tax, 4=Career, 5=Health
-    var showAiChat by remember { mutableStateOf(false) }
+    // null = the Insights landing page.
+    var section by rememberSaveable { mutableStateOf<InsightsSection?>(null) }
+    androidx.activity.compose.BackHandler(enabled = section != null) { section = null }
     var pendingExportBytes by remember { mutableStateOf<ByteArray?>(null) }
     var showInvestmentDialog by remember { mutableStateOf(false) }
     var editingInvestment by remember { mutableStateOf<com.example.data.local.entity.InvestmentEntity?>(null) }
@@ -150,7 +120,7 @@ fun InsightsScreen(
             scope.launch {
                 runCatching {
                     kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                        context.contentResolver.openOutputStream(uri)?.use { out ->
+                        context.contentResolver.openOutputStream(uri)!!.use { out ->
                             out.write(payload)
                         }
                     }
@@ -193,54 +163,29 @@ fun InsightsScreen(
         }
     }
 
-    val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
-
     Scaffold(
         modifier = Modifier
             .fillMaxSize()
-            .nestedScroll(scrollBehavior.nestedScrollConnection)
             .testTag("insights_screen"),
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         containerColor = MaterialTheme.colorScheme.background,
         snackbarHost = { SnackbarHost(snackbarHostState) },
-        floatingActionButton = {
-            if (showFloatingAiButton) {
-                FloatingAiButton(
-                    loading = state.aiLoading,
-                    hasConversation = state.aiChat.isNotEmpty(),
-                    onClick = {
-                        haptic(ExpressiveHaptic.Tap)
-                        showAiChat = true
-                    }
-                )
-            }
-        },
         topBar = {
-            TopAppBar(
-                title = { Text("Insights", style = MaterialTheme.typography.headlineLarge) },
-                actions = {
-                    HeaderButtonGroup(
-                        actions = listOf(
-                            MenuAction(Icons.Filled.Settings, "AI Settings", onClick = onOpenAiSettings)
-                        )
-                    )
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.background,
-                    scrolledContainerColor = MaterialTheme.colorScheme.surfaceContainer
-                ),
-                scrollBehavior = scrollBehavior
-            )
+            val open = section
+            if (open == null) StitchTopBar {
+                StitchTextAction(text = "Reports", onClick = { section = InsightsSection.REPORTS })
+            }
+            else StitchSubHeader(title = open.title, onBack = { section = null })
         }
     ) { innerPadding ->
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(top = innerPadding.calculateTopPadding())
-                .padding(horizontal = 16.dp),
+                .padding(horizontal = if (section == null) 0.dp else 16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            MonthSelectorBar(
+            if (section != null) MonthSelectorBar(
                 monthKey = state.selectedMonthKey,
                 hideBalances = state.prefs.hideBalances,
                 onPrevMonth = { viewModel.shiftMonth(-1) },
@@ -248,27 +193,21 @@ fun InsightsScreen(
                 onToggleHideBalances = { viewModel.toggleHideBalances() }
             )
 
-            ExpressiveConnectedButtonGroup(
-                options = listOf(
-                    ConnectedGroupOption(0, "Overview"),
-                    ConnectedGroupOption(1, "Categories"),
-                    ConnectedGroupOption(2, "Net Worth"),
-                    ConnectedGroupOption(3, "Tax"),
-                    ConnectedGroupOption(4, "Career"),
-                    ConnectedGroupOption(5, "Health")
-                ),
-                selected = subTab,
-                scrollable = true,
-                onSelect = { subTab = it }
-            )
-
             SlidingTabContent(
-                targetState = subTab,
-                order = listOf(0, 1, 2, 3, 4, 5),
+                targetState = section,
+                order = listOf<InsightsSection?>(null) + InsightsSection.entries,
                 modifier = Modifier.weight(1f)
             ) { tab ->
                 when (tab) {
-                    0 -> OverviewTab(
+                    null -> InsightsHub(
+                        state = state,
+                        onShiftMonth = viewModel::shiftMonth,
+                        onOpen = { haptic(ExpressiveHaptic.Tap); section = it },
+                        onOpenPlanning = onOpenPlanning,
+                        onOpenSalary = onOpenSalarySettings
+                    )
+
+                    InsightsSection.REPORTS -> OverviewTab(
                         state = state,
                         onExportCsv = ::exportCsv,
                         onExportJson = ::exportJson,
@@ -283,9 +222,9 @@ fun InsightsScreen(
                         }
                     )
 
-                    1 -> CategoriesBreakdownTab(state = state)
+                    InsightsSection.CATEGORIES -> CategoriesBreakdownTab(state = state)
 
-                    2 -> NetWorthAndInvestmentsTab(
+                    InsightsSection.NET_WORTH -> NetWorthAndInvestmentsTab(
                         state = state,
                         onAddInvestment = { editingInvestment = null; showInvestmentDialog = true },
                         onEditInvestment = { inv -> editingInvestment = inv; showInvestmentDialog = true },
@@ -294,39 +233,22 @@ fun InsightsScreen(
                         onEditAccountRate = viewModel::updateAccountInterestRate
                     )
 
-                    3 -> TaxRegimeTab(
+                    InsightsSection.TAX -> TaxRegimeTab(
                         state = state,
                         onUpdateTaxInputs = viewModel::updateTaxInputs
                     )
 
-                    4 -> CareerGrowthTab(
+                    InsightsSection.CAREER -> CareerGrowthTab(
                         state = state,
                         onImportEpf = viewModel::importEpfFromSalaryOrSms,
                         onImportEpfoPassbook = { uri -> viewModel.importEpfoPassbook(context, uri) },
                         onOpenSalarySettings = onOpenSalarySettings
                     )
 
-                    else -> HealthTab(state = state)
+                    InsightsSection.HEALTH -> HealthTab(state = state)
                 }
             }
         }
-    }
-
-    if (showFloatingAiButton && showAiChat) {
-        AiChatBottomSheet(
-            state = state,
-            onAskAi = viewModel::askAi,
-            readSplitup = viewModel::splitupAttachment,
-            onClearChat = viewModel::clearAiChat,
-            onDeleteTurn = viewModel::deleteAiTurn,
-            onNewChat = viewModel::startNewAiChat,
-            onSelectThread = viewModel::selectAiThread,
-            onDeleteThread = viewModel::deleteAiThread,
-            onApplyAction = viewModel::applyAiAction,
-            onDismissAction = viewModel::dismissAiAction,
-            onOpenAiSettings = onOpenAiSettings,
-            onDismiss = { showAiChat = false }
-        )
     }
 
     if (showInvestmentDialog) {

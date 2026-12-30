@@ -1,0 +1,290 @@
+# OpenFinance — Stitch UI Implementation Audit: Complete 204-Screen Matrix
+
+**Audit date:** 2026-12-30  
+**App build inspected:** `com.aistudio.openfinance.k7m9xp` `1.0.53-rc` (versionCode 2053), release APK SHA-256 `271ff20b…ae1df3f`, Android emulator `sdk_gphone64_x86_64`  
+**Stitch archive:** `stitch_openfinance_android_redesign.zip` — 204 screen directories (204 HTML, 203 PNGs; `backup_portability_states_openfinance` has no PNG)  
+**Primary audit report:** [STITCH_UI_IMPLEMENTATION_AUDIT.md](STITCH_UI_IMPLEMENTATION_AUDIT.md)  
+
+> **Update, Sprint 8 Phase 1 (2026-12-30):** 6 of 204 rows (the five primary routes and dark Home) now use the Stitch layout, checked against debug-build emulator screenshots in [stitch_audit/sprint8_phase1/](stitch_audit/sprint8_phase1/). "Layout ported" means same structure, type and colours with the differences listed in the row, not pixel parity. The other 198 rows are unchanged; the counts and text below describe the audit before Phase 1.
+>
+> **Audit result before Phase 1: 0 of 204 Stitch screens are implemented with visual parity.** Every reachable surface still uses the legacy Material 3 Expressive layout. This matrix records whether an equivalent *function* is reachable (Legacy UI), only partly represented (Partial), not represented (Missing), or not visually verifiable because Stitch supplied no PNG (Unverifiable).
+
+## Verdict definitions
+
+| Field | Values | Meaning |
+|---|---|---|
+| Stitch UI parity | `No`, `Unverified` | Whether the screen’s Stitch layout/flow was observed in the installed app. `No` applies to all 203 screens with a PNG; the HTML-only screen is `Unverified`. |
+| Functional coverage | `Legacy UI` | Core capability is reachable in the current M3 Expressive app, but on a different/legacy layout. **Not a visual match.** |
+| | `Partial` | A subset of the Stitch screen’s capability exists in a tab, dialog, sheet, or another screen; key screen-level elements or flows are absent. |
+| | `Missing` | No corresponding UI/screen/flow was found in current code. |
+| | `Unverifiable` | Stitch archive has no PNG reference for this screen; HTML only. |
+
+## Summary counts
+
+| Functional coverage | Count | Share |
+|---|---:|---:|
+| **Legacy UI** | 65 | 31.9% |
+| **Partial** | 81 | 39.7% |
+| **Missing** | 57 | 27.9% |
+| **Unverifiable** | 1 | 0.5% |
+| **Total** | **204** | **100.0%** |
+
+| Stitch UI parity | Count |
+|---|---:|
+| No (visual parity not implemented) | 203 |
+| Unverified (no PNG) | 1 |
+
+## Domain summary
+
+| Domain | Legacy UI | Partial | Missing | Unverifiable | Total |
+|---|---:|---:|---:|---:|---:|
+| Accounts | 1 | 3 | 1 | 0 | 5 |
+| Activity | 1 | 0 | 0 | 0 | 1 |
+| Annual Summary | 1 | 0 | 0 | 0 | 1 |
+| Backup & Restore | 8 | 8 | 6 | 1 | 23 |
+| Cards | 1 | 4 | 0 | 0 | 5 |
+| Cards / Insights | 0 | 1 | 0 | 0 | 1 |
+| EPF / EPS | 3 | 3 | 0 | 0 | 6 |
+| Education | 0 | 1 | 7 | 0 | 8 |
+| Home | 2 | 0 | 0 | 0 | 2 |
+| Import / Export | 0 | 6 | 11 | 0 | 17 |
+| Income | 2 | 1 | 0 | 0 | 3 |
+| Insights | 1 | 0 | 1 | 0 | 2 |
+| Insights / Cash Flow | 0 | 3 | 0 | 0 | 3 |
+| Insights / Health | 1 | 1 | 0 | 0 | 2 |
+| Insights / Net Worth | 3 | 1 | 0 | 0 | 4 |
+| Insights / Savings | 0 | 2 | 0 | 0 | 2 |
+| Insights / Spending | 1 | 4 | 0 | 0 | 5 |
+| Insights / States | 0 | 0 | 1 | 0 | 1 |
+| Loans | 3 | 4 | 0 | 0 | 7 |
+| Onboarding | 0 | 6 | 19 | 0 | 25 |
+| Onboarding / Permissions | 0 | 1 | 1 | 0 | 2 |
+| Payslips | 4 | 2 | 1 | 0 | 7 |
+| Permissions | 3 | 0 | 0 | 0 | 3 |
+| Planning | 1 | 0 | 0 | 0 | 1 |
+| Planning / Bills | 1 | 3 | 1 | 0 | 5 |
+| Planning / Budgets | 1 | 4 | 0 | 0 | 5 |
+| Planning / Calendar | 1 | 1 | 0 | 0 | 2 |
+| Planning / Goals | 2 | 2 | 0 | 0 | 4 |
+| Planning / IOUs | 3 | 1 | 0 | 0 | 4 |
+| Privacy / Security | 1 | 5 | 0 | 0 | 6 |
+| Reconciliation | 3 | 1 | 0 | 0 | 4 |
+| Reports | 0 | 2 | 1 | 0 | 3 |
+| Salary | 3 | 3 | 0 | 0 | 6 |
+| Security | 1 | 0 | 0 | 0 | 1 |
+| Security / App Lock | 5 | 2 | 0 | 0 | 7 |
+| Settings | 1 | 3 | 0 | 0 | 4 |
+| Settings / Data | 0 | 1 | 4 | 0 | 5 |
+| Settings / Reset | 0 | 0 | 3 | 0 | 3 |
+| Transactions | 6 | 1 | 0 | 0 | 7 |
+| Transactions / Global | 1 | 0 | 0 | 0 | 1 |
+| Transactions / SMS | 0 | 1 | 0 | 0 | 1 |
+
+## Complete 204-screen matrix
+
+| # | Stitch screen | Domain | Stitch UI parity | Functional coverage | Existing Kotlin source | Actual navigation path | Notes / evidence |
+|---:|---|---|---|---|---|---|---|
+| 1 | `account_balance_history_openfinance` | Accounts | No | **Partial** | SettingsScreen.kt › Accounts & Cards | Settings → Accounts & Cards | Balance and provenance rows exist; no balance-history chart/screen |
+| 2 | `account_details_openfinance` | Accounts | No | **Partial** | SettingsScreen.kt › Accounts & Cards | Settings → Accounts & Cards | Account row with balance/check action; no account detail view |
+| 3 | `account_transactions_openfinance` | Accounts | No | **Partial** | ActivityScreen.kt › Filter panel (account filter) | Activity → Transactions → Filters | Activity can filter by account; no account-scoped ledger route |
+| 4 | `accounts_overview_openfinance` | Accounts | No | **Legacy UI** | SettingsScreen.kt › Accounts & Cards | Settings → Accounts & Cards | Accounts & Cards section lists bank accounts and cards |
+| 5 | `activity_openfinance` | Activity | **Layout ported** | **Stitch UI** | ActivityScreen.kt | Activity | Phase 1. Ledger layout follows Stitch. Differences: an extra tab row keeps Review/Categories/IOUs; Filters and Date chips kept; button is "Paste SMS" (no PDF import exists) |
+| 6 | `add_contribution_openfinance` | Planning / Goals | No | **Legacy UI** | PlanningScreen.kt › GoalsTab, GoalContributionSheet, CreateGoalSheet | Planning → Goals | GoalContributionSheet opened from Planning → Goals |
+| 7 | `add_edit_account_openfinance` | Accounts | No | **Missing** | — | No dedicated route | No add/edit account form; only archive/reactivate and SMS discovery |
+| 8 | `add_edit_card_openfinance` | Cards | No | **Partial** | PlanningScreen.kt › CardsTab / CardStatementsSheets.kt | Planning → Cards | CreateCreditCardSheet + set limit/remove; no full edit-card form |
+| 9 | `add_edit_income_source_openfinance` | Income | No | **Legacy UI** | SalaryIncomeSprint4Section.kt › IncomeManagementTab | Settings → Salary & Income → Income | IncomeManagementTab + IncomeSourceEditorDialog (add/archive/schedule) |
+| 10 | `add_edit_loan_openfinance` | Loans | No | **Legacy UI** | PlanningScreen.kt › LoansTab, PlanningDialogs.kt | Planning → Loans | CreateLoanSheet supports create and edit |
+| 11 | `add_edit_pf_information_openfinance` | EPF / EPS | No | **Legacy UI** | SalaryIncomeSprint4Section.kt › EpfEpsManagementTab | Settings → Salary & Income → EPF/EPS | EpfEpsManagementTab + EpfContributionDialog and PF check action |
+| 12 | `add_edit_recurring_payment_openfinance` | Planning / Bills | No | **Partial** | PlanningScreen.kt › BillsTab, CreateRecurringSheet | Planning → Bills | CreateRecurringSheet creates bills; no edit flow found |
+| 13 | `add_edit_reminder_openfinance` | Planning / Bills | No | **Partial** | SettingsScreen.kt › Reminders | Settings → Reminders | Reminders section has global category toggles; no per-reminder editor |
+| 14 | `add_your_first_account_openfinance` | Onboarding | No | **Missing** | — | No dedicated route | No first-account onboarding step; 4-step intro modal only |
+| 15 | `additional_income_details_openfinance` | Income | No | **Partial** | SalaryIncomeSprint4Section.kt › IncomeManagementTab | Settings → Salary & Income → Income | Income entries and receipt dialog exist; no dedicated entry detail screen |
+| 16 | `annual_financial_summary_openfinance` | Annual Summary | No | **Legacy UI** | SalaryIncomeSprint4Section.kt › AnnualIncomeSummaryTab | Settings → Salary & Income → Annual | Salary & Income → Annual summary tab |
+| 17 | `annual_pf_summary_openfinance` | EPF / EPS | No | **Partial** | SalaryIncomeSprint4Section.kt › EpfEpsManagementTab | Settings → Salary & Income → EPF/EPS | EPF/EPS tab filters by year; no dedicated annual PF summary screen |
+| 18 | `app_lock_introduction_openfinance` | Onboarding | No | **Partial** | OnboardingIntroDialog.kt | First-run modal / Settings → About | 4-step OnboardingIntroDialog step 3 mentions App Lock; no intro flow |
+| 19 | `app_lock_preferences_openfinance` | Security / App Lock | No | **Legacy UI** | AppLockOverlay.kt, MainActivity.kt, SettingsDialogs.kt | App Lock gate / Settings → Security & Backups | Settings→Security & Backups app-lock rows + SetPinDialog |
+| 20 | `app_lock_screen_openfinance` | Security / App Lock | No | **Legacy UI** | AppLockOverlay.kt, MainActivity.kt, SettingsDialogs.kt | App Lock gate / Settings → Security & Backups | AppLockOverlay PIN gate with biometric/recovery |
+| 21 | `application_permissions_manager_openfinance` | Permissions | No | **Legacy UI** | SettingsScreen.kt › Permissions, Sprint01Dialogs.kt SmsConsentDialog | Settings → Permissions | Settings→Permissions permission manager + SmsConsentDialog |
+| 22 | `asset_liability_breakdown_openfinance` | Insights / Net Worth | No | **Legacy UI** | InsightsInvestmentsAndTax.kt › NetWorthAndInvestmentsTab | Insights → Net Worth | Net Worth tab shows assets/liabilities and asset breakdown |
+| 23 | `asset_liability_details_openfinance` | Insights / Net Worth | No | **Partial** | InsightsInvestmentsAndTax.kt › NetWorthAndInvestmentsTab | Insights → Net Worth | Net Worth summary/breakdown; no asset/liability detail screen |
+| 24 | `authentication_recovery_openfinance` | Security / App Lock | No | **Legacy UI** | AppLockOverlay.kt, MainActivity.kt, SettingsDialogs.kt | App Lock gate / Settings → Security & Backups | AppLockOverlay recovery dialog uses device credential |
+| 25 | `automatic_backup_settings_openfinance` | Backup & Restore | No | **Legacy UI** | SettingsScreen.kt › Security & Backups (Google Drive) | Settings → Security & Backups | Security & Backups has Drive daily-auto-backup switch and passphrase |
+| 26 | `automatic_lock_settings_openfinance` | Security / App Lock | No | **Partial** | AppLockOverlay.kt, MainActivity.kt, SettingsDialogs.kt | App Lock gate / Settings → Security & Backups | App lock applies on open; no auto-lock timeout options |
+| 27 | `backup_data_selection_openfinance` | Backup & Restore | No | **Missing** | — | No dedicated route | Exports whole vault; no data-selection UI |
+| 28 | `backup_destination_selection_openfinance` | Backup & Restore | No | **Partial** | SettingsScreen.kt › Security & Backups, PassphraseDialog, OfbakRestorePreviewDialog | Settings → Security & Backups | Google Drive and local .ofbak options exist; no destination screen |
+| 29 | `backup_details_openfinance` | Backup & Restore | No | **Partial** | SettingsScreen.kt › Security & Backups, PassphraseDialog, OfbakRestorePreviewDialog | Settings → Security & Backups | Last Drive backup timestamp only; no backup details screen |
+| 30 | `backup_encryption_setup_openfinance` | Backup & Restore | No | **Partial** | SettingsScreen.kt › Security & Backups, PassphraseDialog, OfbakRestorePreviewDialog | Settings → Security & Backups | Encryption is automatic with PassphraseDialog; no setup screen |
+| 31 | `backup_history_openfinance` | Backup & Restore | No | **Missing** | — | No dedicated route | No backup history list |
+| 32 | `backup_password_confirmation_openfinance` | Backup & Restore | No | **Legacy UI** | SettingsScreen.kt › Security & Backups, PassphraseDialog, OfbakRestorePreviewDialog | Settings → Security & Backups | PassphraseDialog requires passphrase confirmation |
+| 33 | `backup_portability_states_openfinance` | Backup & Restore | Unverified | **Unverifiable** | StateComponents.kt (unused) | No dedicated route | Stitch archive has HTML only (no PNG); StateComponents unused |
+| 34 | `backup_preferences_openfinance` | Backup & Restore | No | **Partial** | SettingsScreen.kt › Security & Backups | Settings → Security & Backups | Only Drive auto-backup toggle/passphrase; no preferences screen |
+| 35 | `backup_progress_openfinance` | Backup & Restore | No | **Missing** | — | No dedicated route | No backup progress screen |
+| 36 | `backup_reminder_settings_openfinance` | Planning / Bills | No | **Missing** | — | No dedicated route | No backup reminder settings found |
+| 37 | `backup_restore_overview_openfinance` | Backup & Restore | No | **Legacy UI** | SettingsScreen.kt › Security & Backups | Settings → Security & Backups | Security & Backups section is the restore/backup hub |
+| 38 | `backup_security_settings_openfinance` | Backup & Restore | No | **Partial** | SettingsScreen.kt › Security & Backups | Settings → Security & Backups | Backup security split across Security & Backups; no dedicated screen |
+| 39 | `backup_storage_details_openfinance` | Backup & Restore | No | **Partial** | SettingsScreen.kt › Security & Backups | Settings → Security & Backups | Last Drive backup timestamp only; no storage details |
+| 40 | `backup_verification_openfinance` | Backup & Restore | No | **Partial** | Sprint01Dialogs.kt › OfbakRestorePreviewDialog | Settings → Security & Backups → Restore | Restore preview verifies archive; no backup verification screen |
+| 41 | `biometric_setup_openfinance` | Security | No | **Legacy UI** | SettingsScreen.kt › Security & Backups, BiometricPrompt | Settings → Security & Backups | Settings fingerprint toggle + BiometricPrompt fallback |
+| 42 | `budget_alerts_openfinance` | Planning / Budgets | No | **Partial** | SettingsScreen.kt › Reminders | Settings → Reminders | Reminders has Budget limits toggle; no budget alert configuration screen |
+| 43 | `budget_details_openfinance` | Planning / Budgets | No | **Partial** | PlanningScreen.kt › BudgetsTab, CreateBudgetSheet | Planning → Budgets | Budget row shows spent/cap; no budget detail screen |
+| 44 | `budget_history_openfinance` | Planning / Budgets | No | **Partial** | PlanningScreen.kt › BudgetsTab, CreateBudgetSheet | Planning → Budgets | Duplicate to next month only; no budget history view |
+| 45 | `budgets_overview_openfinance` | Planning / Budgets | No | **Legacy UI** | PlanningScreen.kt › BudgetsTab, CreateBudgetSheet | Planning → Budgets | Planning → Budgets tab |
+| 46 | `card_activity_payments_openfinance` | Cards | No | **Partial** | PlanningScreen.kt › CardsTab / CardStatementsSheets.kt | Planning → Cards | Expanded card shows limits/EMIs and pay action; no activity screen |
+| 47 | `card_statements_billing_openfinance` | Cards | No | **Partial** | PlanningScreen.kt › CardsTab / CardStatementsSheets.kt | Planning → Cards | Statement/min-due/unbilled shown inline; no billing screen |
+| 48 | `cash_flow_details_openfinance` | Insights / Cash Flow | No | **Partial** | InsightsScreen.kt › OverviewTab | Insights → Overview | Overview shows cash-flow chart/totals; no cash-flow detail screen |
+| 49 | `cash_flow_history_openfinance` | Insights / Cash Flow | No | **Partial** | InsightsScreen.kt › OverviewTab | Insights → Overview | Overview shows 6-month cash-flow trend; no history screen |
+| 50 | `cash_flow_overview_openfinance` | Insights / Cash Flow | No | **Partial** | InsightsScreen.kt › OverviewTab | Insights → Overview | Overview includes cash-flow summary; no dedicated overview screen |
+| 51 | `category_breakdown_openfinance` | Insights / Spending | No | **Legacy UI** | InsightsScreen.kt › CategoriesBreakdownTab / OverviewTab | Insights → Categories / Overview | Insights → Categories tab (donut/list) |
+| 52 | `category_spending_details_openfinance` | Insights / Spending | No | **Partial** | InsightsScreen.kt › CategoriesBreakdownTab / OverviewTab | Insights → Categories / Overview | Category rows show share/amount; no spending-detail screen |
+| 53 | `clear_application_cache_openfinance` | Settings / Data | No | **Missing** | — | No dedicated route | No clear-cache UI found |
+| 54 | `confirm_app_pin_openfinance` | Security / App Lock | No | **Legacy UI** | AppLockOverlay.kt, MainActivity.kt, SettingsDialogs.kt | App Lock gate / Settings → Security & Backups | SetPinDialog confirms PIN entry |
+| 55 | `create_app_pin_openfinance` | Security / App Lock | No | **Legacy UI** | AppLockOverlay.kt, MainActivity.kt, SettingsDialogs.kt | App Lock gate / Settings → Security & Backups | SetPinDialog creates/sets app PIN |
+| 56 | `create_backup_openfinance` | Backup & Restore | No | **Legacy UI** | SettingsScreen.kt › Security & Backups, PassphraseDialog | Settings → Security & Backups | Drive, .ofbak and legacy .pwbackup export actions + PassphraseDialog |
+| 57 | `create_edit_budget_openfinance` | Planning / Budgets | No | **Partial** | PlanningScreen.kt › BudgetsTab, CreateBudgetSheet | Planning → Budgets | CreateBudgetSheet creates budgets; no edit-budget action found |
+| 58 | `create_edit_goal_openfinance` | Planning / Goals | No | **Partial** | PlanningScreen.kt › GoalsTab, GoalContributionSheet, CreateGoalSheet | Planning → Goals | CreateGoalSheet creates goals; no edit-goal action found |
+| 59 | `credit_card_details_openfinance` | Cards | No | **Partial** | PlanningScreen.kt › CardsTab / CardStatementsSheets.kt | Planning → Cards | Expanded card details inline; no standalone card detail route |
+| 60 | `credit_cards_overview_openfinance` | Cards | No | **Legacy UI** | PlanningScreen.kt › CardsTab / CardStatementsSheets.kt | Planning → Cards | Planning → Cards tab |
+| 61 | `credit_utilization_analysis_openfinance` | Cards / Insights | No | **Partial** | PlanningScreen.kt › CardsTab + InsightsScreen.kt | Planning → Cards / Insights | Utilization bar in Cards tab; no dedicated utilization analysis |
+| 62 | `currency_locale_setup_openfinance` | Onboarding | No | **Missing** | — | No dedicated route | No currency/locale onboarding step |
+| 63 | `data_collection_diagnostics_openfinance` | Settings / Data | No | **Missing** | — | No dedicated route | No diagnostics UI found |
+| 64 | `data_deletion_complete_openfinance` | Settings / Reset | No | **Missing** | — | No dedicated route | No post-deletion completion screen (and no wipe flow found) |
+| 65 | `data_export_overview_openfinance` | Import / Export | No | **Partial** | SettingsScreen.kt › Import & Export | Settings → Import & Export | Import & Export has CSV/JSON export actions; no overview screen |
+| 66 | `data_import_overview_openfinance` | Import / Export | No | **Partial** | SettingsScreen.kt › Import & Export | Settings → Import & Export | Import & Export has CSV import action only; no import overview |
+| 67 | `data_ownership_overview_openfinance` | Privacy / Security | No | **Partial** | SettingsScreen.kt › Security & Backups / About | Settings → Security & Backups / About | About explains on-device ownership; no data-ownership screen |
+| 68 | `data_storage_explanation_openfinance` | Privacy / Security | No | **Partial** | SettingsScreen.kt › Security & Backups / About | Settings → Security & Backups / About | About rows explain data storage; no storage-explanation screen |
+| 69 | `debt_commitments_openfinance` | Loans | No | **Partial** | PlanningScreen.kt › LoansTab, PlanningDialogs.kt | Planning → Loans | Loans tab shows EMI/outstanding; no debt-commitments breakdown |
+| 70 | `delete_confirmation_openfinance` | Transactions / Global | No | **Legacy UI** | components/ConfirmDestructiveDialog (CommonComponents.kt) | Global confirmation dialog | ConfirmDestructiveDialog for delete confirmations |
+| 71 | `delete_financial_records_openfinance` | Settings / Reset | No | **Missing** | — | No dedicated route | No mass delete financial-records UI; individual deletes only |
+| 72 | `document_import_history_openfinance` | Import / Export | No | **Missing** | — | No dedicated route | No import/document history UI |
+| 73 | `document_management_openfinance` | Import / Export | No | **Missing** | — | No dedicated route | No document management UI |
+| 74 | `duplicate_records_review_openfinance` | Transactions / SMS | No | **Partial** | ActivityScreen.kt › ReviewQueueTab | Activity → Review | Review queue + duplicate marker exist; no import duplicate-review screen |
+| 75 | `edit_transaction_openfinance` | Transactions | No | **Legacy UI** | ActivityScreen.kt, TransactionEditorDialog.kt | Activity → Transactions / Home quick add | Transaction detail → TransactionEditorSheet edit mode |
+| 76 | `emi_details_openfinance` | Loans | No | **Partial** | PlanningScreen.kt › LoansTab, PlanningDialogs.kt | Planning → Loans | Loan cards show EMI/due and schedule; no standalone EMI detail screen |
+| 77 | `epf_account_details_openfinance` | EPF / EPS | No | **Partial** | SalaryIncomeSprint4Section.kt › EpfEpsManagementTab | Settings → Salary & Income → EPF/EPS | EPF/EPS buckets and totals; no EPF account detail screen |
+| 78 | `epf_contribution_details_openfinance` | EPF / EPS | No | **Partial** | SalaryIncomeSprint4Section.kt › EpfEpsManagementTab | Settings → Salary & Income → EPF/EPS | Contribution rows + edit dialog; no contribution detail screen |
+| 79 | `epf_contribution_history_openfinance` | EPF / EPS | No | **Legacy UI** | SalaryIncomeSprint4Section.kt › EpfEpsManagementTab | Settings → Salary & Income → EPF/EPS | EPF/EPS contribution list filtered by year |
+| 80 | `epf_overview_openfinance` | EPF / EPS | No | **Legacy UI** | SalaryIncomeSprint4Section.kt › EpfEpsManagementTab | Settings → Salary & Income → EPF/EPS | Salary & Income → EPF/EPS tab |
+| 81 | `existing_data_import_choice_openfinance` | Onboarding | No | **Missing** | — | No dedicated route | No existing-data import choice in onboarding |
+| 82 | `export_complete_openfinance` | Import / Export | No | **Missing** | — | No dedicated route | No export-complete screen |
+| 83 | `export_configuration_openfinance` | Import / Export | No | **Partial** | SettingsScreen.kt › Import & Export | Settings → Import & Export | Fixed CSV/JSON/.ofbak exports; no configuration screen |
+| 84 | `export_format_selection_openfinance` | Import / Export | No | **Partial** | SettingsScreen.kt › Import & Export | Settings → Import & Export | CSV/JSON/.ofbak formats available; no format-selection screen |
+| 85 | `export_options_openfinance` | Import / Export | No | **Partial** | SettingsScreen.kt › Import & Export | Settings → Import & Export | Export actions inline; no export-options screen |
+| 86 | `export_preview_openfinance` | Import / Export | No | **Missing** | — | No dedicated route | No export preview screen |
+| 87 | `export_progress_openfinance` | Import / Export | No | **Missing** | — | No dedicated route | No export progress screen |
+| 88 | `file_access_permission_explanation_openfinance` | Onboarding / Permissions | No | **Missing** | — | No dedicated route | Android SAF file picker only; no permission-explanation screen |
+| 89 | `financial_calendar_openfinance` | Planning / Calendar | No | **Legacy UI** | PlanningScreen.kt › CalendarTab | Planning → Calendar | Planning → Calendar tab with monthly ledger/events |
+| 90 | `financial_event_details_openfinance` | Planning / Calendar | No | **Partial** | PlanningScreen.kt › CalendarTab day panel | Planning → Calendar | Calendar day selection shows inline list; no event detail sheet |
+| 91 | `financial_health_details_openfinance` | Insights / Health | No | **Partial** | InsightsScreen.kt › HealthTab | Insights → Health | Health tab shows score/factors; no dedicated details screen |
+| 92 | `financial_health_overview_openfinance` | Insights / Health | No | **Legacy UI** | InsightsScreen.kt › HealthTab | Insights → Health | Insights → Health tab |
+| 93 | `financial_opportunities_openfinance` | Insights | No | **Missing** | — (no engine/UI found) | No dedicated route | No financial opportunities UI or engine found |
+| 94 | `financial_overview_introduction_openfinance` | Onboarding | No | **Missing** | — | No dedicated route | No financial overview introduction in onboarding |
+| 95 | `financial_preferences_openfinance` | Settings | No | **Partial** | SettingsScreen.kt | Settings | Settings has scattered preferences; no financial-preferences screen |
+| 96 | `financial_terminology_guide_openfinance` | Education | No | **Missing** | — | No dedicated route | No terminology guide UI |
+| 97 | `first_account_setup_openfinance` | Onboarding | No | **Missing** | — | No dedicated route | No first-account setup wizard |
+| 98 | `first_budget_setup_openfinance` | Onboarding | No | **Missing** | — | No dedicated route | No first-budget setup wizard |
+| 99 | `first_run_home_dashboard_openfinance` | Onboarding | No | **Partial** | HomeScreen.kt | Home (empty state) | Home has empty-state dashboard; no first-run guided dashboard |
+| 100 | `first_savings_goal_setup_openfinance` | Onboarding | No | **Missing** | — | No dedicated route | No first-savings-goal setup wizard |
+| 101 | `getting_started_checklist_openfinance` | Education | No | **Missing** | — | No dedicated route | No getting-started checklist UI |
+| 102 | `goal_details_openfinance` | Planning / Goals | No | **Partial** | PlanningScreen.kt › GoalsTab, GoalContributionSheet, CreateGoalSheet | Planning → Goals | Goal row shows progress/actions; no dedicated goal detail screen |
+| 103 | `help_getting_started_openfinance` | Education | No | **Partial** | OnboardingIntroDialog.kt (via About button) | Settings → About → Getting started guide | About button opens 4-step OnboardingIntroDialog; no help center |
+| 104 | `home_dark_openfinance` | Home | **Layout ported** | **Stitch UI** | HomeScreen.kt | Home | Phase 1. Captured in dark theme |
+| 105 | `home_openfinance` | Home | **Layout ported** | **Stitch UI** | HomeScreen.kt | Home | Phase 1. Layout follows Stitch. Differences: month arrows, alerts and AI buttons added; amounts under net worth are compact |
+| 106 | `import_complete_openfinance` | Import / Export | No | **Missing** | — | No dedicated route | No import-complete screen |
+| 107 | `import_confirmation_openfinance` | Import / Export | No | **Missing** | — | No dedicated route | No import confirmation screen |
+| 108 | `import_data_mapping_openfinance` | Import / Export | No | **Missing** | — | No dedicated route | No CSV field-mapping UI; importCsvText direct |
+| 109 | `import_file_analysis_openfinance` | Import / Export | No | **Missing** | — | No dedicated route | No file-analysis screen |
+| 110 | `import_payslip_openfinance` | Payslips | No | **Legacy UI** | SalaryIncomeSprint4Section.kt › PayslipsManagementTab | Settings → Salary & Income → Payslips | Payslips tab import + PayslipReviewDialog + LocalPdfViewerDialog |
+| 111 | `import_progress_openfinance` | Import / Export | No | **Missing** | — | No dedicated route | No import progress screen |
+| 112 | `import_validation_openfinance` | Import / Export | No | **Missing** | — | No dedicated route | No import validation UI |
+| 113 | `income_analytics_openfinance` | Insights / Savings | No | **Partial** | InsightsScreen.kt › OverviewTab | Insights → Overview | Overview/Annual surfaces show income; no dedicated income analytics |
+| 114 | `income_sources_openfinance` | Income | No | **Legacy UI** | SalaryIncomeSprint4Section.kt › IncomeManagementTab | Settings → Salary & Income → Income | Salary & Income → Income tab + source CRUD |
+| 115 | `initial_setup_overview_openfinance` | Onboarding | No | **Missing** | — | No dedicated route | No initial setup overview screen |
+| 116 | `initial_setup_summary_openfinance` | Onboarding | No | **Missing** | — | No dedicated route | No initial setup summary screen |
+| 117 | `insights_edge_empty_states_openfinance` | Insights / States | No | **Missing** | StateComponents.kt (unused), CommonComponents.kt EmptyStateCard | No dedicated route | StateComponents.kt added but unused; legacy empty cards only |
+| 118 | `insights_openfinance` | Insights | **Layout ported** | **Stitch UI** | InsightsHub.kt | Insights | Phase 1. Layout follows Stitch. Differences: month arrows added; "Data & edge states" row omitted; tax row added |
+| 119 | `loan_details_openfinance` | Loans | No | **Partial** | PlanningScreen.kt › LoansTab, PlanningDialogs.kt | Planning → Loans | Loan cards + history/schedule sheets; no dedicated loan detail screen |
+| 120 | `loan_repayment_analysis_openfinance` | Loans | No | **Partial** | PlanningScreen.kt › LoansTab, PlanningDialogs.kt | Planning → Loans | Schedule & prepay simulator sheet; no dedicated repayment-analysis screen |
+| 121 | `loans_overview_openfinance` | Loans | No | **Legacy UI** | PlanningScreen.kt › LoansTab, PlanningDialogs.kt | Planning → Loans | Planning → Loans tab |
+| 122 | `local_data_setup_openfinance` | Onboarding | No | **Missing** | — | No dedicated route | No local-data setup screen |
+| 123 | `manage_backup_files_openfinance` | Backup & Restore | No | **Missing** | — | No dedicated route | No backup file manager UI |
+| 124 | `merchant_analysis_openfinance` | Insights / Spending | No | **Partial** | InsightsScreen.kt › CategoriesBreakdownTab / OverviewTab | Insights → Categories / Overview | Merchant data in Year in Review/Intelligence; no merchant screen |
+| 125 | `money_lent_borrowed_openfinance` | Planning / IOUs | No | **Legacy UI** | ActivityScreen.kt › IOUs tab, ActivityDebtsAndInspect.kt | Activity → IOUs | Activity → IOUs tab (PersonDebtsTab) |
+| 126 | `monthly_financial_report_openfinance` | Reports | No | **Partial** | InsightsViewModel.kt export PDF + InsightsScreen.kt | Insights → Overview | PDF export action in Insights Overview; no standalone report screen |
+| 127 | `monthly_salary_details_openfinance` | Salary | No | **Partial** | SalaryIncomeSprint4Section.kt › Salary tab, SalaryComponentsDialog | Settings → Salary & Income → Salary | Salary cards + component dialog; no monthly salary detail screen |
+| 128 | `net_worth_history_openfinance` | Insights / Net Worth | No | **Legacy UI** | InsightsInvestmentsAndTax.kt › NetWorthAndInvestmentsTab | Insights → Net Worth | Net Worth tab shows net-worth trajectory chart when data exists |
+| 129 | `net_worth_overview_openfinance` | Insights / Net Worth | No | **Legacy UI** | InsightsInvestmentsAndTax.kt › NetWorthAndInvestmentsTab | Insights → Net Worth | Insights → Net Worth tab |
+| 130 | `notification_permission_explanation_openfinance` | Onboarding / Permissions | No | **Partial** | SettingsScreen.kt › Permissions | Settings → Permissions | Permissions row explains notifications; no onboarding explanation screen |
+| 131 | `notification_privacy_settings_openfinance` | Settings | No | **Partial** | SettingsScreen.kt | Settings | Reminders + screenshot block exist; no notification-privacy screen |
+| 132 | `offline_mode_introduction_openfinance` | Onboarding | No | **Missing** | — | No dedicated route | No offline-mode introduction screen |
+| 133 | `onboarding_completion_openfinance` | Onboarding | No | **Partial** | OnboardingIntroDialog.kt (last step) | First-run modal | 4-step modal ends with Open dashboard; no completion wizard |
+| 134 | `onboarding_completion_summary_openfinance` | Onboarding | No | **Missing** | — | No dedicated route | No onboarding completion summary screen |
+| 135 | `onboarding_introduction_openfinance` | Onboarding | No | **Partial** | OnboardingIntroDialog.kt | First-run modal / Settings → About | OnboardingIntroDialog: 4-step AlertDialog, not 24-screen wizard |
+| 136 | `onboarding_privacy_states_openfinance` | Onboarding | No | **Missing** | — | No dedicated route | No onboarding privacy states screen |
+| 137 | `optional_permissions_openfinance` | Onboarding | No | **Partial** | SettingsScreen.kt › Permissions | Settings → Permissions | Optional permissions live in Settings→Permissions; no onboarding step |
+| 138 | `payslip_comparison_openfinance` | Payslips | No | **Missing** | — | No dedicated route | No payslip comparison UI found |
+| 139 | `payslip_details_openfinance` | Payslips | No | **Partial** | SalaryIncomeSprint4Section.kt › PayslipsManagementTab | Settings → Salary & Income → Payslips | Payslip row + review-on-import dialog; no saved-detail screen |
+| 140 | `payslip_discovery_openfinance` | Payslips | No | **Partial** | SalaryIncomeSprint4Section.kt › PayslipsManagementTab | Settings → Salary & Income → Payslips | PDF import and sync action exist; no dedicated discovery flow |
+| 141 | `payslip_document_preview_openfinance` | Payslips | No | **Legacy UI** | SalaryIncomeSprint4Section.kt › PayslipsManagementTab | Settings → Salary & Income → Payslips | LocalPdfViewerDialog previews stored payslip PDF |
+| 142 | `payslip_library_openfinance` | Payslips | No | **Legacy UI** | SalaryIncomeSprint4Section.kt › PayslipsManagementTab | Settings → Salary & Income → Payslips | Payslips tab list acts as payslip library |
+| 143 | `payslips_overview_openfinance` | Payslips | No | **Legacy UI** | SalaryIncomeSprint4Section.kt › PayslipsManagementTab | Settings → Salary & Income → Payslips | Salary & Income → Payslips tab |
+| 144 | `permission_status_openfinance` | Permissions | No | **Legacy UI** | SettingsScreen.kt › Permissions | Settings → Permissions | Permissions section shows per-permission status rows |
+| 145 | `permissions_overview_openfinance` | Permissions | No | **Legacy UI** | SettingsScreen.kt › Permissions | Settings → Permissions | Settings → Permissions section |
+| 146 | `person_details_openfinance` | Planning / IOUs | No | **Partial** | ActivityScreen.kt › IOUs tab, ActivityDebtsAndInspect.kt | Activity → IOUs | IOUs list shows person rows; no dedicated person detail screen |
+| 147 | `personal_data_management_openfinance` | Settings / Data | No | **Partial** | SettingsScreen.kt › About, Import & Export | Settings | About + Import/Export + per-record delete; no management screen |
+| 148 | `personal_preferences_openfinance` | Settings | No | **Partial** | SettingsScreen.kt | Settings | Appearance/Reminders/etc. exist; no personal-preferences screen |
+| 149 | `planning_openfinance` | Planning | **Layout ported** | **Stitch UI** | PlanningHub.kt | Planning | Phase 1. Layout follows Stitch. Differences: month arrows and "Safe to spend" row added |
+| 150 | `privacy_data_ownership_openfinance` | Privacy / Security | No | **Partial** | SettingsScreen.kt › Security & Backups / About | Settings | About/Security explain ownership; no dedicated ownership screen |
+| 151 | `privacy_first_introduction_openfinance` | Onboarding | No | **Partial** | OnboardingIntroDialog.kt (step 1) | First-run modal | Onboarding modal step 1 mentions local-only privacy; no dedicated screen |
+| 152 | `privacy_preferences_openfinance` | Privacy / Security | No | **Partial** | SettingsScreen.kt › Security & Backups; Home/Insights masking | Settings / Top bars | Screenshot blocking and balance masking exist; no privacy-preferences screen |
+| 153 | `privacy_security_overview_openfinance` | Privacy / Security | No | **Partial** | SettingsScreen.kt › Security & Backups, Permissions | Settings | Security & Backups + Permissions; no privacy overview screen |
+| 154 | `reconciliation_details_openfinance` | Reconciliation | No | **Legacy UI** | SalaryIncomeSprint4Section.kt › ReconciliationTab | Settings → Salary & Income → Reconcile | Salary & Income → Reconcile tab results |
+| 155 | `reconciliation_history_openfinance` | Reconciliation | No | **Legacy UI** | SalaryIncomeSprint4Section.kt › ReconciliationTab | Settings → Salary & Income → Reconcile | Reconcile tab lists all worked-month results |
+| 156 | `record_lending_or_borrowing_openfinance` | Planning / IOUs | No | **Legacy UI** | ActivityScreen.kt › IOUs tab, ActivityDebtsAndInspect.kt | Activity → IOUs | AddPersonDebtDialog for lending/borrowing |
+| 157 | `record_repayment_openfinance` | Planning / IOUs | No | **Legacy UI** | ActivityScreen.kt › IOUs tab, ActivityDebtsAndInspect.kt | Activity → IOUs | SettlePersonDebtDialog for repayments |
+| 158 | `record_transaction_openfinance` | Transactions | No | **Legacy UI** | ActivityScreen.kt, TransactionEditorDialog.kt | Activity → Transactions / Home quick add | TransactionEditorSheet opened from Home/Activity |
+| 159 | `record_your_first_transaction_openfinance` | Onboarding | No | **Missing** | — (editor exists in ActivityScreen.kt) | No dedicated route | No record-first-transaction onboarding step (editor exists elsewhere) |
+| 160 | `recovery_information_openfinance` | Security / App Lock | No | **Partial** | AppLockOverlay.kt recovery dialog | App Lock gate | Recovery dialog text/action exists; no recovery-info screen |
+| 161 | `recurring_payment_details_openfinance` | Planning / Bills | No | **Partial** | PlanningScreen.kt › BillsTab, CreateRecurringSheet | Planning → Bills | Bill row + history sheet/actions; no dedicated bill detail/edit screen |
+| 162 | `recurring_payments_openfinance` | Planning / Bills | No | **Legacy UI** | PlanningScreen.kt › BillsTab, CreateRecurringSheet | Planning → Bills | Planning → Bills tab |
+| 163 | `repayment_schedule_openfinance` | Loans | No | **Legacy UI** | PlanningScreen.kt › LoansTab, PlanningDialogs.kt | Planning → Loans | LoanScheduleAndPrepaySheet shows repayment schedule |
+| 164 | `report_preview_openfinance` | Reports | No | **Missing** | InsightsViewModel.kt (PDF export only) | No dedicated route (action in Insights → Overview) | No in-app report preview; PDF generated/opened externally |
+| 165 | `reports_overview_openfinance` | Reports | No | **Partial** | InsightsScreen.kt › OverviewTab (Export & PDF reports) | Insights → Overview | Export & PDF reports section inline in Insights Overview |
+| 166 | `reset_application_openfinance` | Settings / Reset | No | **Missing** | — | No dedicated route | No reset-application UI found in current code |
+| 167 | `restore_complete_openfinance` | Backup & Restore | No | **Missing** | — | No dedicated route | No restore completion screen |
+| 168 | `restore_confirmation_openfinance` | Backup & Restore | No | **Legacy UI** | SettingsScreen.kt › Security & Backups, PassphraseDialog, OfbakRestorePreviewDialog | Settings → Security & Backups | OfbakRestorePreviewDialog confirmation (Merge/Replace) |
+| 169 | `restore_conflict_resolution_openfinance` | Backup & Restore | No | **Legacy UI** | SettingsScreen.kt › Security & Backups, PassphraseDialog, OfbakRestorePreviewDialog | Settings → Security & Backups | OfbakRestorePreviewDialog conflict-resolution radios |
+| 170 | `restore_overview_openfinance` | Backup & Restore | No | **Legacy UI** | SettingsScreen.kt › Security & Backups, PassphraseDialog, OfbakRestorePreviewDialog | Settings → Security & Backups | Restore actions for Drive and .ofbak/.pwbackup in Security & Backups |
+| 171 | `restore_preview_openfinance` | Backup & Restore | No | **Legacy UI** | SettingsScreen.kt › Security & Backups, PassphraseDialog, OfbakRestorePreviewDialog | Settings → Security & Backups | OfbakRestorePreviewDialog shows preview counts before restore |
+| 172 | `restore_progress_openfinance` | Backup & Restore | No | **Missing** | — | No dedicated route | No restore progress screen |
+| 173 | `resume_setup_reminder_openfinance` | Onboarding | No | **Missing** | — | No dedicated route | No resume-setup reminder screen |
+| 174 | `review_stored_information_openfinance` | Onboarding | No | **Missing** | — | No dedicated route | No review-stored-information onboarding screen |
+| 175 | `salary_breakdown_openfinance` | Salary | No | **Legacy UI** | SalaryIncomeSprint4Section.kt › SalaryComponentsDialog | Settings → Salary & Income → Salary | SalaryComponentsDialog/CreateSalarySheet shows component breakdown |
+| 176 | `salary_comparison_openfinance` | Salary | No | **Partial** | InsightsCareerTab.kt | Insights → Career | Career/Annual surfaces compare figures; no salary comparison screen |
+| 177 | `salary_configuration_openfinance` | Salary | No | **Legacy UI** | SalaryIncomeSprint4Section.kt › SalaryComponentsDialog | Settings → Salary & Income → Salary | Create/edit salary record sheets (SalaryComponentsDialog) |
+| 178 | `salary_credit_matching_openfinance` | Reconciliation | No | **Partial** | SalaryIncomeSprint4Section.kt › ReconciliationTab | Settings → Salary & Income → Reconcile | Reconcile tab matches bank credits; no separate matching screen |
+| 179 | `salary_history_openfinance` | Salary | No | **Partial** | SalaryIncomeSprint4Section.kt › Salary tab | Settings → Salary & Income → Salary | Salary list with archived revisions; no dedicated history screen |
+| 180 | `salary_overview_openfinance` | Salary | No | **Legacy UI** | SalaryIncomeSprint4Section.kt › Salary tab, SalaryComponentsDialog | Settings → Salary & Income → Salary | Settings → Salary & Income → Salary tab |
+| 181 | `salary_reconciliation_openfinance` | Reconciliation | No | **Legacy UI** | SalaryIncomeSprint4Section.kt › ReconciliationTab | Settings → Salary & Income → Reconcile | Salary & Income → Reconcile tab |
+| 182 | `savings_analytics_openfinance` | Insights / Savings | No | **Partial** | InsightsScreen.kt › OverviewTab | Insights → Overview | Overview/Annual surfaces show savings; no dedicated savings analytics |
+| 183 | `savings_goals_openfinance` | Planning / Goals | No | **Legacy UI** | PlanningScreen.kt › GoalsTab, GoalContributionSheet, CreateGoalSheet | Planning → Goals | Planning → Goals tab |
+| 184 | `search_filters_openfinance` | Transactions | No | **Legacy UI** | ActivityScreen.kt › Transactions search + Filters | Activity → Transactions → Search/Filters | Activity search + filter panel (type/sort/account/source/tags/date) |
+| 185 | `select_backup_to_restore_openfinance` | Backup & Restore | No | **Partial** | SAF system picker (restore launcher) | System file picker | Android SAF picker selects backup file; no in-app picker screen |
+| 186 | `select_import_file_openfinance` | Import / Export | No | **Partial** | SAF system picker | System file picker | Android SAF picker opens CSV; no in-app file-selection screen |
+| 187 | `sensitive_content_protection_openfinance` | Privacy / Security | No | **Legacy UI** | SettingsScreen.kt › Security & Backups / About | Settings → Security & Backups / About | Security & Backups has Block screenshots & recents switch |
+| 188 | `settings_openfinance` | Settings | **Layout ported** | **Stitch UI** | SettingsScreen.kt (SettingsOverviewPane) | Settings | Phase 1. Row style and groups follow Stitch. Differences: search, Google account and extra app sections; no vault size or storage row |
+| 189 | `setup_progress_openfinance` | Onboarding | No | **Missing** | — | No dedicated route | No setup progress screen |
+| 190 | `spending_overview_openfinance` | Insights / Spending | No | **Partial** | InsightsScreen.kt › CategoriesBreakdownTab / OverviewTab | Insights → Categories / Overview | Overview/Categories cover spending; no dedicated spending overview |
+| 191 | `storage_cleanup_confirmation_openfinance` | Settings / Data | No | **Missing** | — | No dedicated route | No storage-cleanup confirmation screen |
+| 192 | `storage_data_usage_openfinance` | Settings / Data | No | **Missing** | — | No dedicated route | No storage-usage screen |
+| 193 | `top_unusual_spending_openfinance` | Insights / Spending | No | **Partial** | InsightsScreen.kt › CategoriesBreakdownTab / OverviewTab | Insights → Categories / Overview | Unusual-spending alerts inline in Financial Intelligence card |
+| 194 | `transaction_categories_openfinance` | Transactions | No | **Legacy UI** | ActivityScreen.kt › Categories tab; InsightsScreen.kt › Categories | Activity → Categories / Insights → Categories | Activity Categories tab and Insights Categories tab (legacy UI) |
+| 195 | `transaction_detail_openfinance` | Transactions | No | **Legacy UI** | ActivityScreen.kt › transaction inspect sheet | Activity → Transactions → transaction | Activity transaction inspect bottom sheet |
+| 196 | `transaction_history_openfinance` | Transactions | No | **Legacy UI** | ActivityScreen.kt › Transactions tab | Activity → Transactions | Activity Transactions tab (legacy cards and filters) |
+| 197 | `transaction_sources_openfinance` | Transactions | No | **Partial** | ActivityScreen.kt › Filters source chips | Activity → Transactions → Filters | Source filter chips exist; no source management screen |
+| 198 | `understanding_budgets_openfinance` | Education | No | **Missing** | — | No dedicated route | No Understanding Budgets guide UI |
+| 199 | `understanding_cash_flow_openfinance` | Education | No | **Missing** | — | No dedicated route | No Understanding Cash Flow guide UI |
+| 200 | `understanding_credit_utilization_openfinance` | Education | No | **Missing** | — | No dedicated route | No Understanding Credit Utilization guide UI |
+| 201 | `understanding_financial_insights_openfinance` | Education | No | **Missing** | — | No dedicated route | No Understanding Financial Insights guide UI |
+| 202 | `understanding_net_worth_openfinance` | Education | No | **Missing** | — | No dedicated route | No Understanding Net Worth guide UI |
+| 203 | `welcome_to_openfinance_openfinance` | Onboarding | No | **Missing** | — | No dedicated route | No welcome screen; app opens to Home/App Lock |
+| 204 | `welcome_to_your_dashboard_openfinance` | Onboarding | No | **Missing** | — | No dedicated route | No dashboard welcome screen |

@@ -67,6 +67,8 @@ data class HomeUiState(
     val prefs: UserPreferences = UserPreferences(),
     val totalAvailableBalancePaise: Long = 0L,
     val netWorthPaise: Long = 0L,
+    val netWorthBreakdown: com.example.domain.engine.NetWorthBreakdown? = null,
+    val monthlyTrend: List<MonthlyCashFlowSummary> = emptyList(),
     val monthlyCashFlow: MonthlyCashFlowSummary = MonthlyCashFlowSummary(DateUtils.currentMonthKey(), 0L, 0L, 0L, 0),
     val totalCardDebtPaise: Long = 0L,
     val debtPosition: com.example.domain.engine.DebtPosition = com.example.domain.engine.DebtPosition(0, 0, 0, 0, 0),
@@ -161,6 +163,9 @@ class HomeViewModel(
         )
         val netWorth = nwBreakdown.netWorthPaise
         val cashFlow = AccountingEngine.computeMonthlyCashFlow(monthKey, transactions)
+        val monthlyTrend = (5 downTo 0).map { offset ->
+            AccountingEngine.computeMonthlyCashFlow(DateUtils.shiftMonthKey(monthKey, -offset), transactions)
+        }
 
         val cardSummaries = cards.map { AccountingEngine.computeCreditCardSummary(it, transactions) }
         val totalCardDebt = cardSummaries.sumOf { it.currentOutstandingPaise }
@@ -325,6 +330,8 @@ class HomeViewModel(
             prefs = prefs,
             totalAvailableBalancePaise = totalBalance,
             netWorthPaise = netWorth,
+            netWorthBreakdown = nwBreakdown,
+            monthlyTrend = monthlyTrend,
             monthlyCashFlow = cashFlow,
             totalCardDebtPaise = totalCardDebt,
             debtPosition = AccountingEngine.debtPosition(accounts, cards, loans, transactions, prefs.splitup),

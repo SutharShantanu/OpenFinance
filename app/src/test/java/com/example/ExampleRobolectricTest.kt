@@ -1,5 +1,15 @@
 package com.example
 
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.onFirst
+import com.example.ui.components.LocalStitchShell
+import com.example.ui.components.StitchShellActions
+import com.example.ui.screens.insights.AiChatBottomSheet
 import android.app.Application
 import android.content.Context
 import androidx.compose.foundation.layout.width
@@ -265,6 +275,11 @@ class ExampleRobolectricTest {
     }
 
     /** Rows come from Room on a background thread, which waitForIdle() does not track. */
+    /** Rows appear once demo data has loaded; scrolls the lazy [list] until [text] is composed. */
+    private fun waitForText(text: String, list: String) = composeTestRule.waitUntil(timeoutMillis = 15_000) {
+        runCatching { composeTestRule.onNodeWithTag(list).performScrollToNode(hasText(text)) }.isSuccess
+    }
+
     private fun waitForTag(tag: String) = composeTestRule.waitUntil(timeoutMillis = 15_000) {
         composeTestRule.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty()
     }
@@ -368,9 +383,32 @@ class ExampleRobolectricTest {
         }
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("planning_screen").assertIsDisplayed()
-        composeTestRule.onNodeWithText("Cards").performScrollTo().performClick()
-        composeTestRule.onNodeWithText("Loans").performScrollTo().performClick()
-        composeTestRule.onNodeWithText("Calendar").performScrollTo().performClick()
+        waitForText("Cards & loans", "planning_hub")
+        fun open(row: String, title: String) {
+            composeTestRule.onNodeWithTag("planning_hub").performScrollToNode(hasText(row, substring = true))
+            composeTestRule.onAllNodes(hasText(row, substring = true) and hasClickAction()).onFirst().performClick()
+            composeTestRule.waitForIdle()
+            composeTestRule.onNodeWithText(title).assertIsDisplayed()
+            composeTestRule.onNodeWithContentDescription("Back").performClick()
+            composeTestRule.waitForIdle()
+        }
+        open("Manage", "Budgets")
+        open("utilization", "Cards")
+        open("EMI ", "Loans")
+        open("Recurring payments", "Bills")
+        open("Financial calendar", "Calendar")
+    }
+
+    @Test
+    fun `insights savings rate and financial year helpers handle edges`() {
+        fun month(income: Long, expense: Long) = com.example.domain.engine.MonthlyCashFlowSummary("2026-12", income, expense, income - expense, 0)
+        assertNull(com.example.ui.screens.insights.savingsRate(listOf(month(0, 500))))
+        assertEquals(50.0, com.example.ui.screens.insights.savingsRate(listOf(month(1000, 0), month(1000, 1000)))!!, 0.001)
+        assertEquals(-50.0, com.example.ui.screens.insights.savingsRate(listOf(month(1000, 1500)))!!, 0.001)
+        assertEquals("2026–27", com.example.ui.screens.insights.financialYearLabel("2027-03"))
+        assertEquals("2026–27", com.example.ui.screens.insights.financialYearLabel("2026-04"))
+        assertEquals("1999–00", com.example.ui.screens.insights.financialYearLabel("1999-12"))
+        assertEquals(listOf(1, 9, 10, 12), listOf("2026-04", "2026-12", "2027-01", "2027-03").map { com.example.ui.screens.insights.monthsIntoFinancialYear(it) })
     }
 
     @Test
@@ -381,19 +419,35 @@ class ExampleRobolectricTest {
 
         composeTestRule.setContent {
             OpenFinanceTheme(darkTheme = false, dynamicColor = false) {
-                InsightsScreen(viewModel = insightsVm, onOpenAiSettings = {})
+                var chatOpen by remember { mutableStateOf(false) }
+                CompositionLocalProvider(LocalStitchShell provides StitchShellActions(onOpenAi = { chatOpen = true })) {
+                    InsightsScreen(viewModel = insightsVm)
+                }
+                if (chatOpen) AiChatBottomSheet(
+                    state = insightsVm.uiState.collectAsState().value,
+                    onAskAi = insightsVm::askAi,
+                    readSplitup = insightsVm::splitupAttachment,
+                    onClearChat = {}, onDeleteTurn = {}, onNewChat = {}, onSelectThread = {}, onDeleteThread = {},
+                    onApplyAction = insightsVm::applyAiAction, onDismissAction = insightsVm::dismissAiAction,
+                    onOpenAiSettings = {}, onDismiss = { chatOpen = false }
+                )
             }
         }
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("insights_screen").assertIsDisplayed()
-        composeTestRule.onNodeWithText("Categories").performClick()
-        composeTestRule.onNodeWithText("Net Worth").performClick()
-        composeTestRule.onNodeWithText("Career").performClick()
-        composeTestRule.waitForIdle()
-        composeTestRule.onNodeWithTag("career_tab").assertIsDisplayed()
-        composeTestRule.onNodeWithText("Health").performClick()
-        composeTestRule.onNodeWithText("Tune Weights").assertDoesNotExist()
-        composeTestRule.onNodeWithTag("insights_ai_fab").assertIsDisplayed().performClick()
+        waitForText("Intelligence", "insights_hub")
+        listOf("Reports & exports" to "Cash flow & reports", "Financial health" to "Financial health", "Tax planner" to "Tax planner", "Income & savings" to "Income & savings").forEach { (row, title) ->
+            composeTestRule.onNodeWithTag("insights_hub").performScrollToNode(hasText(row))
+            composeTestRule.onNodeWithText(row).performClick()
+            composeTestRule.waitForIdle()
+            composeTestRule.onNodeWithTag("insights_hub").assertDoesNotExist()
+            composeTestRule.onNodeWithText(title).assertIsDisplayed()
+            if (row == "Income & savings") composeTestRule.onNodeWithTag("career_tab").assertIsDisplayed()
+            composeTestRule.onNodeWithText("Tune Weights").assertDoesNotExist()
+            composeTestRule.onNodeWithContentDescription("Back").performClick()
+            composeTestRule.waitForIdle()
+        }
+        composeTestRule.onNodeWithTag("stitch_ai_button").assertIsDisplayed().performClick()
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("ai_chat_sheet").assertIsDisplayed()
         composeTestRule.onNodeWithTag("ai_attach_button").performClick()
@@ -414,7 +468,8 @@ class ExampleRobolectricTest {
         }
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("settings_screen").assertIsDisplayed()
-        composeTestRule.onNodeWithText("Appearance & Motion").performScrollTo().performClick()
+        composeTestRule.onNodeWithTag("settings_hub").performScrollToNode(hasText("Appearance & Motion"))
+        composeTestRule.onNodeWithText("Appearance & Motion").performClick()
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithText("Expressive haptics").performScrollTo().assertIsDisplayed()
     }

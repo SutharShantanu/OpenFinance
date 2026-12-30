@@ -73,8 +73,6 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.FloatingActionButton
-import androidx.compose.material3.FloatingActionButtonDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -133,46 +131,6 @@ private val QUICK_PROMPTS = listOf(
     "How fast can I clear my debts?",
     "Am I saving enough against my EMIs?"
 )
-
-@Composable
-internal fun FloatingAiButton(
-    loading: Boolean,
-    hasConversation: Boolean,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    FloatingActionButton(
-        onClick = onClick,
-        shape = RoundedCornerShape(18.dp),
-        containerColor = MaterialTheme.colorScheme.tertiaryContainer,
-        contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
-        elevation = FloatingActionButtonDefaults.elevation(defaultElevation = 4.dp),
-        modifier = modifier.testTag("insights_ai_fab")
-    ) {
-        when {
-            loading -> ExpressiveLoadingIndicator(size = 24.dp, contained = false)
-            hasConversation -> BadgedBox(
-                badge = {
-                    Badge(
-                        containerColor = MaterialTheme.colorScheme.primary,
-                        contentColor = MaterialTheme.colorScheme.onPrimary
-                    )
-                }
-            ) {
-                Icon(
-                    painter = painterResource(R.drawable.ic_gemini),
-                    tint = Color.Unspecified,
-                    contentDescription = "Open AI assistant chat"
-                )
-            }
-            else -> Icon(
-                painter = painterResource(R.drawable.ic_gemini),
-                    tint = Color.Unspecified,
-                contentDescription = "Open AI assistant chat"
-            )
-        }
-    }
-}
 
 @Composable
 internal fun AiChatBottomSheet(

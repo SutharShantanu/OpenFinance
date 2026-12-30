@@ -35,18 +35,15 @@ import androidx.compose.material.icons.filled.AccountBalanceWallet
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Autorenew
 import androidx.compose.material.icons.filled.CalendarMonth
-import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CreditCard
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
-import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.PauseCircleOutline
 import androidx.compose.material.icons.filled.Payments
 import androidx.compose.material.icons.filled.Savings
 import androidx.compose.material.icons.filled.Schedule
-import androidx.compose.material.icons.filled.Work
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -54,15 +51,11 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.SmallExtendedFloatingActionButton
-import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -73,7 +66,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -84,31 +76,26 @@ import com.example.core.util.DateUtils
 import com.example.data.local.entity.BudgetEntity
 import com.example.data.local.entity.CreditCardEntity
 import com.example.data.local.entity.LoanEntity
-import com.example.data.local.entity.RecurrenceFrequency
 import com.example.data.local.entity.RecurringPaymentEntity
-import com.example.data.local.entity.SalaryRecordEntity
 import com.example.data.local.entity.SavingsGoalEntity
-import com.example.domain.engine.AccountingEngine
 import com.example.domain.engine.CreditCardSummary
 import com.example.domain.engine.LoanEmiCalculator
-import com.example.domain.engine.SalaryCalculator
 import com.example.ui.components.AmountText
 import com.example.ui.components.ConfirmDestructiveDialog
-import com.example.ui.components.ConnectedGroupOption
 import com.example.ui.components.EmptyStateCard
 import com.example.ui.components.ExpressiveCircularWavyProgress
-import com.example.ui.components.ExpressiveConnectedButtonGroup
 import com.example.ui.components.ExpressiveSegmentedItem
 import com.example.ui.components.ExpressiveShapeSeat
-import com.example.ui.components.ExpressiveSplitButton
 import com.example.ui.components.ExpressiveWavyProgressBar
 import com.example.ui.components.MonthSelectorBar
 import com.example.ui.components.OdometerAmountText
 import com.example.ui.components.ProvenanceBadge
 import com.example.ui.components.SectionHeader
 import com.example.ui.components.SlidingTabContent
-import com.example.ui.components.SplitButtonDropdownItem
 import com.example.ui.components.MoreActionsButton
+import com.example.ui.components.StitchSubHeader
+import com.example.ui.components.StitchTextAction
+import com.example.ui.components.StitchTopBar
 import com.example.ui.components.SummaryList
 import com.example.ui.components.SummaryRow
 import com.example.ui.components.SummaryTone
@@ -124,10 +111,9 @@ import com.example.ui.theme.ExpressiveTextStyles
 import com.example.ui.theme.ListStyle
 import com.example.ui.theme.LocalFinancialColors
 import com.example.ui.theme.appButtonShapes
-import com.example.ui.theme.appIconButtonShapes
 import com.example.ui.theme.rememberHaptics
 
-private enum class PlanningSection(val title: String, val addLabel: String) {
+internal enum class PlanningSection(val title: String, val addLabel: String) {
     BUDGETS("Budgets", "New Budget"),
     CARDS("Cards", "Add Card"),
     LOANS("Loans", "Add Loan"),
@@ -139,17 +125,20 @@ private enum class PlanningSection(val title: String, val addLabel: String) {
 @Composable
 fun PlanningScreen(
     viewModel: PlanningViewModel,
-    onAddFabVisibleChange: (Boolean) -> Unit = {}
+    epfBalancePaise: Long = 0L,
+    onOpenIous: () -> Unit = {},
+    onOpenSalary: () -> Unit = {}
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val haptic = rememberHaptics()
     val scope = rememberCoroutineScope()
     val finColors = LocalFinancialColors.current
 
-    var activeSection by remember { mutableIntStateOf(0) } // 0..6 matching PlanningSection
-    androidx.compose.runtime.LaunchedEffect(activeSection) {
-        onAddFabVisibleChange(PlanningSection.entries[activeSection] != PlanningSection.CALENDAR)
-    }
+    val personDebts by viewModel.personDebts.collectAsStateWithLifecycle()
+
+    // null = the Planning landing page.
+    var activeSection by rememberSaveable { mutableStateOf<PlanningSection?>(null) }
+    androidx.activity.compose.BackHandler(enabled = activeSection != null) { activeSection = null }
     var showCreateBudget by remember { mutableStateOf(false) }
     var showCreateCard by remember { mutableStateOf(false) }
     var showCreateLoan by remember { mutableStateOf(false) }
@@ -177,46 +166,33 @@ fun PlanningScreen(
     var simulatingGoal by remember { mutableStateOf<SavingsGoalEntity?>(null) }
     var pendingDeleteRecurring by remember { mutableStateOf<RecurringPaymentEntity?>(null) }
 
-    val section = PlanningSection.entries[activeSection]
-    val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
-
     Scaffold(
         modifier = Modifier
             .fillMaxSize()
-            .nestedScroll(scrollBehavior.nestedScrollConnection)
             .testTag("planning_screen"),
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {
-            TopAppBar(
-                title = { Text("Planning", style = MaterialTheme.typography.headlineLarge) },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.background,
-                    scrolledContainerColor = MaterialTheme.colorScheme.surfaceContainer
-                ),
-                scrollBehavior = scrollBehavior
-            )
-        },
-        floatingActionButton = {
-            if (section != PlanningSection.CALENDAR) {
-                SmallExtendedFloatingActionButton(
-                    onClick = {
-                        haptic(ExpressiveHaptic.Tap)
-                        when (section) {
-                            PlanningSection.BUDGETS -> showCreateBudget = true
-                            PlanningSection.CARDS -> showCreateCard = true
-                            PlanningSection.LOANS -> showCreateLoan = true
-                            PlanningSection.GOALS -> showCreateGoal = true
-                            PlanningSection.RECURRING -> showCreateRecurring = true
-                            PlanningSection.CALENDAR -> Unit
+            val section = activeSection
+            if (section == null) StitchTopBar()
+            else StitchSubHeader(title = section.title, onBack = { activeSection = null }) {
+                if (section != PlanningSection.CALENDAR) {
+                    StitchTextAction(
+                        text = section.addLabel,
+                        testTag = "planning_add",
+                        onClick = {
+                            haptic(ExpressiveHaptic.Tap)
+                            when (section) {
+                                PlanningSection.BUDGETS -> showCreateBudget = true
+                                PlanningSection.CARDS -> showCreateCard = true
+                                PlanningSection.LOANS -> showCreateLoan = true
+                                PlanningSection.GOALS -> showCreateGoal = true
+                                PlanningSection.RECURRING -> showCreateRecurring = true
+                                PlanningSection.CALENDAR -> Unit
+                            }
                         }
-                    },
-                    icon = { Icon(Icons.Filled.Add, contentDescription = null) },
-                    text = { Text(section.addLabel) },
-                    containerColor = MaterialTheme.colorScheme.primaryContainer,
-                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                    modifier = Modifier.testTag("fab_planning_add")
-                )
+                    )
+                }
             }
         }
     ) { innerPadding ->
@@ -224,10 +200,10 @@ fun PlanningScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(top = innerPadding.calculateTopPadding())
-                .padding(horizontal = 16.dp),
+                .padding(horizontal = if (activeSection == null) 0.dp else 16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            MonthSelectorBar(
+            if (activeSection == PlanningSection.BUDGETS || activeSection == PlanningSection.CALENDAR) MonthSelectorBar(
                 monthKey = state.selectedMonthKey,
                 hideBalances = state.prefs.hideBalances,
                 onPrevMonth = { viewModel.shiftMonth(-1) },
@@ -235,21 +211,22 @@ fun PlanningScreen(
                 onToggleHideBalances = { viewModel.toggleHideBalances() }
             )
 
-            ExpressiveConnectedButtonGroup(
-                options = PlanningSection.entries.mapIndexed { idx, section ->
-                    ConnectedGroupOption(idx, section.title)
-                },
-                selected = activeSection,
-                scrollable = true,
-                onSelect = { activeSection = it }
-            )
-
             SlidingTabContent(
                 targetState = activeSection,
-                order = PlanningSection.entries.indices.toList(),
+                order = listOf<PlanningSection?>(null) + PlanningSection.entries,
                 modifier = Modifier.weight(1f)
-            ) { idx ->
-                when (PlanningSection.entries[idx]) {
+            ) { shown ->
+                when (shown) {
+                    null -> PlanningHub(
+                        state = state,
+                        personDebts = personDebts,
+                        epfBalancePaise = epfBalancePaise,
+                        onShiftMonth = viewModel::shiftMonth,
+                        onOpen = { haptic(ExpressiveHaptic.Tap); activeSection = it },
+                        onOpenIous = onOpenIous,
+                        onOpenSalary = onOpenSalary
+                    )
+
                     PlanningSection.BUDGETS -> BudgetsTab(
                         state = state,
                         onCreateBudget = { showCreateBudget = true },

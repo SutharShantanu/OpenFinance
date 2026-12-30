@@ -1,20 +1,16 @@
 @file:OptIn(
     androidx.compose.material3.ExperimentalMaterial3ExpressiveApi::class,
-    androidx.compose.material3.ExperimentalMaterial3Api::class
+    androidx.compose.material3.ExperimentalMaterial3Api::class,
+    androidx.compose.foundation.ExperimentalFoundationApi::class
 )
 
 package com.example.ui.screens.activity
 
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -27,22 +23,19 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import com.example.ui.components.HeaderIconButton
-import androidx.compose.material.icons.automirrored.filled.CompareArrows
 import androidx.compose.material.icons.automirrored.filled.ReceiptLong
-import androidx.compose.material.icons.automirrored.filled.Undo
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.Sync
-import androidx.compose.material.icons.filled.ArrowDownward
-import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.Category
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
@@ -53,9 +46,7 @@ import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.FilterList
 import androidx.compose.material.icons.filled.MarkEmailUnread
 import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.Sms
-import androidx.compose.material.icons.filled.Sync
-import androidx.compose.material.icons.filled.Tune
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.Button
@@ -71,18 +62,15 @@ import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberDateRangePickerState
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
@@ -91,13 +79,12 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -123,14 +110,21 @@ import com.example.ui.components.EmptyStateCard
 import com.example.ui.components.ExpandableSection
 import com.example.ui.components.ExpressiveConnectedButtonGroup
 import com.example.ui.components.ExpressiveContextualTopBar
-import com.example.ui.components.ExpressiveFabMenu
 import com.example.ui.components.ExpressiveSegmentedItem
 import com.example.ui.components.ExpressiveShapeSeat
-import com.example.ui.components.FabMenuAction
-import com.example.ui.components.HeaderButtonGroup
-import com.example.ui.components.MenuAction
 import com.example.ui.components.ProvenanceBadge
 import com.example.ui.components.SlidingTabContent
+import com.example.ui.components.StitchAmount
+import com.example.ui.components.StitchDot
+import com.example.ui.components.StitchHairline
+import com.example.ui.components.StitchIconButton
+import com.example.ui.components.StitchSearchField
+import com.example.ui.components.StitchTab
+import com.example.ui.components.StitchTextAction
+import com.example.ui.components.StitchTextStyles
+import com.example.ui.components.StitchTonalBand
+import com.example.ui.components.StitchTopBar
+import com.example.ui.components.StitchUnderlineTabs
 import com.example.ui.components.SwipeToRevealRow
 import com.example.ui.components.TransactionEditorSheet
 import com.example.ui.components.categoryIconForName
@@ -148,8 +142,8 @@ import java.util.Calendar
 @Composable
 fun ActivityScreen(
     viewModel: ActivityViewModel,
-    onFabMenuExpandedChange: (Boolean) -> Unit = {},
-    onFabIsMenuChange: (Boolean) -> Unit = {}
+    openIous: Boolean = false,
+    onConsumedOpenIous: () -> Unit = {}
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val aiCategorizing by viewModel.aiCategorizing.collectAsStateWithLifecycle()
@@ -157,11 +151,14 @@ fun ActivityScreen(
     val haptic = rememberHaptics()
     val finColors = LocalFinancialColors.current
 
-    var subTab by remember { mutableIntStateOf(0) } // 0=Transactions, 1=Review, 2=Categories, 3=IOUs
+    var subTab by rememberSaveable { mutableIntStateOf(0) } // 0=Transactions, 1=Review, 2=Categories, 3=IOUs
+    LaunchedEffect(openIous) {
+        if (openIous) {
+            subTab = 3
+            onConsumedOpenIous()
+        }
+    }
     var filtersExpanded by remember { mutableStateOf(false) }
-    var fabExpanded by remember { mutableStateOf(false) }
-    LaunchedEffect(fabExpanded) { onFabMenuExpandedChange(fabExpanded) }
-    LaunchedEffect(subTab) { onFabIsMenuChange(subTab != 3) }
     var showDatePicker by remember { mutableStateOf(false) }
 
     var editingTx by remember { mutableStateOf<TransactionEntity?>(null) }
@@ -188,12 +185,9 @@ fun ActivityScreen(
         }
     }
 
-    val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
-
     Scaffold(
         modifier = Modifier
             .fillMaxSize()
-            .nestedScroll(scrollBehavior.nestedScrollConnection)
             .testTag("activity_screen"),
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         containerColor = MaterialTheme.colorScheme.background,
@@ -208,7 +202,7 @@ fun ActivityScreen(
                     ExpressiveContextualTopBar(
                         selectionCount = selectedTxIds.size,
                         onClearSelection = { selectedTxIds = emptySet() },
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                        modifier = Modifier.statusBarsPadding().padding(horizontal = 12.dp, vertical = 8.dp)
                     ) {
                         IconButton(
                             onClick = {
@@ -234,213 +228,120 @@ fun ActivityScreen(
                         }
                     }
                 } else {
-                    TopAppBar(
-                        title = {
-                            Text(
-                                text = "Activity",
-                                style = MaterialTheme.typography.headlineLarge
+                    StitchTopBar(
+                        trailing = {
+                            StitchIconButton(
+                                icon = Icons.Filled.Sync,
+                                contentDescription = "Sync bank SMS",
+                                onClick = { syncSpin++; viewModel.syncFromSms() }
                             )
-                        },
-                        actions = {
-                            HeaderButtonGroup(
-                                actions = listOf(
-                                    MenuAction(
-                                        icon = Icons.Filled.Sync,
-                                        label = "Sync bank SMS",
-                                        spinTrigger = syncSpin,
-                                        onClick = { syncSpin++; viewModel.syncFromSms() }
-                                    ),
-                                    MenuAction(
-                                        icon = Icons.Filled.DateRange,
-                                        label = "Date range",
-                                        onClick = { showDatePicker = true }
-                                    ),
-                                    MenuAction(
-                                        icon = Icons.Filled.Tune,
-                                        label = "Filters",
-                                        testTag = "tx_filter_toggle",
-                                        onClick = { filtersExpanded = !filtersExpanded }
-                                    )
-                                )
+                            StitchIconButton(
+                                icon = Icons.Filled.Add,
+                                contentDescription = "Record transaction",
+                                testTag = "activity_add_button",
+                                onClick = { creatingType = TransactionType.EXPENSE }
                             )
-                        },
-                        colors = TopAppBarDefaults.topAppBarColors(
-                            containerColor = MaterialTheme.colorScheme.background,
-                            scrolledContainerColor = MaterialTheme.colorScheme.surfaceContainer
-                        ),
-                        scrollBehavior = scrollBehavior
+                        }
                     )
                 }
-            }
-        },
-        floatingActionButton = {
-            if (subTab == 3) {
-                androidx.compose.material3.SmallExtendedFloatingActionButton(
-                    onClick = { iouPrefillTx = null; showAddDebtDialog = true },
-                    icon = { Icon(Icons.Filled.Add, contentDescription = null) },
-                    text = { Text("Add IOU") },
-                    modifier = Modifier.testTag("fab_add_iou")
-                )
-            } else if (subTab == 2) {
-                ExpressiveFabMenu(
-                    expanded = fabExpanded,
-                    onExpandedChange = { fabExpanded = it },
-                    actions = listOf(
-                        FabMenuAction(
-                            label = "New category",
-                            icon = Icons.Filled.Category,
-                            testTag = "fab_add_category",
-                            onClick = { showAddCategoryDialog = true }
-                        ),
-                        FabMenuAction(
-                            label = "Add expense",
-                            icon = Icons.Filled.ArrowUpward,
-                            testTag = "fab_add_expense",
-                            onClick = { creatingType = TransactionType.EXPENSE }
-                        )
-                    )
-                )
-            } else {
-                ExpressiveFabMenu(
-                    expanded = fabExpanded,
-                    onExpandedChange = { fabExpanded = it },
-                    actions = listOf(
-                        FabMenuAction(
-                            label = "Add expense",
-                            icon = Icons.Filled.ArrowUpward,
-                            containerColor = finColors.expenseContainer,
-                            contentColor = finColors.onExpenseContainer,
-                            testTag = "fab_add_expense",
-                            onClick = { creatingType = TransactionType.EXPENSE }
-                        ),
-                        FabMenuAction(
-                            label = "Paste bank SMS",
-                            icon = Icons.Filled.Sms,
-                            containerColor = MaterialTheme.colorScheme.tertiaryContainer,
-                            contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
-                            testTag = "fab_paste_sms",
-                            onClick = { showPasteSmsDialog = true }
-                        )
-                    )
-                )
             }
         }
     ) { innerPadding ->
-        Box(modifier = Modifier.fillMaxSize()) {
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(top = innerPadding.calculateTopPadding())
-                    .padding(horizontal = 16.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                val pendingCount = state.pendingDetections.size + state.filteredPending.size + state.needsCategorization.size
-                val openIouCount = state.personDebts.count { it.amountPaise > it.settledPaise }
-                ExpressiveConnectedButtonGroup(
-                    options = listOf(
-                        ConnectedGroupOption(0, "Transactions", testTag = "activity_tab_transactions"),
-                        ConnectedGroupOption(1, if (pendingCount > 0) "Review ($pendingCount)" else "Review", testTag = "activity_tab_review"),
-                        ConnectedGroupOption(2, "Categories", testTag = "activity_tab_categories"),
-                        ConnectedGroupOption(3, if (openIouCount > 0) "IOUs ($openIouCount)" else "IOUs", testTag = "activity_tab_ious")
-                    ),
-                    selected = subTab,
-                    scrollable = true,
-                    onSelect = {
-                        subTab = it
-                        fabExpanded = false
-                    }
-                )
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(top = innerPadding.calculateTopPadding())
+                .padding(horizontal = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            val pendingCount = state.pendingDetections.size + state.filteredPending.size + state.needsCategorization.size
+            val openIouCount = state.personDebts.count { it.amountPaise > it.settledPaise }
+            StitchUnderlineTabs(
+                tabs = listOf(
+                    StitchTab("Transactions", "activity_tab_transactions"),
+                    StitchTab(if (pendingCount > 0) "Review ($pendingCount)" else "Review", "activity_tab_review"),
+                    StitchTab("Categories", "activity_tab_categories"),
+                    StitchTab(if (openIouCount > 0) "IOUs ($openIouCount)" else "IOUs", "activity_tab_ious")
+                ),
+                selectedIndex = subTab,
+                onSelect = { subTab = it },
+                compact = true
+            )
 
-                SlidingTabContent(
-                    targetState = subTab,
-                    order = listOf(0, 1, 2, 3),
-                    modifier = Modifier.weight(1f)
-                ) { currentTab ->
-                    when (currentTab) {
-                        0 -> TransactionsLedgerTab(
-                            state = state,
-                            filtersExpanded = filtersExpanded,
-                            onToggleFilters = { filtersExpanded = !filtersExpanded },
-                            onToggleUncategorized = {
-                                viewModel.updateFilters { f -> f.copy(uncategorizedOnly = !f.uncategorizedOnly) }
-                            },
-                            aiCategorizing = aiCategorizing,
-                            aiProgress = aiProgress,
-                            onAiCategorize = viewModel::aiCategorize,
-                            onOpenDatePicker = { showDatePicker = true },
-                            selectedIds = selectedTxIds,
-                            onToggleSelection = { txId ->
-                                selectedTxIds = if (txId in selectedTxIds) selectedTxIds - txId else selectedTxIds + txId
-                            },
-                            onInspectTx = { inspectingTx = it },
-                            onDeleteTx = { deletingTx = it },
-                            onSearchChange = { q -> viewModel.updateFilters { it.copy(searchQuery = q) } },
-                            onTypeFilterChange = { t -> viewModel.updateFilters { it.copy(typeFilter = t) } },
-                            onSortChange = { s -> viewModel.updateFilters { it.copy(sortOption = s) } },
-                            onAccountFilterChange = { id -> viewModel.updateFilters { it.copy(accountFilterId = id) } },
-                            onSourceFilterChange = { src -> viewModel.updateFilters { it.copy(sourceFilter = src) } },
-                            onTagFilterChange = { tag -> viewModel.updateFilters { it.copy(tagFilter = if (it.tagFilter == tag) null else tag) } },
-                            onClearFilters = { viewModel.clearFilters() },
-                            onCreateExpense = { creatingType = TransactionType.EXPENSE }
-                        )
+            SlidingTabContent(
+                targetState = subTab,
+                order = listOf(0, 1, 2, 3),
+                modifier = Modifier.weight(1f)
+            ) { currentTab ->
+                when (currentTab) {
+                    0 -> TransactionsLedgerTab(
+                        state = state,
+                        filtersExpanded = filtersExpanded,
+                        onToggleFilters = { filtersExpanded = !filtersExpanded },
+                        onToggleUncategorized = {
+                            viewModel.updateFilters { f -> f.copy(uncategorizedOnly = !f.uncategorizedOnly) }
+                        },
+                        aiCategorizing = aiCategorizing,
+                        aiProgress = aiProgress,
+                        onAiCategorize = viewModel::aiCategorize,
+                        onOpenDatePicker = { showDatePicker = true },
+                        onOpenReview = { subTab = 1 },
+                        onPasteSms = { showPasteSmsDialog = true },
+                        selectedIds = selectedTxIds,
+                        onToggleSelection = { txId ->
+                            selectedTxIds = if (txId in selectedTxIds) selectedTxIds - txId else selectedTxIds + txId
+                        },
+                        onInspectTx = { inspectingTx = it },
+                        onDeleteTx = { deletingTx = it },
+                        onSearchChange = { q -> viewModel.updateFilters { it.copy(searchQuery = q) } },
+                        onTypeFilterChange = { t -> viewModel.updateFilters { it.copy(typeFilter = t) } },
+                        onSortChange = { s -> viewModel.updateFilters { it.copy(sortOption = s) } },
+                        onAccountFilterChange = { id -> viewModel.updateFilters { it.copy(accountFilterId = id) } },
+                        onSourceFilterChange = { src -> viewModel.updateFilters { it.copy(sourceFilter = src) } },
+                        onTagFilterChange = { tag -> viewModel.updateFilters { it.copy(tagFilter = if (it.tagFilter == tag) null else tag) } },
+                        onClearFilters = { viewModel.clearFilters() },
+                        onCreateExpense = { creatingType = TransactionType.EXPENSE }
+                    )
 
-                        1 -> ReviewQueueTab(
-                            state = state,
-                            onQuickApprove = { det ->
-                                haptic(ExpressiveHaptic.Confirm)
-                                viewModel.quickApproveDetection(det)
-                            },
-                            onEditDetection = { editingDetection = it },
-                            onDismissDetection = { det ->
-                                haptic(ExpressiveHaptic.Tap)
-                                viewModel.dismissDetection(det)
-                            },
-                            onCategorizeTx = { inspectingTx = it },
-                            onMarkAsTransfer = { tx ->
-                                haptic(ExpressiveHaptic.Confirm)
-                                viewModel.categorizeTransaction(tx, null, TransactionType.TRANSFER)
-                            },
-                            onConfirmPendingTx = { tx ->
-                                haptic(ExpressiveHaptic.Confirm)
-                                viewModel.markReviewed(tx.copy(status = "CONFIRMED"))
-                            },
-                            onPasteSms = { showPasteSmsDialog = true }
-                        )
+                    1 -> ReviewQueueTab(
+                        state = state,
+                        onQuickApprove = { det ->
+                            haptic(ExpressiveHaptic.Confirm)
+                            viewModel.quickApproveDetection(det)
+                        },
+                        onEditDetection = { editingDetection = it },
+                        onDismissDetection = { det ->
+                            haptic(ExpressiveHaptic.Tap)
+                            viewModel.dismissDetection(det)
+                        },
+                        onCategorizeTx = { inspectingTx = it },
+                        onMarkAsTransfer = { tx ->
+                            haptic(ExpressiveHaptic.Confirm)
+                            viewModel.categorizeTransaction(tx, null, TransactionType.TRANSFER)
+                        },
+                        onConfirmPendingTx = { tx ->
+                            haptic(ExpressiveHaptic.Confirm)
+                            viewModel.markReviewed(tx.copy(status = "CONFIRMED"))
+                        },
+                        onPasteSms = { showPasteSmsDialog = true }
+                    )
 
-                        2 -> CategoriesManagerTab(
-                            categories = state.categories,
-                            rulesJson = state.prefs.payeeRulesJson,
-                            onAddCategory = { showAddCategoryDialog = true },
-                            onDeleteCategory = { deletingCategory = it },
-                            onSaveRule = viewModel::savePayeeRule,
-                            onDeleteRule = viewModel::deletePayeeRule
-                        )
+                    2 -> CategoriesManagerTab(
+                        categories = state.categories,
+                        rulesJson = state.prefs.payeeRulesJson,
+                        onAddCategory = { showAddCategoryDialog = true },
+                        onDeleteCategory = { deletingCategory = it },
+                        onSaveRule = viewModel::savePayeeRule,
+                        onDeleteRule = viewModel::deletePayeeRule
+                    )
 
-                        else -> PersonDebtsTab(
-                            state = state,
-                            onAddDebt = { iouPrefillTx = null; showAddDebtDialog = true },
-                            onSettleDebt = { settlingDebt = it },
-                            onDeleteDebt = { deletingDebt = it }
-                        )
-                    }
+                    else -> PersonDebtsTab(
+                        state = state,
+                        onAddDebt = { iouPrefillTx = null; showAddDebtDialog = true },
+                        onSettleDebt = { settlingDebt = it },
+                        onDeleteDebt = { deletingDebt = it }
+                    )
                 }
-            }
-
-            AnimatedVisibility(
-                visible = fabExpanded,
-                enter = fadeIn(MaterialTheme.motionScheme.fastEffectsSpec()),
-                exit = fadeOut(MaterialTheme.motionScheme.fastEffectsSpec())
-            ) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .background(MaterialTheme.colorScheme.scrim.copy(alpha = 0.38f))
-                        .clickable(
-                            interactionSource = remember { MutableInteractionSource() },
-                            indication = null,
-                            onClick = { fabExpanded = false }
-                        )
-                )
             }
         }
     }
@@ -940,6 +841,8 @@ private fun TransactionsLedgerTab(
     aiProgress: AiCategorizeProgress?,
     onAiCategorize: () -> Unit,
     onOpenDatePicker: () -> Unit,
+    onOpenReview: () -> Unit,
+    onPasteSms: () -> Unit,
     selectedIds: Set<String>,
     onToggleSelection: (String) -> Unit,
     onInspectTx: (TransactionEntity) -> Unit,
@@ -959,41 +862,114 @@ private fun TransactionsLedgerTab(
             Calendar.getInstance().apply { timeInMillis = tx.timestampMillis }.get(Calendar.YEAR)
         }
     }
+    val selectedMonthLabel = remember(state.filteredConfirmed) {
+        val sample = state.filteredConfirmed.firstOrNull()?.timestampMillis ?: System.currentTimeMillis()
+        runCatching {
+            java.text.SimpleDateFormat("MMMM yyyy", java.util.Locale.US).format(java.util.Date(sample))
+        }.getOrDefault(DateUtils.currentMonthKey())
+    }
+    val entryCount = state.filteredConfirmed.size
+    val pendingReviewCount = state.pendingDetections.size + state.filteredPending.size + state.needsCategorization.size
+    val typeTabIndex = when (state.filters.typeFilter) {
+        null -> 0
+        TransactionType.EXPENSE -> 1
+        TransactionType.INCOME -> 2
+        TransactionType.TRANSFER -> 3
+        else -> 0
+    }
 
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
             .testTag("activity_transaction_list"),
-        contentPadding = PaddingValues(bottom = 96.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+        contentPadding = PaddingValues(bottom = 32.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
+        // ── Ledger masthead ───────────────────────────────────────────────
         item {
-            OutlinedTextField(
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.Bottom,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "$selectedMonthLabel · $entryCount ${if (entryCount == 1) "entry" else "entries"}",
+                        style = StitchTextStyles.bodySm,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        text = "Activity ledger",
+                        style = StitchTextStyles.headlineLg,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                }
+                StitchTextAction(
+                    text = "Paste SMS",
+                    onClick = onPasteSms
+                )
+            }
+        }
+
+        // ── Search ────────────────────────────────────────────────────────
+        item {
+            StitchSearchField(
                 value = state.filters.searchQuery,
                 onValueChange = onSearchChange,
-                placeholder = { Text("Search merchant, notes, UPI ref…") },
-                leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
-                trailingIcon = {
-                    if (state.filters.searchQuery.isNotEmpty()) {
-                        IconButton(onClick = { onSearchChange("") }, shapes = appIconButtonShapes()) {
-                            Icon(Icons.Filled.Close, contentDescription = "Clear search")
-                        }
-                    }
-                },
-                shape = CircleShape,
-                singleLine = true,
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                    unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                    unfocusedBorderColor = Color.Transparent,
-                    focusedBorderColor = MaterialTheme.colorScheme.primary
-                ),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("tx_search_input")
+                placeholder = "Search merchant, UPI ref, or ₹ amount",
+                testTag = "tx_search_input"
             )
         }
 
+        // ── Underline type tabs ───────────────────────────────────────────
+        item {
+            StitchUnderlineTabs(
+                tabs = listOf(
+                    StitchTab("All"),
+                    StitchTab("Expenses"),
+                    StitchTab("Income"),
+                    StitchTab("Transfers")
+                ),
+                selectedIndex = typeTabIndex,
+                onSelect = { idx ->
+                    onTypeFilterChange(
+                        when (idx) {
+                            0 -> null
+                            1 -> TransactionType.EXPENSE
+                            2 -> TransactionType.INCOME
+                            else -> TransactionType.TRANSFER
+                        }
+                    )
+                }
+            )
+        }
+
+        // ── Quiet review strip ────────────────────────────────────────────
+        if (pendingReviewCount > 0) {
+            item {
+                StitchTonalBand {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        StitchDot(color = MaterialTheme.colorScheme.tertiary, size = 8.dp)
+                        Spacer(Modifier.width(10.dp))
+                        Text(
+                            text = "$pendingReviewCount SMS ${if (pendingReviewCount == 1) "entry" else "entries"} awaiting confirmation",
+                            style = StitchTextStyles.bodyMd,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.weight(1f)
+                        )
+                        StitchTextAction(text = "Review", onClick = onOpenReview)
+                    }
+                }
+            }
+        }
+
+        // ── AI categorize (retained action when needed) ───────────────────
         if (state.needsCategorization.isNotEmpty() || aiCategorizing) {
             item {
                 Row(
@@ -1005,27 +981,31 @@ private fun TransactionsLedgerTab(
                         Text(
                             text = aiProgress?.let { "${it.filed} filed · ${it.done}/${it.total} batches" }
                                 ?: "Categorizing…",
-                            style = MaterialTheme.typography.labelMedium,
+                            style = StitchTextStyles.bodySm,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.weight(1f)
                         )
                     }
-                    androidx.compose.material3.FilledTonalButton(
+                    androidx.compose.material3.TextButton(
                         onClick = onAiCategorize,
-                        shapes = appButtonShapes(),
                         modifier = Modifier.testTag("activity_ai_categorize")
                     ) {
                         Icon(
                             imageVector = if (aiCategorizing) Icons.Filled.Stop else Icons.Filled.AutoAwesome,
                             contentDescription = null,
-                            modifier = Modifier.size(18.dp)
+                            modifier = Modifier.size(16.dp)
                         )
-                        Text(if (aiCategorizing) "Stop categorizing" else "Auto-categorize ${state.needsCategorization.size}")
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            if (aiCategorizing) "Stop categorizing" else "Auto-categorize ${state.needsCategorization.size}",
+                            style = StitchTextStyles.labelMd
+                        )
                     }
                 }
             }
         }
 
+        // ── Filters row ───────────────────────────────────────────────────
         item {
             Row(
                 modifier = Modifier
@@ -1083,16 +1063,17 @@ private fun TransactionsLedgerTab(
 
         item {
             ExpandableSection(visible = filtersExpanded) {
-                Card(
-                    shape = ExpressiveShapes.CardLarge,
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(
                         modifier = Modifier.padding(16.dp),
                         verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        Text("TRANSACTION TYPE", style = ExpressiveTextStyles.eyebrow, color = MaterialTheme.colorScheme.primary)
+                        Text("TRANSACTION TYPE", style = StitchTextStyles.eyebrow, color = MaterialTheme.colorScheme.primary)
                         val typeOptions = listOf(ConnectedGroupOption<TransactionType?>(null, "All")) +
                             listOf(TransactionType.EXPENSE, TransactionType.INCOME, TransactionType.TRANSFER).map {
                                 ConnectedGroupOption<TransactionType?>(it, it.label)
@@ -1102,13 +1083,13 @@ private fun TransactionsLedgerTab(
                             selected = state.filters.typeFilter,
                             onSelect = onTypeFilterChange
                         )
-                        Text("SORT ORDER", style = ExpressiveTextStyles.eyebrow, color = MaterialTheme.colorScheme.primary)
+                        Text("SORT ORDER", style = StitchTextStyles.eyebrow, color = MaterialTheme.colorScheme.primary)
                         ExpressiveConnectedButtonGroup(
                             options = TransactionSortOption.entries.map { ConnectedGroupOption(it, it.label) },
                             selected = state.filters.sortOption,
                             onSelect = onSortChange
                         )
-                        Text("SOURCE", style = ExpressiveTextStyles.eyebrow, color = MaterialTheme.colorScheme.primary)
+                        Text("SOURCE", style = StitchTextStyles.eyebrow, color = MaterialTheme.colorScheme.primary)
                         Row(
                             modifier = Modifier.horizontalScroll(rememberScrollState()),
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -1129,7 +1110,7 @@ private fun TransactionsLedgerTab(
                             }
                         }
                         if (state.accounts.isNotEmpty()) {
-                            Text("ACCOUNT", style = ExpressiveTextStyles.eyebrow, color = MaterialTheme.colorScheme.primary)
+                            Text("ACCOUNT", style = StitchTextStyles.eyebrow, color = MaterialTheme.colorScheme.primary)
                             Row(
                                 modifier = Modifier.horizontalScroll(rememberScrollState()),
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -1151,7 +1132,7 @@ private fun TransactionsLedgerTab(
                             }
                         }
                         if (state.availableTags.isNotEmpty()) {
-                            Text("TAGS", style = ExpressiveTextStyles.eyebrow, color = MaterialTheme.colorScheme.primary)
+                            Text("TAGS", style = StitchTextStyles.eyebrow, color = MaterialTheme.colorScheme.primary)
                             Row(
                                 modifier = Modifier.horizontalScroll(rememberScrollState()),
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -1171,6 +1152,7 @@ private fun TransactionsLedgerTab(
             }
         }
 
+        // ── Ledger rows ───────────────────────────────────────────────────
         if (state.filteredConfirmed.isEmpty()) {
             item {
                 EmptyStateCard(
@@ -1186,96 +1168,97 @@ private fun TransactionsLedgerTab(
                 item(key = "year_$year") {
                     Text(
                         text = year.toString(),
-                        style = MaterialTheme.typography.titleMediumEmphasized,
+                        style = StitchTextStyles.eyebrow,
                         color = MaterialTheme.colorScheme.primary,
                         modifier = Modifier
-                            .padding(top = 8.dp, start = 4.dp)
+                            .padding(top = 8.dp, start = 2.dp)
                             .testTag("activity_year_header_$year")
                     )
                 }
                 yearTxs.groupBy { DateUtils.formatDayMonth(it.timestampMillis) }
                     .forEach { (dateHeader, dayTxs) ->
                         item(key = "header_${year}_$dateHeader") {
-                            Text(
-                                text = dateHeader.uppercase(),
-                                style = ExpressiveTextStyles.eyebrow,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.padding(top = 6.dp, start = 4.dp)
-                            )
+                            Column {
+                                Text(
+                                    text = dateHeader.uppercase(),
+                                    style = StitchTextStyles.eyebrow,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(top = 6.dp, bottom = 4.dp, start = 2.dp)
+                                )
+                                StitchHairline()
+                            }
                         }
-                        item(key = "group_${year}_$dateHeader") {
-                            Column(verticalArrangement = Arrangement.spacedBy(ListStyle.Segmented.gap)) {
-                                dayTxs.forEachIndexed { idx, tx ->
-                                    val cat = categoriesById[tx.categoryId]
-                                    val splits = state.splitsByTxId[tx.id].orEmpty()
-                                    val tags = tx.parsedTags()
-                                    val isSelected = tx.id in selectedIds
-                                    val signed = if (tx.type == TransactionType.EXPENSE.name) -tx.amountPaise else tx.amountPaise
-                                    val needsCategoryLabel = cat == null &&
-                                        splits.isEmpty() &&
-                                        tx.type != TransactionType.TRANSFER.name &&
-                                        tx.type != TransactionType.REVERSAL.name
-                                    val extras = buildList {
-                                        if (splits.isNotEmpty()) add("Split ×${splits.size}")
-                                        if (tags.isNotEmpty()) add(tags.take(2).joinToString(" ") { "#$it" })
-                                        if (!tx.receiptUri.isNullOrBlank()) add("Receipt")
-                                        tx.warrantyUntilMillis?.let { add("Warranty") }
-                                    }.joinToString(" · ")
-                                    val baseSupport = "${if (needsCategoryLabel) "Pick category" else (cat?.name ?: tx.paymentMethod)} · ${DateUtils.formatFriendlyDateTime(tx.timestampMillis)}"
-
-                                    SwipeToRevealRow(
-                                        onDelete = { onDeleteTx(tx) }
+                        dayTxs.forEach { tx ->
+                            item(key = "tx_${tx.id}") {
+                                val cat = categoriesById[tx.categoryId]
+                                val splits = state.splitsByTxId[tx.id].orEmpty()
+                                val tags = tx.parsedTags()
+                                val isSelected = tx.id in selectedIds
+                                val signed = if (tx.type == TransactionType.EXPENSE.name) -tx.amountPaise else tx.amountPaise
+                                val needsCategoryLabel = cat == null &&
+                                    splits.isEmpty() &&
+                                    tx.type != TransactionType.TRANSFER.name &&
+                                    tx.type != TransactionType.REVERSAL.name
+                                val extras = buildList {
+                                    if (splits.isNotEmpty()) add("Split ×${splits.size}")
+                                    if (tags.isNotEmpty()) add(tags.take(2).joinToString(" ") { "#$it" })
+                                    if (!tx.receiptUri.isNullOrBlank()) add("Receipt")
+                                    tx.warrantyUntilMillis?.let { add("Warranty") }
+                                }.joinToString(" · ")
+                                val baseSupport = "${if (needsCategoryLabel) "Pick category" else (cat?.name ?: tx.paymentMethod)} · ${DateUtils.formatFriendlyDateTime(tx.timestampMillis)}"
+                                SwipeToRevealRow(onDelete = { onDeleteTx(tx) }) {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .background(MaterialTheme.colorScheme.background)
+                                            .combinedClickable(
+                                                onClick = {
+                                                    if (selectedIds.isNotEmpty()) onToggleSelection(tx.id) else onInspectTx(tx)
+                                                },
+                                                onLongClick = { onToggleSelection(tx.id) }
+                                            )
+                                            .padding(vertical = 12.dp),
+                                        verticalAlignment = Alignment.CenterVertically
                                     ) {
-                                        ExpressiveSegmentedItem(
-                                            index = idx,
-                                            count = dayTxs.size,
-                                            selected = if (selectedIds.isNotEmpty()) isSelected else null,
-                                            headline = tx.merchant.ifBlank { cat?.name ?: tx.type },
-                                            supporting = if (extras.isEmpty()) baseSupport else "$baseSupport · $extras",
-                                            onClick = {
-                                                if (selectedIds.isNotEmpty()) onToggleSelection(tx.id) else onInspectTx(tx)
-                                            },
-                                            onLongClick = { onToggleSelection(tx.id) },
-                                            leading = {
-                                                val seatColor = if (isSelected) {
-                                                    MaterialTheme.colorScheme.primary
-                                                } else {
-                                                    cat?.let { Color(it.colorHex).copy(alpha = 0.16f) }
-                                                        ?: MaterialTheme.colorScheme.secondaryContainer
-                                                }
-                                                val inkColor = if (isSelected) {
-                                                    MaterialTheme.colorScheme.onPrimary
-                                                } else {
-                                                    cat?.let { Color(it.colorHex) }
-                                                        ?: MaterialTheme.colorScheme.onSecondaryContainer
-                                                }
-                                                ExpressiveShapeSeat(
-                                                    seed = cat?.name ?: tx.type,
-                                                    containerColor = seatColor,
-                                                    contentColor = inkColor,
-                                                    size = 42.dp
-                                                ) {
-                                                    Icon(
-                                                        imageVector = if (isSelected) Icons.Filled.Check else categoryIconForName(cat?.iconName ?: "category"),
-                                                        contentDescription = null,
-                                                        modifier = Modifier.size(19.dp)
-                                                    )
-                                                }
-                                            },
-                                            trailing = {
-                                                AmountText(
-                                                    paise = signed,
-                                                    masked = state.prefs.hideBalances,
-                                                    style = MaterialTheme.typography.titleSmallEmphasized,
-                                                    showPlusForPositive = tx.type == TransactionType.INCOME.name
-                                                )
-                                            }
+                                        if (isSelected) {
+                                            Icon(
+                                                imageVector = Icons.Filled.Check,
+                                                contentDescription = "Selected",
+                                                tint = MaterialTheme.colorScheme.primary,
+                                                modifier = Modifier.size(20.dp)
+                                            )
+                                            Spacer(Modifier.width(12.dp))
+                                        }
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                text = tx.merchant.ifBlank { cat?.name ?: tx.type },
+                                                style = StitchTextStyles.titleMd,
+                                                color = MaterialTheme.colorScheme.onSurface,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                            Spacer(Modifier.height(2.dp))
+                                            Text(
+                                                text = if (extras.isEmpty()) baseSupport else "$baseSupport · $extras",
+                                                style = StitchTextStyles.bodySm,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                maxLines = 2,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                        Spacer(Modifier.width(8.dp))
+                                        StitchAmount(
+                                            paise = signed,
+                                            masked = state.prefs.hideBalances,
+                                            style = StitchTextStyles.titleMd,
+                                            showPlusForPositive = tx.type == TransactionType.INCOME.name
                                         )
                                     }
                                 }
+                                StitchHairline()
                             }
                         }
-                }
+                    }
             }
         }
     }
