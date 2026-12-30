@@ -52,3 +52,11 @@ All monetary values are stored and calculated in exact integer minor units (**pa
     - Editing or soft-deleting any transaction immediately recalculates dependent account balances, credit-card outstanding amounts, and monthly cash flow from live Room flows.
     - `ActivityFilterState` supports filtering by `TransactionSource` alongside search, type, account, category, tag, amount range, date range, and sort order.
     - Planning UI (`SalaryEditorSheet`) exposes separate validated fields for `employeeEpfPaise`, `employerEpfPaise`, and `epsPaise`.
+
+14. **Salary & Income Engine Invariants (Sprint 4)**  
+    - Flexible component-based salary structures (`SalaryEngine`) use pure integer paise and `BigDecimal` `HALF_UP` rounding (no floating-point money math).
+    - Expected/scheduled income (`IncomeSourceEntity` / `IncomeEntryEntity`) NEVER modifies account balances or actual cash income until explicitly received via `FinanceRepository.recordIncomeReceipt`.
+    - Duplicate-transaction detection checks `INCOME` transactions within `±3 days` with matching amount/account before inserting a new ledger entry on receipt.
+    - Salary reconciliation (`SalaryReconciliationEngine`) is read-only and idempotent — compares expected salary, payslip (gross/deductions/net), and bank credit(s) (single, split across multiple accounts, partial, delayed) without auto-creating transactions.
+    - `EpfEpsEngine` keeps `employeeEpfPaise`, `employerEpfPaise`, and `epsPaise` strictly separated; EPS is never merged into `totalEpfOnlyPaise`, and employer contributions are never counted as bank cash income.
+    - `AnnualIncomeSummaryEngine` aggregates only real recorded data (never synthetic figures or prior-year estimates when prior-year data is absent).

@@ -159,6 +159,7 @@ fun PlanningScreen(
     var historyLoan by remember { mutableStateOf<LoanEntity?>(null) }
     var showCreateGoal by remember { mutableStateOf(false) }
     var contributingGoal by remember { mutableStateOf<SavingsGoalEntity?>(null) }
+    var withdrawingGoal by remember { mutableStateOf<SavingsGoalEntity?>(null) }
     var showCreateRecurring by remember { mutableStateOf(false) }
 
     var pendingDeleteBudget by remember { mutableStateOf<BudgetEntity?>(null) }
@@ -252,6 +253,7 @@ fun PlanningScreen(
                     PlanningSection.BUDGETS -> BudgetsTab(
                         state = state,
                         onCreateBudget = { showCreateBudget = true },
+                        onDuplicateBudget = { viewModel.duplicateBudget(it) },
                         onDeleteBudget = { pendingDeleteBudget = it }
                     )
 
@@ -286,6 +288,7 @@ fun PlanningScreen(
                         onAddGoal = { showCreateGoal = true },
                         onSimulate = { simulatingGoal = it },
                         onContribute = { contributingGoal = it },
+                        onWithdraw = { withdrawingGoal = it },
                         onDeleteGoal = { pendingDeleteGoal = it }
                     )
 
@@ -294,6 +297,12 @@ fun PlanningScreen(
                         onAddRecurring = { showCreateRecurring = true },
                         onConfirm = { viewModel.confirmRecurring(it) },
                         onMarkPaid = { payTarget = it },
+                        onExecuteNow = { rec ->
+                            scope.launch {
+                                val tx = runCatching { viewModel.executeRecurringPayment(rec) }.getOrNull()
+                                if (tx != null) haptic(ExpressiveHaptic.Confirm)
+                            }
+                        },
                         onTogglePause = { viewModel.toggleRecurringActive(it) },
                         onSkipCycle = { viewModel.skipRecurringCycle(it) },
                         onShowHistory = { historyRecurring = it },
@@ -557,12 +566,52 @@ fun PlanningScreen(
             onDismiss = { simulatingGoal = null }
         )
     }
+    withdrawingGoal?.let { goal ->
+        var amountText by remember(goal.id) { mutableStateOf("") }
+        var error by remember(goal.id) { mutableStateOf<String?>(null) }
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { withdrawingGoal = null },
+            title = { Text("Withdraw from ${goal.name}") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        "Allocated: ${com.example.core.util.MoneyFormatter.formatPaise(goal.savedAmountPaise, state.prefs.hideBalances)}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    androidx.compose.material3.OutlinedTextField(
+                        value = amountText,
+                        onValueChange = { amountText = it; error = null },
+                        label = { Text("Amount to withdraw (₹)") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+                }
+            },
+            confirmButton = {
+                androidx.compose.material3.Button(onClick = {
+                    val paise = com.example.core.util.MoneyFormatter.parseNonNegativeRupeesToPaise(amountText) ?: 0L
+                    when {
+                        paise <= 0L -> error = "Enter a positive amount."
+                        paise > goal.savedAmountPaise -> error = "Cannot withdraw more than allocated balance."
+                        else -> {
+                            viewModel.withdrawGoalContribution(goal, paise, state.accounts.firstOrNull()?.id, "Manual withdrawal")
+                            withdrawingGoal = null
+                        }
+                    }
+                }) { Text("Withdraw") }
+            },
+            dismissButton = { androidx.compose.material3.TextButton(onClick = { withdrawingGoal = null }) { Text("Cancel") } }
+        )
+    }
 }
 
 @Composable
 private fun BudgetsTab(
     state: PlanningUiState,
     onCreateBudget: () -> Unit,
+    onDuplicateBudget: (BudgetEntity) -> Unit,
     onDeleteBudget: (BudgetEntity) -> Unit
 ) {
     val finColors = LocalFinancialColors.current
@@ -624,7 +673,13 @@ private fun BudgetsTab(
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
-                            MoreActionsButton("More actions for ${bp.budget.name}", listOf(RowAction("Delete budget", androidx.compose.material.icons.Icons.Filled.Delete, destructive = true) { onDeleteBudget(bp.budget) }))
+                            MoreActionsButton(
+                                "More actions for ${bp.budget.name}",
+                                listOf(
+                                    RowAction("Duplicate to next month", Icons.Filled.Add) { onDuplicateBudget(bp.budget) },
+                                    RowAction("Delete budget", androidx.compose.material.icons.Icons.Filled.Delete, destructive = true) { onDeleteBudget(bp.budget) }
+                                )
+                            )
                         }
                         ExpressiveWavyProgressBar(progress = pct, activeColor = barColor)
                         Row(
@@ -1136,6 +1191,7 @@ private fun GoalsTab(
     onAddGoal: () -> Unit,
     onSimulate: (SavingsGoalEntity) -> Unit,
     onContribute: (SavingsGoalEntity) -> Unit,
+    onWithdraw: (SavingsGoalEntity) -> Unit,
     onDeleteGoal: (SavingsGoalEntity) -> Unit
 ) {
     val finColors = LocalFinancialColors.current
@@ -1190,7 +1246,13 @@ private fun GoalsTab(
                             }
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 if (goal.isCompleted) ProvenanceBadge("Completed")
-                                MoreActionsButton("More actions for ${goal.name}", listOf(RowAction("Delete goal", androidx.compose.material.icons.Icons.Filled.Delete, destructive = true) { onDeleteGoal(goal) }))
+                                MoreActionsButton(
+                                    "More actions for ${goal.name}",
+                                    listOfNotNull(
+                                        if (goal.savedAmountPaise > 0L) RowAction("Withdraw", Icons.Filled.History) { onWithdraw(goal) } else null,
+                                        RowAction("Delete goal", androidx.compose.material.icons.Icons.Filled.Delete, destructive = true) { onDeleteGoal(goal) }
+                                    )
+                                )
                             }
                         }
                         ExpressiveWavyProgressBar(
@@ -1229,6 +1291,7 @@ private fun RecurringTab(
     onAddRecurring: () -> Unit,
     onConfirm: (RecurringPaymentEntity) -> Unit,
     onMarkPaid: (com.example.domain.engine.BillItem) -> Unit,
+    onExecuteNow: (RecurringPaymentEntity) -> Unit,
     onTogglePause: (RecurringPaymentEntity) -> Unit,
     onSkipCycle: (RecurringPaymentEntity) -> Unit,
     onShowHistory: (RecurringPaymentEntity) -> Unit,
@@ -1325,6 +1388,7 @@ private fun RecurringTab(
                                         MoreActionsButton(
                                             "Actions for ${rec.title}",
                                             listOf(
+                                                RowAction("Record payment now", Icons.Filled.Add) { onExecuteNow(rec) },
                                                 RowAction("History", Icons.Filled.History) { onShowHistory(rec) },
                                                 RowAction("Skip this cycle", Icons.Filled.Autorenew) { onSkipCycle(rec) },
                                                 RowAction("Pause bill", Icons.Filled.PauseCircleOutline) { onTogglePause(rec) },

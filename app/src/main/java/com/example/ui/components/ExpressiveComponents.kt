@@ -973,6 +973,7 @@ fun ExpressiveSegmentedItem(
     selected: Boolean? = null,
     enabled: Boolean = true,
     containerColor: Color = MaterialTheme.colorScheme.surfaceContainerLow,
+    supportingMaxLines: Int = 2,
     leading: (@Composable () -> Unit)? = null,
     trailing: (@Composable () -> Unit)? = null
 ) {
@@ -998,7 +999,7 @@ fun ExpressiveSegmentedItem(
                 leadingContent = leading,
                 trailingContent = trailing,
                 overlineContent = overline?.let { { Text(it, style = ExpressiveTextStyles.eyebrow) } },
-                supportingContent = supporting?.let { { Text(it, maxLines = 2, overflow = TextOverflow.Ellipsis) } },
+                supportingContent = supporting?.let { { Text(it, maxLines = supportingMaxLines, overflow = TextOverflow.Ellipsis) } },
                 onLongClick = onLongClick,
                 colors = colors
             ) {
@@ -1017,7 +1018,7 @@ fun ExpressiveSegmentedItem(
                 leadingContent = leading,
                 trailingContent = trailing,
                 overlineContent = overline?.let { { Text(it, style = ExpressiveTextStyles.eyebrow) } },
-                supportingContent = supporting?.let { { Text(it, maxLines = 2, overflow = TextOverflow.Ellipsis) } },
+                supportingContent = supporting?.let { { Text(it, maxLines = supportingMaxLines, overflow = TextOverflow.Ellipsis) } },
                 onLongClick = onLongClick,
                 colors = colors
             ) {
@@ -1032,7 +1033,7 @@ fun ExpressiveSegmentedItem(
                 leadingContent = leading,
                 trailingContent = trailing,
                 overlineContent = overline?.let { { Text(it, style = ExpressiveTextStyles.eyebrow) } },
-                supportingContent = supporting?.let { { Text(it, maxLines = 2, overflow = TextOverflow.Ellipsis) } },
+                supportingContent = supporting?.let { { Text(it, maxLines = supportingMaxLines, overflow = TextOverflow.Ellipsis) } },
                 colors = colors
             ) {
                 Text(headline, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)

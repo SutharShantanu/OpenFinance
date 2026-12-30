@@ -12,11 +12,15 @@ import com.example.data.local.entity.CreditCardEntity
 import com.example.data.local.entity.DetectionDirection
 import com.example.data.local.entity.DetectionRecordEntity
 import com.example.data.local.entity.DetectionStatus
+import com.example.data.local.entity.EpfContributionEntity
 import com.example.data.local.entity.GoalContributionEntity
+import com.example.data.local.entity.IncomeEntryEntity
+import com.example.data.local.entity.IncomeSourceEntity
 import com.example.data.local.entity.InvestmentEntity
 import com.example.data.local.entity.LoanEntity
 import com.example.data.local.entity.OpenFinanceBackupPayload
 import com.example.data.local.entity.PaymentMethod
+import com.example.data.local.entity.PayslipRecordEntity
 import com.example.data.local.entity.PersonDebtEntity
 import com.example.data.local.entity.RecurringPaymentEntity
 import com.example.data.local.entity.SalaryRecordEntity
@@ -103,6 +107,10 @@ class FinanceRepository(
     val transactionSplits: Flow<List<TransactionSplitEntity>> = dao.observeTransactionSplits()
     val investments: Flow<List<InvestmentEntity>> = dao.observeInvestments()
     val personDebts: Flow<List<PersonDebtEntity>> = dao.observePersonDebts()
+    val incomeSources: Flow<List<IncomeSourceEntity>> = dao.observeIncomeSources()
+    val incomeEntries: Flow<List<IncomeEntryEntity>> = dao.observeIncomeEntries()
+    val payslipRecords: Flow<List<PayslipRecordEntity>> = dao.observePayslipRecords()
+    val epfContributions: Flow<List<EpfContributionEntity>> = dao.observeEpfContributions()
 
     suspend fun ensureDefaultCategories() {
         val existingIds = dao.getCategoriesOnce().map { it.id }.toSet()
@@ -159,6 +167,10 @@ class FinanceRepository(
         dao.deleteDemoTransactionSplits()
         dao.deleteDemoInvestments()
         dao.deleteDemoPersonDebts()
+        dao.deleteDemoIncomeSources()
+        dao.deleteDemoIncomeEntries()
+        dao.deleteDemoPayslipRecords()
+        dao.deleteDemoEpfContributions()
         prefsRepo.setDemoDataLoaded(false)
     }
 
@@ -959,6 +971,147 @@ class FinanceRepository(
         val deleted = record.copy(isDeleted = true, updatedAt = System.currentTimeMillis(), revision = record.revision + 1)
         dao.upsertSalaryRecord(deleted)
         recordOutbox("SalaryRecord", deleted.id, "DELETE", "{}", deleted.revision)
+    }
+
+    suspend fun archiveSalaryRecord(record: SalaryRecordEntity) {
+        val updated = record.copy(isArchived = true, updatedAt = System.currentTimeMillis(), revision = record.revision + 1)
+        dao.upsertSalaryRecord(updated)
+        recordOutbox("SalaryRecord", updated.id, "ARCHIVE", "{}", updated.revision)
+    }
+
+    suspend fun reactivateSalaryRecord(record: SalaryRecordEntity) {
+        val updated = record.copy(isArchived = false, updatedAt = System.currentTimeMillis(), revision = record.revision + 1)
+        dao.upsertSalaryRecord(updated)
+        recordOutbox("SalaryRecord", updated.id, "REACTIVATE", "{}", updated.revision)
+    }
+
+    // Income Sources & Entries (Sprint 4)
+    suspend fun saveIncomeSource(source: IncomeSourceEntity) {
+        val errors = com.example.domain.engine.IncomeEngine.validateSource(
+            source.name, source.expectedAmountPaise, source.expectedDayOfMonth
+        )
+        require(errors.isEmpty()) { errors.joinToString(" ") }
+        val updated = source.copy(updatedAt = System.currentTimeMillis(), revision = source.revision + 1)
+        dao.upsertIncomeSource(updated)
+        recordOutbox("IncomeSource", updated.id, "UPSERT", json.encodeToString(updated), updated.revision)
+    }
+
+    suspend fun archiveIncomeSource(source: IncomeSourceEntity) {
+        val updated = source.copy(isArchived = true, updatedAt = System.currentTimeMillis(), revision = source.revision + 1)
+        dao.upsertIncomeSource(updated)
+        recordOutbox("IncomeSource", updated.id, "ARCHIVE", "{}", updated.revision)
+    }
+
+    suspend fun reactivateIncomeSource(source: IncomeSourceEntity) {
+        val updated = source.copy(isArchived = false, updatedAt = System.currentTimeMillis(), revision = source.revision + 1)
+        dao.upsertIncomeSource(updated)
+        recordOutbox("IncomeSource", updated.id, "REACTIVATE", "{}", updated.revision)
+    }
+
+    suspend fun saveIncomeEntry(entry: IncomeEntryEntity) {
+        require(entry.expectedAmountPaise >= 0L) { "Expected income amount cannot be negative." }
+        require(entry.receivedAmountPaise >= 0L) { "Received income amount cannot be negative." }
+        val updated = entry.copy(updatedAt = System.currentTimeMillis(), revision = entry.revision + 1)
+        dao.upsertIncomeEntry(updated)
+        recordOutbox("IncomeEntry", updated.id, "UPSERT", json.encodeToString(updated), updated.revision)
+    }
+
+    /**
+     * Atomically records a received (full or partial) payment against an [IncomeEntryEntity].
+     * Creates an INCOME transaction ONLY if no existing matching transaction is supplied or matched
+     * (when [createLedgerTransaction] is true). Expected entries never modify balances until received.
+     */
+    suspend fun recordIncomeReceipt(
+        entry: IncomeEntryEntity,
+        source: IncomeSourceEntity,
+        amountPaise: Long,
+        accountId: String?,
+        receivedDateMillis: Long = System.currentTimeMillis(),
+        notes: String = "",
+        createLedgerTransaction: Boolean = true,
+        existingTransactionId: String? = null
+    ): IncomeEntryEntity = runInTransaction {
+        val errors = com.example.domain.engine.IncomeEngine.validateReceipt(amountPaise)
+        require(errors.isEmpty()) { errors.joinToString(" ") }
+
+        val linkedTxId = when {
+            !existingTransactionId.isNullOrBlank() -> existingTransactionId
+            createLedgerTransaction -> {
+                val tx = TransactionEntity(
+                    amountPaise = amountPaise,
+                    type = TransactionType.INCOME.name,
+                    timestampMillis = receivedDateMillis,
+                    accountId = accountId ?: source.accountId,
+                    categoryId = source.categoryId ?: runCatching {
+                        com.example.domain.engine.IncomeSourceKind.valueOf(source.kind).defaultCategoryId
+                    }.getOrDefault("cat_other_income"),
+                    merchant = source.name,
+                    description = notes.ifBlank { "Income received (${entry.periodKey})" },
+                    paymentMethod = PaymentMethod.NET_BANKING.name,
+                    source = TransactionSource.MANUAL.name,
+                    status = TransactionStatus.CONFIRMED.name,
+                    isReviewed = true,
+                    notes = notes
+                )
+                saveTransaction(tx)
+                tx.id
+            }
+            else -> entry.linkedTransactionId
+        }
+
+        val newReceived = entry.receivedAmountPaise + amountPaise
+        val newStatus = com.example.domain.engine.IncomeEngine.resolveStatus(
+            storedStatus = entry.status,
+            expectedAmountPaise = entry.expectedAmountPaise,
+            receivedAmountPaise = newReceived,
+            expectedDateMillis = entry.expectedDateMillis,
+            nowMillis = receivedDateMillis
+        )
+        val updated = entry.copy(
+            receivedAmountPaise = newReceived,
+            receivedDateMillis = receivedDateMillis,
+            status = newStatus.name,
+            linkedTransactionId = linkedTxId ?: entry.linkedTransactionId,
+            accountId = accountId ?: entry.accountId ?: source.accountId,
+            notes = if (notes.isNotBlank()) listOf(entry.notes, notes).filter { it.isNotBlank() }.joinToString(" · ") else entry.notes,
+            updatedAt = System.currentTimeMillis(),
+            revision = entry.revision + 1
+        )
+        dao.upsertIncomeEntry(updated)
+        recordOutbox("IncomeEntry", updated.id, "RECEIPT", json.encodeToString(updated), updated.revision)
+        updated
+    }
+
+    // Payslip Records (Sprint 4)
+    suspend fun savePayslipRecord(record: PayslipRecordEntity) {
+        require(Regex("""^\d{4}-\d{2}$""").matches(record.monthKey)) { "Payslip month must be yyyy-MM." }
+        if (record.grossPaise != null) require(record.grossPaise >= 0L) { "Gross salary cannot be negative." }
+        if (record.totalDeductionsPaise != null) require(record.totalDeductionsPaise >= 0L) { "Deductions cannot be negative." }
+        if (record.netPaise != null) require(record.netPaise >= 0L) { "Net salary cannot be negative." }
+        val updated = record.copy(updatedAt = System.currentTimeMillis(), revision = record.revision + 1)
+        dao.upsertPayslipRecord(updated)
+        recordOutbox("PayslipRecord", updated.id, "UPSERT", json.encodeToString(updated), updated.revision)
+    }
+
+    suspend fun deletePayslipRecordSoft(record: PayslipRecordEntity) {
+        val deleted = record.copy(isDeleted = true, updatedAt = System.currentTimeMillis(), revision = record.revision + 1)
+        dao.upsertPayslipRecord(deleted)
+        recordOutbox("PayslipRecord", deleted.id, "DELETE", "{}", deleted.revision)
+    }
+
+    // EPF / EPS Contributions (Sprint 4)
+    suspend fun saveEpfContribution(entry: EpfContributionEntity) {
+        val errors = com.example.domain.engine.EpfEpsEngine.validateContribution(entry)
+        require(errors.isEmpty()) { errors.joinToString(" ") }
+        val updated = entry.copy(updatedAt = System.currentTimeMillis(), revision = entry.revision + 1)
+        dao.upsertEpfContribution(updated)
+        recordOutbox("EpfContribution", updated.id, "UPSERT", json.encodeToString(updated), updated.revision)
+    }
+
+    suspend fun deleteEpfContributionSoft(entry: EpfContributionEntity) {
+        val deleted = entry.copy(isDeleted = true, updatedAt = System.currentTimeMillis(), revision = entry.revision + 1)
+        dao.upsertEpfContribution(deleted)
+        recordOutbox("EpfContribution", deleted.id, "DELETE", "{}", deleted.revision)
     }
 
     // Budget CRUD
@@ -1906,7 +2059,11 @@ class FinanceRepository(
                 recurringPayments = dao.getAllRecurringPaymentsIncludingDeleted(),
                 transactionSplits = dao.getAllTransactionSplitsIncludingDeleted(),
                 investments = dao.getAllInvestmentsIncludingDeleted(),
-                personDebts = dao.getAllPersonDebtsIncludingDeleted()
+                personDebts = dao.getAllPersonDebtsIncludingDeleted(),
+                incomeSources = dao.getAllIncomeSourcesIncludingDeleted(),
+                incomeEntries = dao.getAllIncomeEntriesIncludingDeleted(),
+                payslipRecords = dao.getAllPayslipRecordsIncludingDeleted(),
+                epfContributions = dao.getAllEpfContributionsIncludingDeleted()
             )
         }
         return json.encodeToString(payload)
@@ -1950,6 +2107,10 @@ class FinanceRepository(
             goalCount = payload.savingsGoals.size,
             recurringCount = payload.recurringPayments.size,
             investmentCount = payload.investments.size,
+            incomeSourceCount = payload.incomeSources.size,
+            incomeEntryCount = payload.incomeEntries.size,
+            payslipCount = payload.payslipRecords.size,
+            epfContributionCount = payload.epfContributions.size,
             conflictingAccountCount = conflictingAccountCount,
             conflictingTransactionCount = conflictingTxCount
         )
@@ -2006,6 +2167,10 @@ class FinanceRepository(
                 dao.clearTransactionSplits()
                 dao.clearInvestments()
                 dao.clearPersonDebts()
+                dao.clearIncomeSources()
+                dao.clearIncomeEntries()
+                dao.clearPayslipRecords()
+                dao.clearEpfContributions()
 
                 if (payload.categories.isNotEmpty()) dao.upsertCategories(payload.categories) else ensureDefaultCategories()
                 if (payload.accounts.isNotEmpty()) dao.upsertAccounts(payload.accounts)
@@ -2020,11 +2185,17 @@ class FinanceRepository(
                 if (payload.transactionSplits.isNotEmpty()) dao.upsertTransactionSplits(payload.transactionSplits)
                 if (payload.investments.isNotEmpty()) dao.upsertInvestments(payload.investments)
                 if (payload.personDebts.isNotEmpty()) dao.upsertPersonDebts(payload.personDebts)
+                if (payload.incomeSources.isNotEmpty()) dao.upsertIncomeSources(payload.incomeSources)
+                if (payload.incomeEntries.isNotEmpty()) dao.upsertIncomeEntries(payload.incomeEntries)
+                if (payload.payslipRecords.isNotEmpty()) dao.upsertPayslipRecords(payload.payslipRecords)
+                if (payload.epfContributions.isNotEmpty()) dao.upsertEpfContributions(payload.epfContributions)
                 addedOrUpdated = payload.categories.size + payload.accounts.size + payload.creditCards.size +
                     payload.transactions.size + payload.loans.size + payload.salaryRecords.size +
                     payload.budgets.size + payload.savingsGoals.size + payload.goalContributions.size +
                     payload.recurringPayments.size + payload.transactionSplits.size +
-                    payload.investments.size + payload.personDebts.size
+                    payload.investments.size + payload.personDebts.size +
+                    payload.incomeSources.size + payload.incomeEntries.size +
+                    payload.payslipRecords.size + payload.epfContributions.size
                 com.example.data.local.migratePaymentNotes(database.openHelper.writableDatabase)
                 return@runInTransaction
             }
@@ -2095,6 +2266,18 @@ class FinanceRepository(
 
             val personDebts = mergeByVersion(dao.getAllPersonDebtsIncludingDeleted(), payload.personDebts, { it.id }, { it.updatedAt }, { it.revision })
             if (personDebts.isNotEmpty()) dao.upsertPersonDebts(personDebts)
+
+            val incSources = mergeByVersion(dao.getAllIncomeSourcesIncludingDeleted(), payload.incomeSources, { it.id }, { it.updatedAt }, { it.revision })
+            if (incSources.isNotEmpty()) dao.upsertIncomeSources(incSources)
+
+            val incEntries = mergeByVersion(dao.getAllIncomeEntriesIncludingDeleted(), payload.incomeEntries, { it.id }, { it.updatedAt }, { it.revision })
+            if (incEntries.isNotEmpty()) dao.upsertIncomeEntries(incEntries)
+
+            val payslips = mergeByVersion(dao.getAllPayslipRecordsIncludingDeleted(), payload.payslipRecords, { it.id }, { it.updatedAt }, { it.revision })
+            if (payslips.isNotEmpty()) dao.upsertPayslipRecords(payslips)
+
+            val epfContribs = mergeByVersion(dao.getAllEpfContributionsIncludingDeleted(), payload.epfContributions, { it.id }, { it.updatedAt }, { it.revision })
+            if (epfContribs.isNotEmpty()) dao.upsertEpfContributions(epfContribs)
             com.example.data.local.migratePaymentNotes(database.openHelper.writableDatabase)
         }
         return BackupRestoreSummary(addedOrUpdated = addedOrUpdated, skippedOlder = skippedOlder, replaced = replaceExisting)
@@ -2155,12 +2338,17 @@ data class BackupRestorePreview(
     val goalCount: Int,
     val recurringCount: Int,
     val investmentCount: Int,
+    val incomeSourceCount: Int = 0,
+    val incomeEntryCount: Int = 0,
+    val payslipCount: Int = 0,
+    val epfContributionCount: Int = 0,
     val conflictingAccountCount: Int,
     val conflictingTransactionCount: Int
 ) {
     val totalRecords: Int
         get() = accountCount + transactionCount + creditCardCount + loanCount +
-            salaryRecordCount + budgetCount + goalCount + recurringCount + investmentCount
+            salaryRecordCount + budgetCount + goalCount + recurringCount + investmentCount +
+            incomeSourceCount + incomeEntryCount + payslipCount + epfContributionCount
 }
 
 data class SmsSyncResult(

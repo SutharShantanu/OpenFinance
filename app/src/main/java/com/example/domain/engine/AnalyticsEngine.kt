@@ -64,7 +64,9 @@ data class FinancialHealthReport(
     val monthlyEmiPaise: Long = 0L,
     val totalLoanDebtPaise: Long = 0L,
     val totalRepaidPaise: Long = 0L,
-    val hasSalaryRecord: Boolean = false
+    val hasSalaryRecord: Boolean = false,
+    /** False when there is no real account/transaction/salary/debt history — prevents misleading scores. */
+    val hasSufficientData: Boolean = true
 )
 
 object AnalyticsEngine {
@@ -173,31 +175,34 @@ object AnalyticsEngine {
         accounts: List<AccountEntity>,
         cards: List<CreditCardEntity>,
         loans: List<LoanEntity>,
-        transactions: List<TransactionEntity>
+        transactions: List<TransactionEntity>,
+        investments: List<com.example.data.local.entity.InvestmentEntity> = emptyList(),
+        personDebts: List<com.example.data.local.entity.PersonDebtEntity> = emptyList(),
+        splitup: SplitupTotals = SplitupTotals()
     ): List<NetWorthPoint> {
-        val currentAssets = accounts.filter { !it.isDeleted && !it.isArchived }
-            .sumOf { AccountingEngine.computeAccountBalancePaise(it, transactions) }
-        val currentLiabilities =
-            cards.filter { !it.isDeleted }.sumOf {
-                AccountingEngine.computeCreditCardSummary(it, transactions).currentOutstandingPaise
-            } + loans.filter { !it.isDeleted }.sumOf {
-                LoanEmiCalculator.effectiveOutstandingPaise(it)
-            }
-
-        // Reconstruct trailing monthly trajectory backward from current snapshot using monthly net savings
+        val currentSnapshot = InvestmentEngine.computeNetWorthBreakdown(
+            accounts = accounts,
+            cards = cards,
+            loans = loans,
+            transactions = transactions,
+            investments = investments,
+            personDebts = personDebts,
+            splitup = splitup
+        )
+        // Reconstruct trailing monthly trajectory backward strictly from confirmed monthly cash-flow savings.
+        // Does NOT invent synthetic loan principal burn rates (liabilities held at current verified snapshot).
         val points = mutableListOf<NetWorthPoint>()
-        var rollingAssets = currentAssets
-        val monthlyPrincipalBurn = loans.filter { !it.isDeleted }.sumOf { it.emiAmountPaise / 2L }
+        var rollingAssets = currentSnapshot.totalAssetsPaise
+        val liabilities = currentSnapshot.totalLiabilitiesPaise
 
         for (i in 0 until monthsCount) {
             val key = DateUtils.shiftMonthKey(anchorMonthKey, -i)
-            val liabilitiesAtPoint = currentLiabilities + (i * monthlyPrincipalBurn)
             points.add(
                 NetWorthPoint(
                     label = DateUtils.formatShortMonth(key).substringBefore(" "),
                     assetsPaise = rollingAssets,
-                    liabilitiesPaise = liabilitiesAtPoint,
-                    netWorthPaise = rollingAssets - liabilitiesAtPoint
+                    liabilitiesPaise = liabilities,
+                    netWorthPaise = rollingAssets - liabilities
                 )
             )
             val flow = AccountingEngine.computeMonthlyCashFlow(key, transactions)
@@ -271,6 +276,21 @@ object AnalyticsEngine {
         recurringPayments: List<RecurringPaymentEntity> = emptyList(),
         splitup: SplitupTotals = SplitupTotals()
     ): FinancialHealthReport {
+        val hasAnyRealData = accounts.any { !it.isDeleted && !it.isArchived } ||
+            transactions.any { !it.isDeleted } ||
+            cards.any { !it.isDeleted } ||
+            loans.any { !it.isDeleted } ||
+            salaryRecords.any { !it.isDeleted }
+        if (!hasAnyRealData) {
+            return FinancialHealthReport(
+                overallScore = 0,
+                gradeLabel = "Insufficient data",
+                metrics = emptyList(),
+                hasSalaryRecord = false,
+                hasSufficientData = false
+            )
+        }
+
         val cashFlow = AccountingEngine.computeMonthlyCashFlow(monthKey, transactions)
         val totalLiquidAssets = accounts.filter { !it.isDeleted && !it.isArchived }
             .sumOf { AccountingEngine.computeAccountBalancePaise(it, transactions) }

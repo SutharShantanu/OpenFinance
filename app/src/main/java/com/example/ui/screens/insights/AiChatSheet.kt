@@ -1077,11 +1077,11 @@ private fun UserChatMessageBubble(
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
-            IconButton(onClick = onCopy, modifier = Modifier.size(26.dp)) {
-                Icon(Icons.Filled.ContentCopy, contentDescription = "Copy message", modifier = Modifier.size(13.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            IconButton(onClick = onCopy, modifier = Modifier.size(48.dp)) {
+                Icon(Icons.Filled.ContentCopy, contentDescription = "Copy message", modifier = Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            IconButton(onClick = onDelete, modifier = Modifier.size(26.dp)) {
-                Icon(Icons.Filled.DeleteOutline, contentDescription = "Delete turn", modifier = Modifier.size(14.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            IconButton(onClick = onDelete, modifier = Modifier.size(48.dp)) {
+                Icon(Icons.Filled.DeleteOutline, contentDescription = "Delete turn", modifier = Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
     }
@@ -1199,11 +1199,11 @@ private fun BotChatMessageBubble(
                                     Text("Retry", style = MaterialTheme.typography.labelSmall)
                                 }
                             } else {
-                                IconButton(onClick = onCopy, modifier = Modifier.size(26.dp)) {
+                                IconButton(onClick = onCopy, modifier = Modifier.size(48.dp)) {
                                     Icon(
                                         Icons.Filled.ContentCopy,
                                         contentDescription = "Copy reply",
-                                        modifier = Modifier.size(13.dp),
+                                        modifier = Modifier.size(16.dp),
                                         tint = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                 }

@@ -321,7 +321,12 @@ class MainActivity : ComponentActivity() {
                             factory = activeFactory,
                             pendingDetectionCount = pendingCount,
                             pendingRoute = pendingRoute,
-                            onConsumedRoute = { pendingRouteFlow.value = null }
+                            onConsumedRoute = { pendingRouteFlow.value = null },
+                            onCompleteOnboarding = {
+                                (application as? OpenFinanceApp)?.appScope?.launch {
+                                    activeContainer.preferencesRepository.setOnboardingCompleted(true)
+                                }
+                            }
                         )
                         com.example.ui.ReleaseSheetsHost(activeContainer.preferencesRepository)
                     }
@@ -345,13 +350,16 @@ private fun OpenFinanceMainShell(
     factory: OpenFinanceViewModelFactory,
     pendingDetectionCount: Int,
     pendingRoute: String? = null,
-    onConsumedRoute: () -> Unit = {}
+    onConsumedRoute: () -> Unit = {},
+    onCompleteOnboarding: () -> Unit = {}
 ) {
     val navController = rememberNavController()
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentDestination = backStackEntry?.destination
     var openAiInSettings by remember { mutableStateOf(false) }
     var openSalaryInSettings by remember { mutableStateOf(false) }
+    var settingsInSalary by remember { mutableStateOf(false) }
+    var showOnboardingGuide by remember { mutableStateOf(false) }
     var showAiChat by remember { mutableStateOf(false) }
     var activityFabExpanded by remember { mutableStateOf(false) }
     var activityFabIsMenu by remember { mutableStateOf(true) }
@@ -360,8 +368,20 @@ private fun OpenFinanceMainShell(
     val aiState by sharedInsightsVm.uiState.collectAsStateWithLifecycle()
     val isOnActivity = currentDestination?.hasRoute(OpenFinanceRoute.Activity::class) == true
     val isOnPlanning = currentDestination?.hasRoute(OpenFinanceRoute.Planning::class) == true
+    val isOnSettings = currentDestination?.hasRoute(OpenFinanceRoute.Settings::class) == true
     LaunchedEffect(isOnActivity) {
         if (!isOnActivity) activityFabExpanded = false
+    }
+    LaunchedEffect(isOnSettings) {
+        if (!isOnSettings) settingsInSalary = false
+    }
+    val shouldAutoShowOnboarding = aiState.hasLoadedData &&
+        !aiState.prefs.onboardingCompleted &&
+        aiState.accountSummaries.isEmpty() &&
+        !aiState.prefs.demoDataLoaded &&
+        aiState.monthlyTrend.all { it.incomePaise == 0L && it.expensePaise == 0L }
+    LaunchedEffect(shouldAutoShowOnboarding) {
+        if (shouldAutoShowOnboarding) showOnboardingGuide = true
     }
     val aiFabBottomPadding by animateDpAsState(
         targetValue = when {
@@ -585,13 +605,17 @@ private fun OpenFinanceMainShell(
                                 openAiConfigImmediately = openAiInSettings,
                                 onConsumedAiShortcut = { openAiInSettings = false },
                                 openSalaryImmediately = openSalaryInSettings,
-                                onConsumedSalaryShortcut = { openSalaryInSettings = false }
+                                onConsumedSalaryShortcut = { openSalaryInSettings = false },
+                                onSalarySectionVisibleChange = { settingsInSalary = it },
+                                onOpenOnboarding = { showOnboardingGuide = true }
                             )
                         }
                     }
 
                     androidx.compose.animation.AnimatedVisibility(
-                        visible = !(isOnActivity && activityFabExpanded),
+                        visible = !(isOnActivity && activityFabExpanded) &&
+                            !(isOnPlanning && !planningHasFab) &&
+                            !(isOnSettings && settingsInSalary),
                         enter = fadeIn() + scaleIn(initialScale = 0.85f),
                         exit = fadeOut() + scaleOut(targetScale = 0.85f),
                         modifier = Modifier
@@ -609,6 +633,16 @@ private fun OpenFinanceMainShell(
                     }
                 }
             }
+        }
+
+        if (showOnboardingGuide) {
+            com.example.ui.OnboardingIntroDialog(
+                onOpenAccountsOrSettings = { navigateTopLevel(OpenFinanceRoute.Settings) },
+                onComplete = {
+                    showOnboardingGuide = false
+                    onCompleteOnboarding()
+                }
+            )
         }
 
         if (showAiChat) {

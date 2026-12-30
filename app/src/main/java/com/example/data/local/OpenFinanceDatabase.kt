@@ -13,9 +13,13 @@ import com.example.data.local.entity.BudgetEntity
 import com.example.data.local.entity.CategoryEntity
 import com.example.data.local.entity.CreditCardEntity
 import com.example.data.local.entity.DetectionRecordEntity
+import com.example.data.local.entity.EpfContributionEntity
 import com.example.data.local.entity.GoalContributionEntity
+import com.example.data.local.entity.IncomeEntryEntity
+import com.example.data.local.entity.IncomeSourceEntity
 import com.example.data.local.entity.InvestmentEntity
 import com.example.data.local.entity.LoanEntity
+import com.example.data.local.entity.PayslipRecordEntity
 import com.example.data.local.entity.PersonDebtEntity
 import com.example.data.local.entity.RecurringPaymentEntity
 import com.example.data.local.entity.SalaryRecordEntity
@@ -40,9 +44,13 @@ import com.example.data.local.entity.TransactionSplitEntity
         SyncOutboxEntity::class,
         TransactionSplitEntity::class,
         InvestmentEntity::class,
-        PersonDebtEntity::class
+        PersonDebtEntity::class,
+        IncomeSourceEntity::class,
+        IncomeEntryEntity::class,
+        PayslipRecordEntity::class,
+        EpfContributionEntity::class
     ],
-    version = 8,
+    version = 9,
     exportSchema = true
 )
 abstract class OpenFinanceDatabase : RoomDatabase() {
@@ -129,6 +137,31 @@ abstract class OpenFinanceDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_8_9 = object : Migration(8, 9) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE salary_records ADD COLUMN effectiveToMillis INTEGER")
+                db.execSQL("ALTER TABLE salary_records ADD COLUMN payFrequency TEXT NOT NULL DEFAULT 'MONTHLY'")
+                db.execSQL("ALTER TABLE salary_records ADD COLUMN payDayOfMonth INTEGER NOT NULL DEFAULT 3")
+                db.execSQL("ALTER TABLE salary_records ADD COLUMN isArchived INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE salary_records ADD COLUMN componentsJson TEXT NOT NULL DEFAULT '[]'")
+                db.execSQL(
+                    """CREATE TABLE IF NOT EXISTS `income_sources` (`id` TEXT NOT NULL, `name` TEXT NOT NULL, `kind` TEXT NOT NULL, `expectedAmountPaise` INTEGER NOT NULL, `frequency` TEXT NOT NULL, `expectedDayOfMonth` INTEGER NOT NULL, `nextExpectedDateMillis` INTEGER, `accountId` TEXT, `categoryId` TEXT, `isArchived` INTEGER NOT NULL, `notes` TEXT NOT NULL, `isDemoData` INTEGER NOT NULL, `createdAt` INTEGER NOT NULL, `updatedAt` INTEGER NOT NULL, `revision` INTEGER NOT NULL, `isDeleted` INTEGER NOT NULL, PRIMARY KEY(`id`))"""
+                )
+                db.execSQL(
+                    """CREATE TABLE IF NOT EXISTS `income_entries` (`id` TEXT NOT NULL, `sourceId` TEXT NOT NULL, `periodKey` TEXT NOT NULL, `expectedAmountPaise` INTEGER NOT NULL, `receivedAmountPaise` INTEGER NOT NULL, `expectedDateMillis` INTEGER NOT NULL, `receivedDateMillis` INTEGER, `status` TEXT NOT NULL, `linkedTransactionId` TEXT, `accountId` TEXT, `notes` TEXT NOT NULL, `isDemoData` INTEGER NOT NULL, `createdAt` INTEGER NOT NULL, `updatedAt` INTEGER NOT NULL, `revision` INTEGER NOT NULL, `isDeleted` INTEGER NOT NULL, PRIMARY KEY(`id`))"""
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_income_entries_sourceId` ON `income_entries` (`sourceId`)")
+                db.execSQL(
+                    """CREATE TABLE IF NOT EXISTS `payslip_records` (`id` TEXT NOT NULL, `salaryRecordId` TEXT, `employerName` TEXT NOT NULL, `monthKey` TEXT NOT NULL, `source` TEXT NOT NULL, `localFileName` TEXT NOT NULL, `localFilePath` TEXT, `driveFileId` TEXT, `grossPaise` INTEGER, `totalDeductionsPaise` INTEGER, `netPaise` INTEGER, `employeeEpfPaise` INTEGER, `employerEpfPaise` INTEGER, `epsPaise` INTEGER, `variablePaise` INTEGER, `bonusPaise` INTEGER, `reimbursementPaise` INTEGER, `isLocked` INTEGER NOT NULL, `reviewedByUser` INTEGER NOT NULL, `reconciliationStatus` TEXT NOT NULL, `notes` TEXT NOT NULL, `isDemoData` INTEGER NOT NULL, `createdAt` INTEGER NOT NULL, `updatedAt` INTEGER NOT NULL, `revision` INTEGER NOT NULL, `isDeleted` INTEGER NOT NULL, PRIMARY KEY(`id`))"""
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_payslip_records_monthKey` ON `payslip_records` (`monthKey`)")
+                db.execSQL(
+                    """CREATE TABLE IF NOT EXISTS `epf_contributions` (`id` TEXT NOT NULL, `monthKey` TEXT NOT NULL, `employerName` TEXT NOT NULL, `epfWagePaise` INTEGER NOT NULL, `epsWagePaise` INTEGER NOT NULL, `employeeEpfPaise` INTEGER NOT NULL, `employerEpfPaise` INTEGER NOT NULL, `epsPaise` INTEGER NOT NULL, `source` TEXT NOT NULL, `isEstimated` INTEGER NOT NULL, `auditNote` TEXT NOT NULL, `isDemoData` INTEGER NOT NULL, `createdAt` INTEGER NOT NULL, `updatedAt` INTEGER NOT NULL, `revision` INTEGER NOT NULL, `isDeleted` INTEGER NOT NULL, PRIMARY KEY(`id`))"""
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_epf_contributions_monthKey` ON `epf_contributions` (`monthKey`)")
+            }
+        }
+
         internal val ALL_MIGRATIONS: Array<Migration> = arrayOf(
             MIGRATION_1_2,
             MIGRATION_2_3,
@@ -136,7 +169,8 @@ abstract class OpenFinanceDatabase : RoomDatabase() {
             MIGRATION_4_5,
             MIGRATION_5_6,
             MIGRATION_6_7,
-            MIGRATION_7_8
+            MIGRATION_7_8,
+            MIGRATION_8_9
         )
 
         fun getInstance(context: Context): OpenFinanceDatabase {

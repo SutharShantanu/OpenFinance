@@ -44,3 +44,13 @@
 -dontwarn org.conscrypt.**
 -dontwarn org.openjsse.**
 -dontwarn javax.annotation.**
+
+# SQLCipher JNI bridge (must not be stripped by R8 in release builds).
+-keep class net.zetetic.** { *; }
+-dontwarn net.zetetic.**
+
+# Sprint 0-5 kotlinx.serialization models stored in Room / .ofbak headers.
+-keep class com.example.core.security.OfbakHeader { *; }
+-keep class com.example.domain.engine.SalaryComponent { *; }
+-keep class com.example.domain.engine.SalaryComponentKind { *; }
+-keep class com.example.domain.engine.SalaryComponentPeriod { *; }

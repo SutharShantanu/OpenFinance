@@ -12,9 +12,13 @@ import com.example.data.local.entity.BudgetEntity
 import com.example.data.local.entity.CategoryEntity
 import com.example.data.local.entity.CreditCardEntity
 import com.example.data.local.entity.DetectionRecordEntity
+import com.example.data.local.entity.EpfContributionEntity
 import com.example.data.local.entity.GoalContributionEntity
+import com.example.data.local.entity.IncomeEntryEntity
+import com.example.data.local.entity.IncomeSourceEntity
 import com.example.data.local.entity.InvestmentEntity
 import com.example.data.local.entity.LoanEntity
+import com.example.data.local.entity.PayslipRecordEntity
 import com.example.data.local.entity.PersonDebtEntity
 import com.example.data.local.entity.RecurringPaymentEntity
 import com.example.data.local.entity.SalaryRecordEntity
@@ -363,4 +367,92 @@ interface OpenFinanceDao {
 
     @Query("DELETE FROM detection_records")
     suspend fun clearDetections()
+
+    // Income Sources (Sprint 4)
+    @Query("SELECT * FROM income_sources WHERE isDeleted = 0 ORDER BY isArchived ASC, name ASC")
+    fun observeIncomeSources(): Flow<List<IncomeSourceEntity>>
+
+    @Query("SELECT * FROM income_sources WHERE isDeleted = 0")
+    suspend fun getIncomeSourcesOnce(): List<IncomeSourceEntity>
+
+    @Query("SELECT * FROM income_sources")
+    suspend fun getAllIncomeSourcesIncludingDeleted(): List<IncomeSourceEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertIncomeSource(source: IncomeSourceEntity)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertIncomeSources(sources: List<IncomeSourceEntity>)
+
+    @Query("DELETE FROM income_sources WHERE isDemoData = 1")
+    suspend fun deleteDemoIncomeSources()
+
+    @Query("DELETE FROM income_sources")
+    suspend fun clearIncomeSources()
+
+    // Income Entries (Sprint 4)
+    @Query("SELECT * FROM income_entries WHERE isDeleted = 0 ORDER BY expectedDateMillis DESC")
+    fun observeIncomeEntries(): Flow<List<IncomeEntryEntity>>
+
+    @Query("SELECT * FROM income_entries WHERE isDeleted = 0")
+    suspend fun getIncomeEntriesOnce(): List<IncomeEntryEntity>
+
+    @Query("SELECT * FROM income_entries")
+    suspend fun getAllIncomeEntriesIncludingDeleted(): List<IncomeEntryEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertIncomeEntry(entry: IncomeEntryEntity)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertIncomeEntries(entries: List<IncomeEntryEntity>)
+
+    @Query("DELETE FROM income_entries WHERE isDemoData = 1")
+    suspend fun deleteDemoIncomeEntries()
+
+    @Query("DELETE FROM income_entries")
+    suspend fun clearIncomeEntries()
+
+    // Payslip Records (Sprint 4)
+    @Query("SELECT * FROM payslip_records WHERE isDeleted = 0 ORDER BY monthKey DESC, updatedAt DESC")
+    fun observePayslipRecords(): Flow<List<PayslipRecordEntity>>
+
+    @Query("SELECT * FROM payslip_records WHERE isDeleted = 0")
+    suspend fun getPayslipRecordsOnce(): List<PayslipRecordEntity>
+
+    @Query("SELECT * FROM payslip_records")
+    suspend fun getAllPayslipRecordsIncludingDeleted(): List<PayslipRecordEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertPayslipRecord(record: PayslipRecordEntity)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertPayslipRecords(records: List<PayslipRecordEntity>)
+
+    @Query("DELETE FROM payslip_records WHERE isDemoData = 1")
+    suspend fun deleteDemoPayslipRecords()
+
+    @Query("DELETE FROM payslip_records")
+    suspend fun clearPayslipRecords()
+
+    // EPF & EPS Contributions (Sprint 4)
+    @Query("SELECT * FROM epf_contributions WHERE isDeleted = 0 ORDER BY monthKey DESC, updatedAt DESC")
+    fun observeEpfContributions(): Flow<List<EpfContributionEntity>>
+
+    @Query("SELECT * FROM epf_contributions WHERE isDeleted = 0")
+    suspend fun getEpfContributionsOnce(): List<EpfContributionEntity>
+
+    @Query("SELECT * FROM epf_contributions")
+    suspend fun getAllEpfContributionsIncludingDeleted(): List<EpfContributionEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertEpfContribution(entry: EpfContributionEntity)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertEpfContributions(entries: List<EpfContributionEntity>)
+
+    @Query("DELETE FROM epf_contributions WHERE isDemoData = 1")
+    suspend fun deleteDemoEpfContributions()
+
+    @Query("DELETE FROM epf_contributions")
+    suspend fun clearEpfContributions()
 }

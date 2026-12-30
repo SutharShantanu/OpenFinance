@@ -230,10 +230,10 @@ class Sprint2AccountsCardsLoansTest {
             assertEquals(LoanStatus.FORECLOSED, LoanEngine.resolveStatus(foreclosed))
             assertTrue(LoanEngine.overdueInstallments(foreclosed).isEmpty())
 
-            // .ofbak round-trip preserves v8 fields (isArchived, loan.status)
+            // .ofbak round-trip preserves v8+ fields (isArchived, loan.status)
             val archive = repo.exportOfbakArchive("sprint2-backup-pass", "sprint2-backup-pass")
             val preview = repo.previewOfbakRestore(archive, "sprint2-backup-pass")
-            assertEquals(8, preview.header.dbSchemaVersion)
+            assertEquals(com.example.core.security.OfbakArchiveManager.CURRENT_DB_SCHEMA_VERSION, preview.header.dbSchemaVersion)
             assertEquals(1, preview.loanCount)
         } finally {
             db.close()

@@ -4,7 +4,7 @@ import kotlinx.serialization.Serializable
 
 @Serializable
 data class OpenFinanceBackupPayload(
-    val formatVersion: Int = 2,
+    val formatVersion: Int = 3,
     val exportedAtMillis: Long = System.currentTimeMillis(),
     val accounts: List<AccountEntity> = emptyList(),
     val categories: List<CategoryEntity> = emptyList(),
@@ -18,5 +18,10 @@ data class OpenFinanceBackupPayload(
     val recurringPayments: List<RecurringPaymentEntity> = emptyList(),
     val transactionSplits: List<TransactionSplitEntity> = emptyList(),
     val investments: List<InvestmentEntity> = emptyList(),
-    val personDebts: List<PersonDebtEntity> = emptyList()
+    val personDebts: List<PersonDebtEntity> = emptyList(),
+    /** Sprint 4 Salary & Income tables (default empty for v1/v2 backup compatibility). */
+    val incomeSources: List<IncomeSourceEntity> = emptyList(),
+    val incomeEntries: List<IncomeEntryEntity> = emptyList(),
+    val payslipRecords: List<PayslipRecordEntity> = emptyList(),
+    val epfContributions: List<EpfContributionEntity> = emptyList()
 )

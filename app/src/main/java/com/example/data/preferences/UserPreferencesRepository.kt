@@ -81,7 +81,8 @@ val DEFAULT_SUPPORTED_APPS = listOf(
 
 data class UserPreferences(
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
-    val dynamicColorEnabled: Boolean = true,
+    /** Defaults to false so OpenFinance displays the Stitch warm-ivory / forest-green palette on first run. */
+    val dynamicColorEnabled: Boolean = false,
     val accentPalette: AccentPalette = AccentPalette.EMERALD_TEAL,
     val hideBalances: Boolean = false,
     val autoPostHighConfidence: Boolean = false,
@@ -160,6 +161,7 @@ data class UserPreferences(
     val localMcpAllowBills: Boolean = true,
     val hasLocalMcpToken: Boolean = false,
     val smsConsentGranted: Boolean = false,
+    val onboardingCompleted: Boolean = false,
     val payeeRulesJson: String = ""
 ) {
     fun minutesFor(task: ScheduledTask): Int = taskMinutes[task.name] ?: task.defaultMinutes
@@ -261,6 +263,7 @@ class UserPreferencesRepository(
         val LOCAL_MCP_ALLOW_BILLS = booleanPreferencesKey("local_mcp_allow_bills")
         val LOCAL_MCP_TOKEN_ENC = stringPreferencesKey("local_mcp_token_enc")
         val SMS_CONSENT_GRANTED = booleanPreferencesKey("sms_consent_granted")
+        val ONBOARDING_COMPLETED = booleanPreferencesKey("onboarding_completed")
         val PAYEE_RULES_JSON = stringPreferencesKey("payee_rules_json")
         const val STATEMENT_TPL_PREFIX = "statement_tpl_"
     }
@@ -274,7 +277,7 @@ class UserPreferencesRepository(
             themeMode = prefs[Keys.THEME_MODE]?.let {
                 runCatching { ThemeMode.valueOf(it) }.getOrNull()
             } ?: ThemeMode.SYSTEM,
-            dynamicColorEnabled = prefs[Keys.DYNAMIC_COLOR] ?: true,
+            dynamicColorEnabled = prefs[Keys.DYNAMIC_COLOR] ?: false,
             accentPalette = prefs[Keys.ACCENT_PALETTE]?.let {
                 runCatching { AccentPalette.valueOf(it) }.getOrNull()
             } ?: AccentPalette.EMERALD_TEAL,
@@ -365,6 +368,7 @@ class UserPreferencesRepository(
             localMcpAllowBills = prefs[Keys.LOCAL_MCP_ALLOW_BILLS] ?: true,
             hasLocalMcpToken = !prefs[Keys.LOCAL_MCP_TOKEN_ENC].isNullOrEmpty(),
             smsConsentGranted = prefs[Keys.SMS_CONSENT_GRANTED] ?: false,
+            onboardingCompleted = prefs[Keys.ONBOARDING_COMPLETED] ?: false,
             // Before the first new-style rule is saved, show the ones learned by older versions.
             payeeRulesJson = prefs[Keys.PAYEE_RULES_JSON].orEmpty().ifEmpty {
                 payeeRules(prefs).takeIf { it.isNotEmpty() }?.let(com.example.domain.engine.PayeeRuleEngine::encodeRules).orEmpty()
@@ -1025,5 +1029,9 @@ class UserPreferencesRepository(
 
     suspend fun setHapticsEnabled(enabled: Boolean) {
         dataStore.edit { it[Keys.HAPTICS_ENABLED] = enabled }
+    }
+
+    suspend fun setOnboardingCompleted(completed: Boolean) {
+        dataStore.edit { it[Keys.ONBOARDING_COMPLETED] = completed }
     }
 }

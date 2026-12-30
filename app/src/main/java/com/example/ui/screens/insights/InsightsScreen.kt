@@ -501,6 +501,82 @@ private fun OverviewTab(
                 }
             }
 
+            state.intelligence?.let { intel ->
+                item {
+                    Card(
+                        shape = ExpressiveShapes.CardLarge,
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(18.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text("Financial Intelligence", style = MaterialTheme.typography.titleMediumEmphasized)
+                                ProvenanceBadge(
+                                    if (intel.trailingMonthsWithData >= 2) "${intel.trailingMonthsWithData} mo baseline"
+                                    else "Limited history"
+                                )
+                            }
+                            fun m(p: Long) = if (state.prefs.hideBalances) "••••" else MoneyFormatter.formatCompactPaise(p)
+                            com.example.ui.components.SummaryList {
+                                com.example.ui.components.SummaryRow(
+                                    "Card utilization",
+                                    "${intel.debtSummary.cardUtilizationBps / 100}% (${m(intel.debtSummary.totalCardOutstandingPaise)})"
+                                )
+                                com.example.ui.components.SummaryRow(
+                                    "Loan repaid",
+                                    "${intel.debtSummary.loanRepaymentProgressBps / 100}%"
+                                )
+                                com.example.ui.components.SummaryRow(
+                                    "Est. monthly loan interest",
+                                    m(intel.debtSummary.estimatedMonthlyInterestBurdenPaise)
+                                )
+                                intel.debtSummary.debtToIncomeBps?.let { dti ->
+                                    com.example.ui.components.SummaryRow("EMI-to-income ratio", "${dti / 100}%")
+                                }
+                                if (intel.incomeSavings.virtualGoalsAllocatedPaise > 0L) {
+                                    com.example.ui.components.SummaryRow(
+                                        "Virtual savings goals",
+                                        "${m(intel.incomeSavings.virtualGoalsAllocatedPaise)} / ${m(intel.incomeSavings.virtualGoalsTargetPaise)}"
+                                    )
+                                }
+                            }
+                            if (intel.unusualSpendingAlerts.isNotEmpty()) {
+                                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Text(
+                                        "UNUSUAL SPENDING ALERTS",
+                                        style = ExpressiveTextStyles.eyebrow,
+                                        color = MaterialTheme.colorScheme.error
+                                    )
+                                    intel.unusualSpendingAlerts.take(3).forEach { alert ->
+                                        Text(
+                                            text = if (state.prefs.hideBalances) "${alert.label} is ${alert.multiplierPercent}% of average." else alert.reason,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurface
+                                        )
+                                    }
+                                }
+                            }
+                            if (intel.dataQualityNotes.isNotEmpty()) {
+                                intel.dataQualityNotes.forEach { note ->
+                                    Text(
+                                        text = note,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
             item {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     SectionHeader(title = "Export & PDF reports")
@@ -603,6 +679,19 @@ private fun HealthTab(
 ) {
     val finColors = LocalFinancialColors.current
     val report = state.healthReport
+    if (!report.hasSufficientData) {
+        Column(
+            modifier = Modifier.fillMaxSize().padding(top = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            EmptyStateCard(
+                icon = Icons.Filled.PieChart,
+                title = "Not enough data for a health score",
+                subtitle = "Add an account, salary record, or confirmed transactions. OpenFinance never displays a synthetic or misleading score for empty data."
+            )
+        }
+        return
+    }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),

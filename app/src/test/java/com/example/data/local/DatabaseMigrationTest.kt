@@ -143,7 +143,21 @@ class DatabaseMigrationTest {
                 while (c.moveToNext()) loanCols += c.getString(nameIdx)
             }
             assertTrue("status" in loanCols)
-            assertEquals(8, roomDb.openHelper.readableDatabase.version)
+
+            // Verify v9 salary_records additive columns and new Sprint 4 tables exist.
+            val v9SalaryCols = mutableSetOf<String>()
+            roomDb.openHelper.readableDatabase.query("PRAGMA table_info(salary_records)").use { c ->
+                val nameIdx = c.getColumnIndexOrThrow("name")
+                while (c.moveToNext()) v9SalaryCols += c.getString(nameIdx)
+            }
+            listOf("effectiveToMillis", "payFrequency", "payDayOfMonth", "isArchived", "componentsJson").forEach { col ->
+                assertTrue("Missing salary_records column $col", col in v9SalaryCols)
+            }
+            assertEquals(0, dao.getIncomeSourcesOnce().size)
+            assertEquals(0, dao.getIncomeEntriesOnce().size)
+            assertEquals(0, dao.getPayslipRecordsOnce().size)
+            assertEquals(0, dao.getEpfContributionsOnce().size)
+            assertEquals(9, roomDb.openHelper.readableDatabase.version)
         } finally {
             roomDb.close()
         }

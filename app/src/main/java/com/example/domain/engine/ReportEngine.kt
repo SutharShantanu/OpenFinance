@@ -180,6 +180,109 @@ object ReportEngine {
         )
     }
 
+    data class DateRangeReportData(
+        val startMillis: Long,
+        val endMillis: Long,
+        val incomePaise: Long,
+        val expensePaise: Long,
+        val refundPaise: Long,
+        val transferPaise: Long,
+        val netSavingsPaise: Long,
+        val transactionCount: Int,
+        val topCategories: List<CategoryBreakdownItem>,
+        val topMerchants: List<MerchantSpendItem>,
+        val transactions: List<TransactionEntity>
+    )
+
+    fun buildDateRangeReport(
+        startMillis: Long,
+        endMillis: Long,
+        transactions: List<TransactionEntity>,
+        categories: List<CategoryEntity>,
+        splits: List<TransactionSplitEntity> = emptyList()
+    ): DateRangeReportData {
+        require(startMillis <= endMillis) { "Report start date must not be after end date." }
+        val filtered = transactions.filter {
+            !it.isDeleted &&
+                it.status == TransactionStatus.CONFIRMED.name &&
+                it.timestampMillis in startMillis..endMillis
+        }.sortedByDescending { it.timestampMillis }
+
+        var income = 0L
+        var expense = 0L
+        var refund = 0L
+        var transfer = 0L
+        val catMap = categories.associateBy { it.id }
+        val splitsByTx = splits.filter { !it.isDeleted }.groupBy { it.transactionId }
+        val catTotals = mutableMapOf<String?, Long>()
+        for (tx in filtered) {
+            when (tx.type) {
+                TransactionType.INCOME.name -> income += tx.amountPaise
+                TransactionType.EXPENSE.name -> {
+                    expense += tx.amountPaise
+                    for ((cid, amt) in AccountingEngine.expenseAllocations(tx, splitsByTx)) {
+                        catTotals[cid] = (catTotals[cid] ?: 0L) + amt
+                    }
+                }
+                TransactionType.REFUND.name -> refund += tx.amountPaise
+                TransactionType.TRANSFER.name -> transfer += tx.amountPaise
+            }
+        }
+        val netExpense = (expense - refund).coerceAtLeast(0L)
+        val catGrand = catTotals.values.sum().coerceAtLeast(1L)
+        val topCats = catTotals.filterValues { it > 0L }.entries
+            .sortedByDescending { it.value }
+            .take(10)
+            .map { (cid, amt) ->
+                val cat = cid?.let { catMap[it] }
+                CategoryBreakdownItem(cid, cat?.name ?: "Uncategorized", cat?.colorHex ?: 0xFF64748B, amt, ((amt * 100L) / catGrand).toInt())
+            }
+        val topMerchants = topMerchantsFromTransactions(filtered, excludedMerchantCategoryIds(categories), limit = 10)
+        return DateRangeReportData(
+            startMillis = startMillis,
+            endMillis = endMillis,
+            incomePaise = income,
+            expensePaise = netExpense,
+            refundPaise = refund,
+            transferPaise = transfer,
+            netSavingsPaise = income - netExpense,
+            transactionCount = filtered.size,
+            topCategories = topCats,
+            topMerchants = topMerchants,
+            transactions = filtered
+        )
+    }
+
+    /** RFC 4180 escaped CSV export for a date-range report using exact integer paise conversion. */
+    fun exportDateRangeCsv(report: DateRangeReportData, categories: List<CategoryEntity>): String {
+        val catMap = categories.associateBy { it.id }
+        val dateFmt = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.ROOT)
+        fun esc(s: String): String =
+            if (s.any { it == ',' || it == '"' || it == '\n' || it == '\r' }) "\"" + s.replace("\"", "\"\"") + "\"" else s
+        fun fmtPaise(p: Long): String {
+            val sign = if (p < 0L) "-" else ""
+            val abs = kotlin.math.abs(p)
+            return "$sign${abs / 100L}.${"%02d".format(abs % 100L)}"
+        }
+        return buildString {
+            appendLine("Date,Type,Merchant,Category,AmountINR,Status,Notes")
+            report.transactions.forEach { tx ->
+                val catName = tx.categoryId?.let { catMap[it]?.name } ?: "Uncategorized"
+                appendLine(
+                    listOf(
+                        dateFmt.format(java.util.Date(tx.timestampMillis)),
+                        tx.type,
+                        esc(tx.merchant),
+                        esc(catName),
+                        fmtPaise(tx.amountPaise),
+                        tx.status,
+                        esc(tx.notes)
+                    ).joinToString(",")
+                )
+            }
+        }
+    }
+
     private val fallbackNonMerchantCategories = setOf(
         "cat_emi", "cat_lent", "cat_borrowed", "cat_settlement", "cat_pf", "cat_investment"
     )

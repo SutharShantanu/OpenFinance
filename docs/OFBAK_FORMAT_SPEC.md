@@ -19,8 +19,8 @@ Offset  Length    Field
 {
   "magic": "OFBK",
   "formatVersion": 1,
-  "payloadSchemaVersion": 2,
-  "dbSchemaVersion": 7,
+  "payloadSchemaVersion": 3,
+  "dbSchemaVersion": 9,
   "kdf": "PBKDF2WithHmacSHA256",
   "iterations": 600000,
   "saltBase64": "<16 random bytes, RFC 4648 Base64>",

@@ -471,6 +471,237 @@ class SettingsViewModel(
         viewModelScope.launch { repo.deleteSalaryRecordSoft(record) }
     }
 
+    fun archiveSalary(record: com.example.data.local.entity.SalaryRecordEntity) {
+        viewModelScope.launch {
+            repo.archiveSalaryRecord(record)
+            showStatusMessage("Salary revision archived. History preserved.")
+        }
+    }
+
+    fun reactivateSalary(record: com.example.data.local.entity.SalaryRecordEntity) {
+        viewModelScope.launch {
+            repo.reactivateSalaryRecord(record)
+            showStatusMessage("Salary revision restored to active.")
+        }
+    }
+
+    // Sprint 4 — Unified Income, Payslips, Reconciliation & EPF/EPS
+    val incomeSources: StateFlow<List<com.example.data.local.entity.IncomeSourceEntity>> = repo.incomeSources
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val incomeEntries: StateFlow<List<com.example.data.local.entity.IncomeEntryEntity>> = repo.incomeEntries
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val payslipRecords: StateFlow<List<com.example.data.local.entity.PayslipRecordEntity>> = repo.payslipRecords
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val epfContributions: StateFlow<List<com.example.data.local.entity.EpfContributionEntity>> = repo.epfContributions
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val allTransactionsForIncome: StateFlow<List<TransactionEntity>> = repo.transactions
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val salaryReconciliations: StateFlow<List<com.example.domain.engine.SalaryPeriodReconciliation>> =
+        combine(repo.salaryRecords, repo.payslipRecords, slipsFlow, repo.transactions) { salaries, localSlips, driveSlips, txs ->
+            val keyFmt = java.text.SimpleDateFormat("yyyy-MM", java.util.Locale.ROOT)
+            fun workedMonth(millis: Long) = java.util.Calendar.getInstance().apply {
+                timeInMillis = millis; add(java.util.Calendar.MONTH, -1)
+            }.let { keyFmt.format(it.time) }
+
+            val activeSalaries = salaries.filter { !it.isDeleted && !it.isArchived }.sortedBy { it.effectiveDateMillis }
+            val latest = activeSalaries.lastOrNull()
+            val localSlipByMonth = localSlips.filter { !it.isDeleted }.groupBy { it.monthKey }.mapValues { it.value.first() }
+            val driveSlipByMonth = driveSlips.associateBy { it.monthKey }
+
+            val incomeTxs = txs.filter { !it.isDeleted && it.type == com.example.data.local.entity.TransactionType.INCOME.name }
+            val salaryCreditsByMonth = incomeTxs.filter {
+                it.categoryId == "cat_salary" || (isPayDay(it.timestampMillis) && it.categoryId.isNullOrBlank())
+            }.groupBy { workedMonth(it.timestampMillis) }
+            val bonusCreditsByMonth = incomeTxs.filter {
+                it.categoryId == "cat_freelance" || it.categoryId == "cat_refunds"
+            }.groupBy { workedMonth(it.timestampMillis) }
+
+            val months = (localSlipByMonth.keys + driveSlipByMonth.keys + salaryCreditsByMonth.keys + bonusCreditsByMonth.keys)
+                .distinct()
+                .sortedDescending()
+
+            months.map { mk ->
+                val localSlip = localSlipByMonth[mk]
+                val driveSlip = driveSlipByMonth[mk]
+                val salaryRec = activeSalaries.lastOrNull { rec ->
+                    val recMk = keyFmt.format(java.util.Date(rec.effectiveDateMillis))
+                    recMk <= mk
+                } ?: latest
+                val expectedPayDate = com.example.domain.engine.SalaryReconciliationEngine.expectedPayDateMillis(
+                    mk, salaryRec?.payDayOfMonth ?: SALARY_PAY_DAY
+                )
+                com.example.domain.engine.SalaryReconciliationEngine.reconcilePeriod(
+                    monthKey = mk,
+                    expectedGrossPaise = salaryRec?.monthlyGrossPaise?.takeIf { it > 0L },
+                    expectedDeductionsPaise = salaryRec?.let {
+                        val empEpf = if (it.employeeEpfPaise > 0L) it.employeeEpfPaise else it.pfContributionPaise
+                        (it.deductionsPaise + empEpf).takeIf { d -> d > 0L }
+                    },
+                    expectedNetPaise = salaryRec?.actualInHandPaise?.takeIf { it > 0L },
+                    payslipGrossPaise = localSlip?.grossPaise ?: driveSlip?.grossPaise,
+                    payslipDeductionsPaise = localSlip?.totalDeductionsPaise ?: driveSlip?.pfPaise,
+                    payslipNetPaise = localSlip?.netPaise ?: driveSlip?.netPaise,
+                    bankSalaryCredits = salaryCreditsByMonth[mk].orEmpty(),
+                    bonusOrReimbursementCredits = bonusCreditsByMonth[mk].orEmpty(),
+                    expectedPayDateMillis = expectedPayDate
+                )
+            }
+        }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    fun saveIncomeSource(source: com.example.data.local.entity.IncomeSourceEntity) {
+        viewModelScope.launch {
+            runCatching { repo.saveIncomeSource(source) }
+                .onSuccess { showStatusMessage("Income source '${source.name}' saved.") }
+                .onFailure { showStatusMessage(it.message ?: "Could not save income source.") }
+        }
+    }
+
+    fun archiveIncomeSource(source: com.example.data.local.entity.IncomeSourceEntity) {
+        viewModelScope.launch {
+            repo.archiveIncomeSource(source)
+            showStatusMessage("Archived '${source.name}'.")
+        }
+    }
+
+    fun reactivateIncomeSource(source: com.example.data.local.entity.IncomeSourceEntity) {
+        viewModelScope.launch {
+            repo.reactivateIncomeSource(source)
+            showStatusMessage("Reactivated '${source.name}'.")
+        }
+    }
+
+    fun saveIncomeEntry(entry: com.example.data.local.entity.IncomeEntryEntity) {
+        viewModelScope.launch {
+            runCatching { repo.saveIncomeEntry(entry) }
+                .onSuccess { showStatusMessage("Expected income entry saved (does not alter balances until received).") }
+                .onFailure { showStatusMessage(it.message ?: "Could not save income entry.") }
+        }
+    }
+
+    fun recordIncomeReceipt(
+        entry: com.example.data.local.entity.IncomeEntryEntity,
+        source: com.example.data.local.entity.IncomeSourceEntity,
+        amountPaise: Long,
+        accountId: String?,
+        receivedDateMillis: Long = System.currentTimeMillis(),
+        notes: String = "",
+        createLedgerTransaction: Boolean = true,
+        existingTransactionId: String? = null
+    ) {
+        viewModelScope.launch {
+            runCatching {
+                repo.recordIncomeReceipt(
+                    entry = entry,
+                    source = source,
+                    amountPaise = amountPaise,
+                    accountId = accountId,
+                    receivedDateMillis = receivedDateMillis,
+                    notes = notes,
+                    createLedgerTransaction = createLedgerTransaction,
+                    existingTransactionId = existingTransactionId
+                )
+            }.onSuccess {
+                showStatusMessage("Income payment recorded.")
+            }.onFailure {
+                showStatusMessage(it.message ?: "Could not record income payment.")
+            }
+        }
+    }
+
+    fun savePayslipRecord(record: com.example.data.local.entity.PayslipRecordEntity) {
+        viewModelScope.launch {
+            runCatching { repo.savePayslipRecord(record) }
+                .onSuccess { showStatusMessage("Payslip record saved for ${record.monthKey}.") }
+                .onFailure { showStatusMessage(it.message ?: "Could not save payslip record.") }
+        }
+    }
+
+    fun deletePayslipRecord(record: com.example.data.local.entity.PayslipRecordEntity) {
+        viewModelScope.launch {
+            repo.deletePayslipRecordSoft(record)
+            showStatusMessage("Payslip removed.")
+        }
+    }
+
+    /**
+     * Copies a user-selected SAF payslip PDF into app-private storage and attempts best-effort
+     * extraction without logging document text or passwords. Always returns a draft for user review.
+     */
+    suspend fun importLocalPayslipDraft(
+        context: android.content.Context,
+        uri: android.net.Uri,
+        password: String = ""
+    ): com.example.data.local.entity.PayslipRecordEntity? = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+        runCatching {
+            val resolver = context.contentResolver
+            val displayName = resolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+                if (c.moveToFirst()) c.getString(0) else null
+            } ?: "payslip_${System.currentTimeMillis()}.pdf"
+            val bytes = resolver.openInputStream(uri)?.use { it.readBytes() } ?: return@runCatching null
+            if (bytes.isEmpty()) return@runCatching null
+
+            val dir = java.io.File(context.filesDir, "payslips_local").apply { mkdirs() }
+            val id = java.util.UUID.randomUUID().toString()
+            val safeFile = java.io.File(dir, "$id.pdf")
+            safeFile.writeBytes(bytes)
+
+            com.tom_roush.pdfbox.android.PDFBoxResourceLoader.init(context.applicationContext)
+            var locked = false
+            val text = try {
+                com.tom_roush.pdfbox.pdmodel.PDDocument.load(bytes, password).use { doc ->
+                    doc.isAllSecurityToBeRemoved = true
+                    com.tom_roush.pdfbox.text.PDFTextStripper().apply { sortByPosition = true }.getText(doc)
+                }
+            } catch (_: com.tom_roush.pdfbox.pdmodel.encryption.InvalidPasswordException) {
+                locked = true
+                null
+            } catch (_: Throwable) {
+                null
+            }
+            val parsed = text?.let { com.example.platform.drive.SalarySlips.parse(id, displayName, it) }
+            val monthKey = parsed?.monthKey
+                ?: com.example.platform.drive.SalarySlips.monthKeyFromName(displayName)
+                ?: java.text.SimpleDateFormat("yyyy-MM", java.util.Locale.ROOT).format(java.util.Date())
+            val gross = parsed?.grossPaise
+            val net = parsed?.netPaise
+            val ded = if (gross != null && net != null && gross >= net) gross - net else parsed?.pfPaise
+            com.example.data.local.entity.PayslipRecordEntity(
+                id = id,
+                employerName = salaryRecords.value.firstOrNull { !it.isArchived }?.employerName.orEmpty(),
+                monthKey = monthKey,
+                source = "SAF_PDF",
+                localFileName = displayName,
+                localFilePath = safeFile.absolutePath,
+                grossPaise = gross,
+                totalDeductionsPaise = ded,
+                netPaise = net,
+                employeeEpfPaise = parsed?.pfPaise,
+                isLocked = locked,
+                reviewedByUser = false
+            )
+        }.getOrNull()
+    }
+
+    fun saveEpfContribution(entry: com.example.data.local.entity.EpfContributionEntity) {
+        viewModelScope.launch {
+            runCatching { repo.saveEpfContribution(entry) }
+                .onSuccess { showStatusMessage("EPF/EPS contribution saved for ${entry.monthKey}.") }
+                .onFailure { showStatusMessage(it.message ?: "Could not save EPF/EPS contribution.") }
+        }
+    }
+
+    fun deleteEpfContribution(entry: com.example.data.local.entity.EpfContributionEntity) {
+        viewModelScope.launch {
+            repo.deleteEpfContributionSoft(entry)
+            showStatusMessage("Contribution record removed.")
+        }
+    }
+
     fun syncFromSms() {
         viewModelScope.launch {
             val r = syncSms()

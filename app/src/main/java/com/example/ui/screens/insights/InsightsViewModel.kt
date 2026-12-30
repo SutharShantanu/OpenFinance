@@ -89,7 +89,9 @@ data class InsightsUiState(
     val careerReport: CareerReport = CareerEngine.buildReport(
         DateUtils.currentMonthKey(), emptyList(), emptyList(), emptyList()
     ),
-    val healthReport: FinancialHealthReport = FinancialHealthReport(0, "Fair", emptyList()),
+    val healthReport: FinancialHealthReport = FinancialHealthReport(0, "Insufficient data", emptyList(), hasSufficientData = false),
+    val intelligence: com.example.domain.engine.FinancialIntelligenceSnapshot? = null,
+    val hasLoadedData: Boolean = false,
     val aiLoading: Boolean = false,
     val aiChat: List<AiChatTurn> = emptyList(),
     val aiThreads: List<AiChatThread> = emptyList(),
@@ -484,7 +486,7 @@ class InsightsViewModel(
             statusMessage = statusMsg,
             monthlyReport = monthlyReport,
             yearInReview = yearReview,
-            netWorthHistory = AnalyticsEngine.netWorthHistory(monthKey, 6, accounts, cards, loans, txs),
+            netWorthHistory = AnalyticsEngine.netWorthHistory(monthKey, 6, accounts, cards, loans, txs, investments, personDebts, prefs.splitup),
             forecast = AnalyticsEngine.cashFlowForecast(monthKey, 3, txs, loans, recurring, salaryRecords),
             latestSalary = latestSalary,
             careerReport = CareerEngine.buildReport(
@@ -508,6 +510,22 @@ class InsightsViewModel(
                 recurringPayments = recurring,
                 splitup = prefs.splitup
             ),
+            intelligence = com.example.domain.engine.FinancialIntelligenceEngine.buildSnapshot(
+                monthKey = monthKey,
+                accounts = accounts,
+                cards = cards,
+                loans = loans,
+                transactions = txs,
+                categories = categories,
+                splits = splits,
+                goals = goals,
+                recurringPayments = recurring,
+                salaryRecords = salaryRecords,
+                investments = investments,
+                personDebts = personDebts,
+                splitup = prefs.splitup
+            ),
+            hasLoadedData = true,
             aiLoading = aiLoading,
             aiChat = aiStore.activeTurns,
             aiThreads = aiStore.threads,

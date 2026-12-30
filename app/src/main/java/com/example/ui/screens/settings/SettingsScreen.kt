@@ -58,6 +58,7 @@ import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.CreditCard
 import androidx.compose.material.icons.filled.AccountBalance
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Archive
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Close
@@ -75,6 +76,7 @@ import androidx.compose.material.icons.filled.LinkOff
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Palette
+import androidx.compose.material.icons.filled.Restore
 import androidx.compose.material.icons.filled.Science
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Schedule
@@ -203,7 +205,9 @@ fun SettingsScreen(
     openAiConfigImmediately: Boolean = false,
     onConsumedAiShortcut: () -> Unit = {},
     openSalaryImmediately: Boolean = false,
-    onConsumedSalaryShortcut: () -> Unit = {}
+    onConsumedSalaryShortcut: () -> Unit = {},
+    onSalarySectionVisibleChange: (Boolean) -> Unit = {},
+    onOpenOnboarding: () -> Unit = {}
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val salaryRecordsForOverview by viewModel.salaryRecords.collectAsStateWithLifecycle()
@@ -245,6 +249,10 @@ fun SettingsScreen(
             activeSection = SettingsSection.SALARY
             onConsumedSalaryShortcut()
         }
+    }
+
+    LaunchedEffect(activeSection) {
+        onSalarySectionVisibleChange(activeSection == SettingsSection.SALARY)
     }
 
     LaunchedEffect(state.statusMessage) {
@@ -467,6 +475,7 @@ fun SettingsScreen(
                         onRestoreEncrypted = { restoreEncryptedLauncher.launch(arrayOf("*/*")) },
                         onExportCsv = { exportCsvLauncher.launch("openfinance_export.csv") },
                         onExportJson = { exportJsonLauncher.launch("openfinance_full.json") },
+                        onOpenOnboarding = onOpenOnboarding,
                         modifier = Modifier
                             .weight(0.58f)
                             .fillMaxHeight()
@@ -526,6 +535,7 @@ fun SettingsScreen(
                             onRestoreEncrypted = { restoreEncryptedLauncher.launch(arrayOf("*/*")) },
                             onExportCsv = { exportCsvLauncher.launch("openfinance_export.csv") },
                             onExportJson = { exportJsonLauncher.launch("openfinance_full.json") },
+                            onOpenOnboarding = onOpenOnboarding,
                             modifier = Modifier
                                 .fillMaxSize()
                                 .predictiveBack(backProgress.value)
@@ -1098,6 +1108,7 @@ private fun SettingsDetailPane(
     onRestoreEncrypted: () -> Unit,
     onExportCsv: () -> Unit,
     onExportJson: () -> Unit,
+    onOpenOnboarding: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val p = state.prefs
@@ -1506,46 +1517,116 @@ private fun SettingsDetailPane(
                     item {
                         val salaries by viewModel.salaryRecords.collectAsStateWithLifecycle()
                         var editing by remember { mutableStateOf<com.example.data.local.entity.SalaryRecordEntity?>(null) }
+                        var editingComponents by remember { mutableStateOf<com.example.data.local.entity.SalaryRecordEntity?>(null) }
                         var creating by remember { mutableStateOf(false) }
                         var deleting by remember { mutableStateOf<com.example.data.local.entity.SalaryRecordEntity?>(null) }
-                        val latest = salaries.firstOrNull()
+                        var showArchivedSalaries by remember { mutableStateOf(false) }
+                        val activeSalaries = salaries.filter { !it.isArchived }
+                        val visibleSalaries = salaries.filter { showArchivedSalaries || !it.isArchived }
+                        val latest = activeSalaries.firstOrNull() ?: salaries.firstOrNull()
                         var salaryTab by rememberSaveable { mutableStateOf(0) }
                         androidx.compose.runtime.LaunchedEffect(addSalaryRequest) { if (addSalaryRequest > 0) creating = true }
-                        ExpressiveConnectedButtonGroup(
-                            options = listOf(ConnectedGroupOption(0, "Salary"), ConnectedGroupOption(1, "PF")),
-                            selected = salaryTab,
-                            onSelect = { salaryTab = it },
-                            modifier = Modifier.padding(bottom = 12.dp)
-                        )
-                        if (salaryTab == 1) {
-                            val withdrawals by viewModel.pfWithdrawals.collectAsStateWithLifecycle()
-                            PfPanel(monthlyPfPaise = latest?.pfContributionPaise ?: 0L, withdrawals = withdrawals)
-                        } else {
-                        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                            Column(verticalArrangement = Arrangement.spacedBy(ListStyle.Segmented.gap)) {
-                                salaries.forEachIndexed { i, rec ->
-                                    ExpressiveSegmentedItem(
-                                        index = i,
-                                        count = salaries.size,
-                                        overline = if (i == 0) "Current" else null,
-                                        headline = listOf(rec.employerName, rec.designation).filter { it.isNotBlank() }.joinToString(" · ").ifBlank { "Salary" },
-                                        supporting = "In-hand ${com.example.core.util.MoneyFormatter.formatPaise(rec.actualInHandPaise, masked = p.hideBalances)}/mo · CTC ${com.example.core.util.MoneyFormatter.formatCompactPaise(rec.annualCtcPaise, p.hideBalances)}",
-                                        onClick = { editing = rec },
-                                        leading = { Icon(Icons.Filled.Work, contentDescription = null) },
-                                        trailing = {
-                                            MoreActionsButton(
-                                                "More actions for salary record",
-                                                listOf(
-                                                    com.example.ui.components.RowAction("Edit", Icons.Filled.Edit) { editing = rec },
-                                                    com.example.ui.components.RowAction("Delete", Icons.Filled.Delete, destructive = true) { deleting = rec }
-                                                )
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState())
+                                .padding(bottom = 12.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            listOf(
+                                0 to "Salary",
+                                1 to "Income",
+                                2 to "Payslips",
+                                3 to "Reconcile",
+                                4 to "EPF/EPS",
+                                5 to "Annual"
+                            ).forEach { (idx, label) ->
+                                androidx.compose.material3.FilterChip(
+                                    selected = salaryTab == idx,
+                                    onClick = { salaryTab = idx },
+                                    label = { Text(label) }
+                                )
+                            }
+                        }
+                        when (salaryTab) {
+                            1 -> IncomeManagementTab(viewModel = viewModel, masked = p.hideBalances)
+                            2 -> PayslipsManagementTab(
+                                viewModel = viewModel,
+                                masked = p.hideBalances,
+                                expectedInHandPaise = latest?.actualInHandPaise ?: 0L,
+                                syncRequest = slipSyncRequest
+                            )
+                            3 -> ReconciliationTab(viewModel = viewModel, masked = p.hideBalances)
+                            4 -> {
+                                val withdrawals by viewModel.pfWithdrawals.collectAsStateWithLifecycle()
+                                EpfEpsManagementTab(
+                                    viewModel = viewModel,
+                                    latestSalary = latest,
+                                    withdrawals = withdrawals,
+                                    masked = p.hideBalances
+                                )
+                            }
+                            5 -> AnnualIncomeSummaryTab(viewModel = viewModel, masked = p.hideBalances)
+                            else -> {
+                                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                                    if (salaries.any { it.isArchived }) {
+                                        OutlinedButton(
+                                            onClick = { showArchivedSalaries = !showArchivedSalaries },
+                                            shapes = appButtonShapes()
+                                        ) {
+                                            Text(if (showArchivedSalaries) "Hide archived revisions" else "Show archived revisions (${salaries.count { it.isArchived }})")
+                                        }
+                                    }
+                                    Column(verticalArrangement = Arrangement.spacedBy(ListStyle.Segmented.gap)) {
+                                        visibleSalaries.forEachIndexed { i, rec ->
+                                            val prevRec = visibleSalaries.getOrNull(i + 1)
+                                            val deltaBadge = if (prevRec != null && prevRec.annualCtcPaise > 0L) {
+                                                val bps = com.example.domain.engine.SalaryEngine.computeChangeBps(prevRec.annualCtcPaise, rec.annualCtcPaise)
+                                                " · ${com.example.domain.engine.SalaryEngine.formatBpsPercent(bps)}"
+                                            } else ""
+                                            val overlineText = when {
+                                                rec.isArchived -> "Archived · ${rec.payFrequency}"
+                                                i == 0 -> "Current · ${rec.payFrequency}$deltaBadge"
+                                                else -> "${rec.payFrequency}$deltaBadge"
+                                            }
+                                            val epfEmp = if (rec.employeeEpfPaise > 0L) rec.employeeEpfPaise else rec.pfContributionPaise
+                                            val epfLine = if (epfEmp > 0L || rec.employerEpfPaise > 0L || rec.epsPaise > 0L) {
+                                                "\nEmp EPF ${com.example.core.util.MoneyFormatter.formatPaise(epfEmp, p.hideBalances)} · Empr EPF ${com.example.core.util.MoneyFormatter.formatPaise(rec.employerEpfPaise, p.hideBalances)} · EPS ${com.example.core.util.MoneyFormatter.formatPaise(rec.epsPaise, p.hideBalances)}"
+                                            } else ""
+                                            ExpressiveSegmentedItem(
+                                                index = i,
+                                                count = visibleSalaries.size,
+                                                overline = overlineText,
+                                                headline = listOf(rec.employerName, rec.designation).filter { it.isNotBlank() }.joinToString(" · ").ifBlank { "Salary" },
+                                                supporting = "In-hand ${com.example.core.util.MoneyFormatter.formatPaise(rec.actualInHandPaise, masked = p.hideBalances)}/mo · CTC ${com.example.core.util.MoneyFormatter.formatCompactPaise(rec.annualCtcPaise, p.hideBalances)}$epfLine",
+                                                onClick = { editing = rec },
+                                                leading = { Icon(Icons.Filled.Work, contentDescription = null) },
+                                                trailing = {
+                                                    MoreActionsButton(
+                                                        "More actions for salary record",
+                                                        listOf(
+                                                            com.example.ui.components.RowAction("Edit", Icons.Filled.Edit) { editing = rec },
+                                                            com.example.ui.components.RowAction("Components", Icons.Filled.Tune) { editingComponents = rec },
+                                                            if (!rec.isArchived) {
+                                                                com.example.ui.components.RowAction("Archive", Icons.Filled.Archive) { viewModel.archiveSalary(rec) }
+                                                            } else {
+                                                                com.example.ui.components.RowAction("Reactivate", Icons.Filled.Restore) { viewModel.reactivateSalary(rec) }
+                                                            },
+                                                            com.example.ui.components.RowAction("Delete", Icons.Filled.Delete, destructive = true) { deleting = rec }
+                                                        )
+                                                    )
+                                                }
                                             )
                                         }
+                                    }
+                                    MonthlyPaySection(
+                                        viewModel = viewModel,
+                                        expectedInHandPaise = latest?.actualInHandPaise ?: 0L,
+                                        syncRequest = slipSyncRequest,
+                                        masked = p.hideBalances
                                     )
                                 }
                             }
-                        }
-                        MonthlyPaySection(viewModel, expectedInHandPaise = latest?.actualInHandPaise ?: 0L, syncRequest = slipSyncRequest)
                         }
                         if (creating) {
                             com.example.ui.screens.planning.CreateSalarySheet(
@@ -1560,6 +1641,14 @@ private fun SettingsDetailPane(
                                 initialRecord = rec,
                                 onSave = { viewModel.saveSalary(it); editing = null },
                                 onDismiss = { editing = null }
+                            )
+                        }
+                        editingComponents?.let { rec ->
+                            SalaryComponentsDialog(
+                                record = rec,
+                                masked = p.hideBalances,
+                                onSave = { viewModel.saveSalary(it); editingComponents = null },
+                                onDismiss = { editingComponents = null }
                             )
                         }
                         deleting?.let { rec ->
@@ -2212,6 +2301,13 @@ private fun SettingsDetailPane(
                                     ExpressiveSegmentedItem(index = i, count = rows.size, headline = k, supporting = v)
                                 }
                             }
+                            OutlinedButton(
+                                onClick = onOpenOnboarding,
+                                shapes = appButtonShapes(),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text("Getting started guide")
+                            }
                             if (!fetchedReleases.isNullOrEmpty()) {
                                 SectionHeader(title = "What's new")
                                 Column(verticalArrangement = Arrangement.spacedBy(ListStyle.Segmented.gap)) {
@@ -2712,9 +2808,13 @@ private fun balanceEnquiryNumber(bank: String): String? {
  * (credits filed under PF Withdrawal).
  */
 @Composable
-private fun PfPanel(monthlyPfPaise: Long, withdrawals: List<com.example.data.local.entity.TransactionEntity>) {
+internal fun PfPanel(
+    monthlyPfPaise: Long,
+    withdrawals: List<com.example.data.local.entity.TransactionEntity>,
+    masked: Boolean = false
+) {
     val context = LocalContext.current
-    val money = { paise: Long -> com.example.core.util.MoneyFormatter.formatPaise(paise, masked = false) }
+    val money = { paise: Long -> com.example.core.util.MoneyFormatter.formatPaise(paise, masked = masked) }
     val dateFmt = remember { java.text.SimpleDateFormat("d MMM yyyy", java.util.Locale.getDefault()) }
     val monthFmt = remember { java.text.SimpleDateFormat("MMM yyyy", java.util.Locale.getDefault()) }
     val keyFmt = remember { java.text.SimpleDateFormat("yyyy-MM", java.util.Locale.ROOT) }
@@ -2735,7 +2835,7 @@ private fun PfPanel(monthlyPfPaise: Long, withdrawals: List<com.example.data.loc
                 leading = { Icon(Icons.Filled.Savings, contentDescription = null) },
                 trailing = {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        pf.balancePaise?.let { AmountText(paise = it, masked = false, style = MaterialTheme.typography.titleSmallEmphasized) }
+                        pf.balancePaise?.let { AmountText(paise = it, masked = masked, style = MaterialTheme.typography.titleSmallEmphasized) }
                     }
                 }
             )
@@ -2744,14 +2844,14 @@ private fun PfPanel(monthlyPfPaise: Long, withdrawals: List<com.example.data.loc
                 headline = "Monthly contribution",
                 supporting = if (monthlyPfPaise > 0) "${money(monthlyPfPaise * 12)} a year, from your salary record" else "Set PF / mo in your salary record",
                 leading = { Icon(Icons.Filled.Work, contentDescription = null) },
-                trailing = { AmountText(paise = monthlyPfPaise, masked = false, style = MaterialTheme.typography.titleSmallEmphasized) }
+                trailing = { AmountText(paise = monthlyPfPaise, masked = masked, style = MaterialTheme.typography.titleSmallEmphasized) }
             )
             ExpressiveSegmentedItem(
                 index = 2, count = 3,
                 headline = "Withdrawn",
                 supporting = "${withdrawals.size} withdrawal${if (withdrawals.size == 1) "" else "s"}",
                 leading = { Icon(Icons.Filled.AccountBalance, contentDescription = null) },
-                trailing = { AmountText(paise = withdrawals.sumOf { it.amountPaise }, masked = false, style = MaterialTheme.typography.titleSmallEmphasized) }
+                trailing = { AmountText(paise = withdrawals.sumOf { it.amountPaise }, masked = masked, style = MaterialTheme.typography.titleSmallEmphasized) }
             )
         }
 
@@ -2772,7 +2872,7 @@ private fun PfPanel(monthlyPfPaise: Long, withdrawals: List<com.example.data.loc
                         headline = month,
                         supporting = "Credited ${dateFmt.format(java.util.Date(c.atMillis))}" +
                             if (monthlyPfPaise > 0 && gap != 0L) " · ${money(kotlin.math.abs(gap))} ${if (gap < 0) "less" else "more"} than expected" else "",
-                        trailing = { AmountText(paise = c.amountPaise, masked = false, style = MaterialTheme.typography.titleSmallEmphasized) }
+                        trailing = { AmountText(paise = c.amountPaise, masked = masked, style = MaterialTheme.typography.titleSmallEmphasized) }
                     )
                 }
             }
@@ -2792,7 +2892,7 @@ private fun PfPanel(monthlyPfPaise: Long, withdrawals: List<com.example.data.loc
                         index = i, count = withdrawals.size,
                         headline = dateFmt.format(java.util.Date(tx.timestampMillis)),
                         supporting = tx.merchant.ifBlank { "PF withdrawal" },
-                        trailing = { AmountText(paise = tx.amountPaise, masked = false, style = MaterialTheme.typography.titleSmallEmphasized) }
+                        trailing = { AmountText(paise = tx.amountPaise, masked = masked, style = MaterialTheme.typography.titleSmallEmphasized) }
                     )
                 }
             }
@@ -2805,12 +2905,17 @@ private fun PfPanel(monthlyPfPaise: Long, withdrawals: List<com.example.data.loc
  * account count), the salary credit for it and variable pay. Tapping a month opens its slip.
  */
 @Composable
-private fun MonthlyPaySection(viewModel: SettingsViewModel, expectedInHandPaise: Long, syncRequest: Int) {
+internal fun MonthlyPaySection(
+    viewModel: SettingsViewModel,
+    expectedInHandPaise: Long,
+    syncRequest: Int,
+    masked: Boolean = false
+) {
     val context = LocalContext.current
     val months by viewModel.payMonths.collectAsStateWithLifecycle()
     val loading by viewModel.slipsLoading.collectAsStateWithLifecycle()
     val needConsent by viewModel.slipsNeedConsent.collectAsStateWithLifecycle()
-    val money = { paise: Long -> com.example.core.util.MoneyFormatter.formatPaise(paise, masked = false) }
+    val money = { paise: Long -> com.example.core.util.MoneyFormatter.formatPaise(paise, masked = masked) }
     val keyFmt = remember { java.text.SimpleDateFormat("yyyy-MM", java.util.Locale.ROOT) }
     val monthFmt = remember { java.text.SimpleDateFormat("MMMM", java.util.Locale.getDefault()) }
     val dayFmt = remember { java.text.SimpleDateFormat("d MMM", java.util.Locale.getDefault()) }
@@ -2891,7 +2996,7 @@ private fun MonthlyPaySection(viewModel: SettingsViewModel, expectedInHandPaise:
                         onClick = slip?.let { { viewing = it } },
                         leading = { Icon(if (slip != null) Icons.Filled.Description else Icons.Filled.Work, contentDescription = null) },
                         trailing = {
-                            (net ?: m.salaryPaise)?.let { AmountText(paise = it + m.variable.sumOf { v -> v.first }, masked = false, style = MaterialTheme.typography.titleSmallEmphasized) }
+                            (net ?: m.salaryPaise)?.let { AmountText(paise = it + m.variable.sumOf { v -> v.first }, masked = masked, style = MaterialTheme.typography.titleSmallEmphasized) }
                         }
                     )
                 }

@@ -8,7 +8,7 @@ OpenFinance is an **offline-first, privacy-first** Android personal finance appl
 - **UI:** Jetpack Compose + Material 3 `1.5.0` (Expressive API), single-activity (`MainActivity`)
 - **Pattern:** Clean Architecture boundaries with MVVM (`ViewModel` + `StateFlow`)
 - **Navigation:** Navigation Compose `2.8.9` with `@Serializable` type-safe routes (`OpenFinanceRoute`)
-- **Persistence:** Room `2.7.0` + SQLCipher `4.21.0` (`SupportOpenHelperFactory`), schema v7
+- **Persistence:** Room `2.7.0` + SQLCipher `4.21.0` (`SupportOpenHelperFactory`), schema v9
 - **Preferences:** DataStore Preferences `1.1.7` (isolated primary & decoy stores)
 - **Async:** Kotlin Coroutines & Flow
 - **Background work:** WorkManager `2.10.0`
@@ -26,10 +26,10 @@ OpenFinance currently ships as a single `:app` Gradle module with strict package
 | `core:designsystem` | `com.example.ui.theme` | Stitch light/dark color schemes, `FinancialColors`, `OpenFinanceTypography` (`>= 12sp`, `tnum`), `ExpressiveTokens` |
 | `core:ui` | `com.example.ui.components` | `AmountText`, `Charts`, `ExpressiveComponents`, `StateComponents` (loading/empty/error/offline/permission-denied) |
 | `core:navigation` | `com.example.ui.navigation` | `OpenFinanceRoute`, `TOP_LEVEL_DESTINATIONS` (`Home`, `Activity`, `Insights`, `Planning`, `Settings`) |
-| `core:database` | `com.example.data.local` | `OpenFinanceDatabase` (v7), `OpenFinanceDao`, `DatabaseEncryptionMigrator`, `DatabaseIntegrityChecker`, Room entities |
+| `core:database` | `com.example.data.local` | `OpenFinanceDatabase` (v9), `OpenFinanceDao`, `DatabaseEncryptionMigrator`, `DatabaseIntegrityChecker`, Room entities |
 | `core:datastore` | `com.example.data.preferences` | `UserPreferencesRepository` (theme, privacy masking, PIN hash & monotonic lockout, SMS consent, encrypted secrets) |
 | `core:security` | `com.example.core.security` | `DatabaseKeyManager`, `KeystoreCryptoManager`, `PinHasher`, `OfbakArchiveManager`, `BackupCryptoManager`, `ReceiptCryptoManager` |
-| `domain:models` / `domain:ledger` / `domain:validation` | `com.example.domain.engine` | `AccountingEngine`, `AccountEngine`, `CreditCardEngine`, `LoanEngine`, `BudgetEngine`, `SavingsGoalsEngine`, `RecurringPaymentsEngine`, `FinancialCalendarEngine`, `IouEngine`, `LedgerValidator`, `LoanEmiCalculator`, `SalaryCalculator`, `AnalyticsEngine`, `TaxEngine`, `CareerEngine`, `InvestmentEngine` |
+| `domain:models` / `domain:ledger` / `domain:validation` | `com.example.domain.engine` | `AccountingEngine`, `AccountEngine`, `CreditCardEngine`, `LoanEngine`, `BudgetEngine`, `SavingsGoalsEngine`, `RecurringPaymentsEngine`, `FinancialCalendarEngine`, `IouEngine`, `SalaryEngine`, `IncomeEngine`, `SalaryReconciliationEngine`, `EpfEpsEngine`, `AnnualIncomeSummaryEngine`, `FinancialIntelligenceEngine`, `LedgerValidator`, `LoanEmiCalculator`, `SalaryCalculator`, `AnalyticsEngine`, `ReportEngine`, `TaxEngine`, `CareerEngine`, `InvestmentEngine` |
 | `domain:sms` | `com.example.domain.sms` | `SmsParserPipeline`, `BankSmsParserAdapter`, `SmsReviewCandidate`, `SmsParseOutcome` |
 | `platform` | `com.example.platform.*` | `SmsInbox` / `BankSmsReceiver`, `OpenFinanceNotificationListener`, `DriveBackup`, `GmailStatements`, `SalarySlips`, `EpfoSms`, `LocalMcpServer`, `OpenFinanceWidgets`, `AppUpdater` |
 | `feature:home` | `com.example.ui.screens.home` | Home dashboard & ViewModel |

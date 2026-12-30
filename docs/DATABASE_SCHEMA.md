@@ -4,8 +4,8 @@
 
 - **Engine:** Room `2.7.0` backed by SQLCipher (`net.zetetic:sqlcipher-android:4.21.0`)
 - **Database file:** `openfinance_finance.db`
-- **Current schema version:** `8`
-- **Exported schemas:** `app/schemas/com.example.data.local.OpenFinanceDatabase/{3,4,5,6,7,8}.json`
+- **Current schema version:** `9`
+- **Exported schemas:** `app/schemas/com.example.data.local.OpenFinanceDatabase/{3,4,5,6,7,8,9}.json`
 - **Decoy workspace:** Separate transient in-memory Room instance (`OpenFinanceDatabase.buildInMemory`) — never touches disk.
 
 ## Key Management
@@ -15,7 +15,7 @@
 - No database key is ever hardcoded in source code or stored in plaintext preferences.
 - If the Android Keystore is unavailable or the wrapped key is missing for an existing encrypted database, initialization **fails closed** by throwing `IllegalStateException`.
 
-## Tables (15)
+## Tables (19)
 
 | Table | Purpose | Key Indices |
 |---|---|---|
@@ -25,7 +25,11 @@
 | `transaction_splits` | Multi-category allocations per transaction | `transactionId` |
 | `credit_cards` | Card limits, billing/due days, statement balances | PK `id` |
 | `loans` | Principal, rate (bps), tenure, EMI, verified balance | PK `id` |
-| `salary_records` | Gross, deductions, net in-hand, legacy `pfContributionPaise`, **v7 `employeeEpfPaise`, `employerEpfPaise`, `epsPaise`** | PK `id` |
+| `salary_records` | Gross, deductions, net in-hand, legacy `pfContributionPaise`, v7 `employeeEpfPaise`, `employerEpfPaise`, `epsPaise`, **v9 `effectiveToMillis`, `payFrequency`, `payDayOfMonth`, `isArchived`, `componentsJson`** | PK `id` |
+| `income_sources` | Unified salary & non-salary income streams (expected amount, frequency, archival) | PK `id` |
+| `income_entries` | Expected vs received income per period (partial/overdue/receipt linking) | `sourceId` |
+| `payslip_records` | Local SAF/Drive/manual payslip metadata & user-reviewed figures | `monthKey` |
+| `epf_contributions` | Monthly statutory Employee EPF, Employer EPF, and EPS with audit trail | `monthKey` |
 | `budgets` | Monthly category/overall spending limits & rollover | PK `id` |
 | `savings_goals` | Virtual savings targets (not additional assets) | PK `id` |
 | `goal_contributions` | Allocation history per savings goal | `goalId` |
@@ -44,6 +48,7 @@
 - **5 → 6:** Added performance indices on `transactions`, `transaction_splits`, `goal_contributions`.
 - **6 → 7:** Added `employeeEpfPaise`, `employerEpfPaise`, and `epsPaise` (`INTEGER NOT NULL DEFAULT 0`) to `salary_records`; backfilled `employeeEpfPaise` from legacy `pfContributionPaise` where present.
 - **7 → 8:** Added `isArchived` (`INTEGER NOT NULL DEFAULT 0`) to `credit_cards` and `status` (`TEXT NOT NULL DEFAULT 'ACTIVE'`) to `loans`.
+- **8 → 9:** Added `effectiveToMillis`, `payFrequency`, `payDayOfMonth`, `isArchived`, `componentsJson` to `salary_records`; created `income_sources`, `income_entries`, `payslip_records`, and `epf_contributions` with indices on `sourceId` and `monthKey`.
 
 ## Plaintext-to-Encrypted Migration
 

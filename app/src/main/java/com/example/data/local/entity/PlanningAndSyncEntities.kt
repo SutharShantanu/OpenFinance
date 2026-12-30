@@ -24,6 +24,12 @@ data class SalaryRecordEntity(
     val employeeEpfPaise: Long = 0L,
     val employerEpfPaise: Long = 0L,
     val epsPaise: Long = 0L,
+    /** Flexible component-based salary structure & lifecycle metadata (added in DB schema v9). */
+    val effectiveToMillis: Long? = null,
+    val payFrequency: String = "MONTHLY",
+    val payDayOfMonth: Int = 3,
+    val isArchived: Boolean = false,
+    val componentsJson: String = "[]",
     val incrementPercentBps: Int = 0,
     val notes: String = "",
     val isDemoData: Boolean = false,
