@@ -60,11 +60,11 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.core.util.DateUtils
 import com.example.data.local.entity.TransactionType
-import com.example.ui.components.EmptyStateCard
 import com.example.ui.components.StitchAmount
 import com.example.ui.components.StitchDot
 import com.example.ui.components.StitchHairline
 import com.example.ui.components.StitchIconButton
+import com.example.ui.components.StitchChevron
 import com.example.ui.components.StitchListRow
 import com.example.ui.components.StitchMonthArrows
 import com.example.ui.components.StitchPillButton
@@ -90,8 +90,11 @@ fun HomeScreen(
     onNavigateToInsights: () -> Unit,
     onNavigateToPlanning: () -> Unit,
     onNavigateToSettings: () -> Unit,
-    onOpenAccounts: () -> Unit = {}
+    onOpenAccounts: () -> Unit = {},
+    onOpenGuide: (String) -> Unit = {},
+    onOpenData: (String) -> Unit = {}
 ) {
+    val notices by viewModel.notices.collectAsStateWithLifecycle()
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val syncStatus by viewModel.smsSyncStatus.collectAsStateWithLifecycle()
     val haptic = rememberHaptics()
@@ -215,17 +218,16 @@ fun HomeScreen(
                     }
                 } else if (state.isEmptyState) {
                     item {
-                        EmptyStateCard(
-                            icon = Icons.Filled.AccountBalance,
-                            title = "Welcome to OpenFinance",
-                            subtitle = "Link your Indian bank accounts via SMS, track UPI, credit card bills, loans & budgets offline.",
-                            primaryActionLabel = "Explore Sample Data",
-                            onPrimaryAction = { viewModel.loadDemoData() },
-                            secondaryActionLabel = "Link Your First Account",
-                            onSecondaryAction = { viewModel.syncFromSms() }
-                        )
+                        FirstRunHome(notices, state.prefs.hideBalances, onOpenGuide, onOpenData, viewModel::loadDemoData, viewModel::syncFromSms)
                     }
                 } else {
+                    if (notices.resumeSetup || notices.backup != null) item {
+                        Column {
+                            StitchHairline()
+                            if (notices.resumeSetup) StitchListRow("Finish setting up", supporting = "${notices.stepsDone} of ${notices.stepsDone + notices.stepsLeft} steps done. The rest is optional.", onClick = { onOpenGuide("resume") }, showBottomDivider = true, trailing = { StitchChevron() }, modifier = Modifier.testTag("home_resume_setup"))
+                            notices.backup?.let { StitchListRow("Time for a backup", supporting = it, onClick = { onOpenData("create") }, showBottomDivider = true, trailing = { StitchChevron() }, modifier = Modifier.testTag("home_backup_reminder")) }
+                        }
+                    }
                     // ── Net worth tonal band ───────────────────────────────────
                     item {
                         val nw = state.netWorthBreakdown

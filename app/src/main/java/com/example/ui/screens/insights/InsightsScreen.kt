@@ -248,6 +248,15 @@ fun InsightsScreen(
                     )
 
                     InsightsSection.HEALTH -> HealthTab(state = state)
+
+                    InsightsSection.OPPORTUNITIES -> OpportunitiesTab(state) { kind ->
+                        when (kind) {
+                            com.example.domain.engine.OpportunityKind.UNUSUAL -> section = InsightsSection.CATEGORIES
+                            com.example.domain.engine.OpportunityKind.CASH -> section = InsightsSection.REPORTS
+                            com.example.domain.engine.OpportunityKind.PAYSLIP -> onOpenSalarySettings()
+                            else -> onOpenPlanning()
+                        }
+                    }
                 }
             }
         }

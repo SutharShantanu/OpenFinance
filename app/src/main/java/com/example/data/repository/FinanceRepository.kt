@@ -2277,9 +2277,10 @@ class FinanceRepository(
         }
         val left = payload.leftOut
         // Timestamps and revisions alone are not a difference worth asking about.
-        compare("Account", phone.accounts, payload.accounts, { it.id }, { it.updatedAt }, { it.revision }, { it.copy(updatedAt = 0, revision = 0) }, { it.isDeleted }, { it.name }, { "${it.name}, opening ${rupees(it.openingBalancePaise)}" })
+        compare("Account", phone.accounts, payload.accounts, { it.id }, { it.updatedAt }, { it.revision }, { it.copy(updatedAt = 0, revision = 0) }, { it.isDeleted }, { it.name },
+            { "${it.name}, balance ${rupees(AccountingEngine.computeAccountBalancePaise(it, if (phone.accounts.any { p -> p === it }) phone.transactions else payload.transactions))}" })
         compare("Category", phone.categories, payload.categories, { it.id }, { it.updatedAt }, { 0 }, { it.copy(updatedAt = 0) }, { it.isDeleted }, { it.name }, { it.name })
-        compare("Transaction", phone.transactions, payload.transactions, { it.id }, { it.updatedAt }, { it.revision }, { it.copy(updatedAt = 0, revision = 0) }, { it.isDeleted }, { it.merchant.ifBlank { it.type } }, { "${rupees(it.amountPaise)} on ${day(it.timestampMillis)}" + if (it.notes.isBlank()) "" else ", ${it.notes.take(40)}" })
+        compare("Transaction", phone.transactions, payload.transactions, { it.id }, { it.updatedAt }, { it.revision }, { it.copy(updatedAt = 0, revision = 0) }, { it.isDeleted }, { it.merchant.ifBlank { it.type } }, { listOfNotNull("${rupees(it.amountPaise)} on ${day(it.timestampMillis)}", it.merchant.ifBlank { null }, phone.categories.firstOrNull { c -> c.id == it.categoryId }?.name, it.notes.ifBlank { null }?.take(40)).joinToString(", ") })
         compare("Split", phone.transactionSplits, payload.transactionSplits, { it.id }, { it.updatedAt }, { it.revision }, { it.copy(updatedAt = 0, revision = 0) }, { it.isDeleted }, { "Split entry" }, { rupees(it.amountPaise) })
         compare("Card", phone.creditCards, payload.creditCards, { it.id }, { it.updatedAt }, { it.revision }, { it.copy(updatedAt = 0, revision = 0) }, { it.isDeleted }, { "${it.bankName} ${it.nickname}" }, { "Limit ${rupees(it.creditLimitPaise)}, bill ${rupees(it.statementBalancePaise)}" })
         if (BackupGroup.PLANS !in left) {
@@ -2458,10 +2459,7 @@ class FinanceRepository(
                 val winners = mutableListOf<T>()
                 for (item in incoming) {
                     val local = map[idOf(item)]
-                    val take = local == null || idOf(item) in useBackupFor || idOf(item) !in keepPhoneFor && (
-                        updatedAtOf(item) > updatedAtOf(local) ||
-                        (updatedAtOf(item) == updatedAtOf(local) && revisionOf(item) > revisionOf(local))
-                        )
+                    val take = backupWins(local, item, idOf(item), updatedAtOf, revisionOf, useBackupFor, keepPhoneFor)
                     if (take) {
                         winners += item
                         addedOrUpdated++
@@ -2537,6 +2535,31 @@ class FinanceRepository(
         }
         return BackupRestoreSummary(addedOrUpdated = addedOrUpdated, skippedOlder = skippedOlder, replaced = replaceExisting)
     }
+
+    /**
+     * Account balances that a restore would change, as (name, before, after). An account and its entries can come from
+     * different sides in a merge, so the result isn't always one of the two balances the user knows.
+     */
+    suspend fun balancesAfterRestore(payload: OpenFinanceBackupPayload, replaceExisting: Boolean, useBackupFor: Set<String> = emptySet(), keepPhoneFor: Set<String> = emptySet()): List<Triple<String, Long, Long>> {
+        val phone = backupPayload()
+        fun <T> merged(local: List<T>, incoming: List<T>, id: (T) -> String, at: (T) -> Long, rev: (T) -> Int): List<T> {
+            if (replaceExisting) return incoming
+            val here = local.associateBy(id).toMutableMap()
+            for (b in incoming) if (backupWins(here[id(b)], b, id(b), at, rev, useBackupFor, keepPhoneFor)) here[id(b)] = b
+            return here.values.toList()
+        }
+        val accounts = merged(phone.accounts, payload.accounts, { it.id }, { it.updatedAt }, { it.revision })
+        val entries = merged(phone.transactions, payload.transactions, { it.id }, { it.updatedAt }, { it.revision })
+        val before = phone.accounts.filter { !it.isDeleted }.associate { it.id to AccountingEngine.computeAccountBalancePaise(it, phone.transactions) }
+        return accounts.filter { !it.isDeleted && it.id in before }.mapNotNull { a ->
+            val after = AccountingEngine.computeAccountBalancePaise(a, entries)
+            Triple(a.name, before.getValue(a.id), after).takeIf { it.second != after }
+        }
+    }
+
+    /** The one rule for merges: the newer record wins unless the user chose. */
+    private fun <T> backupWins(local: T?, incoming: T, id: String, at: (T) -> Long, rev: (T) -> Int, useBackupFor: Set<String>, keepPhoneFor: Set<String>): Boolean =
+        local == null || id in useBackupFor || id !in keepPhoneFor && (at(incoming) > at(local) || (at(incoming) == at(local) && rev(incoming) > rev(local)))
 
     /** Reads everything back and compares it with the backup, record by record and balance by balance. */
     private suspend fun verifyReplaced(payload: OpenFinanceBackupPayload) {

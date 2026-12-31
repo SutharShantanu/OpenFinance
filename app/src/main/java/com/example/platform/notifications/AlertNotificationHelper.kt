@@ -41,6 +41,9 @@ object AlertNotificationHelper {
         }
     }
 
+    /** Replaces every rupee figure, such as -₹1,24,500.50 or ₹1.2L, with dots. */
+    fun withoutAmounts(text: String): String = text.replace(Regex("""[-−]?₹\s?[\d,]+(?:\.\d+)?(?:\s?(?:Cr|L|K)\b)?"""), "₹•••")
+
     fun canNotify(context: Context): Boolean = Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
         ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
 
@@ -79,15 +82,19 @@ object AlertNotificationHelper {
         return bitmap
     }
 
+    // Lint can't see that canNotify checks the permission.
+    @android.annotation.SuppressLint("MissingPermission")
     fun showReminderNotification(
         context: Context,
         notificationId: Int,
         title: String,
         body: String,
         bankBadgeName: String? = null,
-        openRoute: String? = null
+        openRoute: String? = null,
+        hideAmounts: Boolean = false
     ) {
         if (!canNotify(context)) return
+        if (hideAmounts) return showReminderNotification(context, notificationId, withoutAmounts(title), withoutAmounts(body), bankBadgeName, openRoute)
         ensureChannel(context)
         val intent = Intent(context, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP

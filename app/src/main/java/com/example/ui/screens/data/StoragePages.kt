@@ -23,6 +23,7 @@ import com.example.core.util.DateUtils
 import com.example.data.local.DatabaseHealthStatus
 import com.example.data.local.entity.BackupGroup
 import com.example.data.local.entity.DeleteGroup
+import com.example.data.local.entity.OpenFinanceBackupPayload
 import com.example.data.preferences.UserPreferences
 import com.example.platform.backup.BackupConfig
 import com.example.platform.files.StorageUsage
@@ -48,6 +49,7 @@ internal fun PersonalDataPage(u: StorageUsage?, prefs: UserPreferences, go: (Str
     }
     item { StitchSectionHeader("Inspect and maintain"); StitchHairline() }
     item { LinkRow("Storage & data usage", u?.let { "${size(it.total)} used, ${size(it.free)} free" }, "personal_usage") { go("usage") } }
+    item { LinkRow("Review stored information", "How many records of each kind", "personal_inventory") { go("inventory") } }
     item { LinkRow("Documents", u?.let { "${plural(it.payslips.size, "payslip")}, ${plural(it.receipts.size, "receipt")}" }, "personal_documents") { go("documents") } }
     item { LinkRow("Data & diagnostics", "Database check and what is collected", "personal_diagnostics") { go("diagnostics") } }
     item { LinkRow("Clear temporary files", u?.let { "Frees ${size(it.cache)} without deleting records" }, "personal_cache") { go("cache") } }
@@ -59,6 +61,24 @@ internal fun PersonalDataPage(u: StorageUsage?, prefs: UserPreferences, go: (Str
     item { StitchSectionHeader("Permanent removal", modifier = Modifier.padding(top = 16.dp)); StitchHairline() }
     item { LinkRow("Delete financial records", "Choose kinds of records; settings stay", "personal_delete") { go("delete") } }
     item { LinkRow("Reset OpenFinance", "Erase everything and start again", "personal_reset") { go("reset") } }
+}
+
+@Composable
+internal fun InventoryPage(d: OpenFinanceBackupPayload?, u: StorageUsage?, prefs: UserPreferences, onExport: () -> Unit, onBack: () -> Unit) = PageList("inventory_page") {
+    if (d == null) { item { LinearProgressIndicator(Modifier.fillMaxWidth()) }; return@PageList }
+    item { Lead("On-device inventory", "Everything saved in your vault", "Counted from the encrypted database just now. Deleted entries are not included. Nothing is copied to a server.") }
+    fun <T> live(rows: List<T>, gone: (T) -> Boolean) = rows.count { !gone(it) }
+    listOf(
+        Triple("Transactions", "Income, expenses and transfers", live(d.transactions) { it.isDeleted }),
+        Triple("Accounts, cards and loans", "Everything with a balance", live(d.accounts) { it.isDeleted } + live(d.creditCards) { it.isDeleted } + live(d.loans) { it.isDeleted }),
+        Triple("Budgets, goals and bills", "Limits, targets and due dates", live(d.budgets) { it.isDeleted } + live(d.savingsGoals) { it.isDeleted } + live(d.recurringPayments) { it.isDeleted }),
+        Triple("Salary, income and PF", "Salary records, payslip figures and contributions", live(d.salaryRecords) { it.isDeleted } + live(d.incomeSources) { it.isDeleted } + live(d.incomeEntries) { it.isDeleted } + live(d.payslipRecords) { it.isDeleted } + live(d.epfContributions) { it.isDeleted } + live(d.pfAccounts) { it.isDeleted }),
+        Triple("Investments and IOUs", "Holdings, money lent and borrowed", live(d.investments) { it.isDeleted } + live(d.personDebts) { it.isDeleted }),
+        Triple("Categories", "Built-in and your own", live(d.categories) { it.isDeleted }),
+        Triple("Documents", "Payslip PDFs and receipts", (u?.payslips?.size ?: 0) + (u?.receipts?.size ?: 0))
+    ).forEach { (title, note, count) -> item { StitchListRow(title, supporting = note, showBottomDivider = true, trailing = { StitchTag("$count", MaterialTheme.colorScheme.onSurface) }) } }
+    item { StitchListRow("App lock", supporting = "The PIN is stored only as a scrambled check value", showBottomDivider = true, trailing = { StitchTag(if (prefs.hasAppPin) "On" else "Off", MaterialTheme.colorScheme.onSurface) }) }
+    item { MainButton("Export a copy", "inventory_export", onClick = onExport); QuietButton("Back", "inventory_back", onBack) }
 }
 
 @Composable

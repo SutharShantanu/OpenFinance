@@ -31,7 +31,7 @@ import com.example.ui.components.StitchTextAction
 private val TITLES = mapOf(
     "" to "Backup & data", "create" to "Create backup", "include" to "Backup data", "destination" to "Backup destination", "password" to "Encryption setup",
     "progress" to "Creating backup", "history" to "Backup history", "backup" to "Backup details", "files" to "Manage backup files", "storage" to "Backup storage",
-    "preferences" to "Backup preferences", "schedule" to "Scheduled backups", "security" to "Backup security", "restore" to "Restore & recovery", "select" to "Select backup",
+    "preferences" to "Backup preferences", "schedule" to "Scheduled backups", "reminders" to "Backup reminders", "inventory" to "Review stored information", "security" to "Backup security", "restore" to "Restore & recovery", "select" to "Select backup",
     "unlock" to "Unlock archive", "preview" to "Restore preview", "conflicts" to "Resolve conflicts", "confirm" to "Confirm restore", "restoring" to "Restoring data",
     "import" to "Data import", "importFile" to "File analysis", "importColumns" to "Column mapping", "importCheck" to "Import validation", "importDuplicates" to "Duplicate review",
     "importConfirm" to "Confirm import", "importDone" to "Importing records", "importHistory" to "Import history", "importRecord" to "Import details",
@@ -186,7 +186,9 @@ fun DataScreen(viewModel: DataViewModel, reports: ReportsViewModel, onBack: (() 
                 "unlock" -> UnlockPage(restore, viewModel::unlock) { file.launch(arrayOf("*/*")) }
                 "preview" -> RestorePreviewPage(restore, viewModel::setReplace, go)
                 "conflicts" -> ConflictsPage(restore, viewModel::choose) { go("confirm") }
-                "confirm" -> ConfirmRestorePage(restore, { viewModel.restore(); replace("restoring") }) { viewModel.closeRestore(); home() }
+                "confirm" -> ConfirmRestorePage(restore, prefs.hideBalances, viewModel::previewBalances, { viewModel.restore(); replace("restoring") }) { viewModel.closeRestore(); home() }
+                "reminders" -> RemindersPage(config, viewModel::setReminder)
+                "inventory" -> InventoryPage(reportData?.records, usage, prefs, { go("export") }, pop)
                 "personal" -> PersonalDataPage(usage, prefs, go, viewModel::readMessagesAgain)
                 "usage" -> StorageUsagePage(usage, config, contents, go)
                 "documents" -> DocumentsPage(usage, go)

@@ -87,6 +87,9 @@ data class HomeUiState(
     val alerts: List<FinancialAlertUi> = emptyList()
 )
 
+/** Quiet reminders above the figures. */
+data class HomeNotices(val backup: String? = null, val stepsLeft: Int = 0, val stepsDone: Int = 0, val resumeSetup: Boolean = false)
+
 class HomeViewModel(
     private val repo: FinanceRepository,
     private val prefsRepo: UserPreferencesRepository,
@@ -101,6 +104,14 @@ class HomeViewModel(
 
 
     private val selectedMonth = MutableStateFlow(DateUtils.currentMonthKey())
+
+    val notices: StateFlow<HomeNotices> = combine(
+        prefsRepo.preferences, prefsRepo.backupConfig, repo.transactions, repo.payslipRecords, combine(repo.accounts, repo.budgets, repo.savingsGoals, ::Triple)
+    ) { p, backups, entries, payslips, (accounts, budgets, goals) ->
+        val done = com.example.ui.screens.guide.stepsDone(accounts, entries, budgets, goals, p).size
+        val left = com.example.ui.screens.guide.SetupStep.entries.size - done
+        HomeNotices(com.example.platform.backup.BackupReminder.reason(backups, p.lastDriveBackup, entries, payslips), left, done, p.setupReminder && left > 0)
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), HomeNotices())
 
     val uiState: StateFlow<HomeUiState> = combine(
         selectedMonth,

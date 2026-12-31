@@ -153,6 +153,26 @@ class LocalBackupsTest {
     }
 
     @Test
+    fun `balances shown before a restore are the ones it leaves behind`(): Unit = runBlocking {
+        val opened = backups.open(backups.read(backups.create(password, BackupTarget.App, all).location), password)
+        val old = db.dao().getAccountsOnce().first { it.id == "a" }
+        // As after importing older entries: they are offset, so the balance didn't move.
+        db.dao().upsertTransactions(listOf(tx("older", 400_00L)))
+        db.dao().upsertAccounts(listOf(old.copy(reconciliationOffsetPaise = 400_00L, updatedAt = old.updatedAt + 9)))
+        assertEquals("nothing moves when the phone's records stay", emptyList<Any>(), repo.balancesAfterRestore(opened.payload, false))
+        for ((replace, use) in listOf(false to setOf("a"), true to emptySet(), false to emptySet<String>())) {
+            val before = repo.accountBalances()
+            val said = repo.balancesAfterRestore(opened.payload, replace, use).associate { it.first to it.third }
+            backups.restore(opened, replace, use)
+            val names = db.dao().getAccountsOnce().associate { it.id to it.name }
+            assertEquals(said, repo.accountBalances().filter { before[it.key] != it.value }.mapKeys { names[it.key] })
+            if (use.isNotEmpty()) assertEquals("the warning matters", 1, said.size)
+            backups.undoRestore()
+            assertEquals(before, repo.accountBalances())
+        }
+    }
+
+    @Test
     fun `a partial backup never replaces everything`(): Unit = runBlocking {
         val entry = backups.create(password, BackupTarget.App, setOf(BackupGroup.CORE, BackupGroup.SALARY))
         val opened = backups.open(backups.read(entry.location), password)

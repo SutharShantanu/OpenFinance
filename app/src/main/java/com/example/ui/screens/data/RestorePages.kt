@@ -21,6 +21,7 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import com.example.core.util.MoneyFormatter
 import com.example.platform.backup.BackupConfig
 import com.example.platform.backup.BackupEntry
 import com.example.platform.backup.DifferenceKind
@@ -142,8 +143,12 @@ internal fun ConflictsPage(state: RestoreState, onChoose: (RecordDifference, Boo
 }
 
 @Composable
-internal fun ConfirmRestorePage(state: RestoreState, onRestore: () -> Unit, onCancel: () -> Unit) = PageList("restore_confirm_page") {
-    val o = state.opened ?: return@PageList
+internal fun ConfirmRestorePage(state: RestoreState, masked: Boolean, onOpen: () -> Unit, onRestore: () -> Unit, onCancel: () -> Unit) {
+    androidx.compose.runtime.LaunchedEffect(Unit) { onOpen() }
+    val o = state.opened ?: return
+    // Nothing to tap until the whole plan is there: a section arriving late would move the buttons under a finger.
+    if (state.balances == null) { PageList("restore_confirm_wait") { item { Lead("Final plan", "Working out the result") { LinearProgressIndicator(Modifier.fillMaxWidth()) } } }; return }
+    PageList("restore_confirm_page") {
     val extra = o.count(DifferenceKind.ONLY_ON_PHONE)
     val used = if (state.replace) o.conflicts.size else o.conflicts.count(state::usesBackup)
     item { Lead("This phone's data is saved first", note = "An encrypted safety copy of everything here is made before the restore. You can go back to it from Backup & data.") }
@@ -153,10 +158,16 @@ internal fun ConfirmRestorePage(state: RestoreState, onRestore: () -> Unit, onCa
     item { StitchKeyValue("Set to the backup's version", "$used") }
     item { StitchKeyValue("Kept as on this phone", "${o.conflicts.size - used + o.count(DifferenceKind.SAME) + if (state.replace) 0 else extra}") }
     if (state.replace) item { StitchKeyValue("Removed from this phone", "$extra", if (extra > 0) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface) }
+    state.balances.takeIf { it.isNotEmpty() }?.let { changed ->
+        item { StitchSectionHeader("Balances that change"); StitchHairline() }
+        items(changed) { (name, before, after) -> StitchKeyValue(name, "${MoneyFormatter.formatPaise(before, masked)} to ${MoneyFormatter.formatPaise(after, masked)}") }
+        item { Note("If one looks wrong, go back and keep this phone's version of that account.", Modifier.padding(top = 8.dp)) }
+    }
     item {
         if (state.replace) Note("Detected payments still waiting for your review are cleared too, and undo doesn't bring those back.", Modifier.padding(top = 12.dp), MaterialTheme.colorScheme.error)
         MainButton(if (state.replace) "Replace everything" else "Merge now", "confirm_restore", danger = state.replace, onClick = onRestore)
         QuietButton("Cancel, change nothing", "confirm_cancel", onCancel)
+    }
     }
 }
 

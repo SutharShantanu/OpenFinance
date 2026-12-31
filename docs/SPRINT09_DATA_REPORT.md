@@ -214,3 +214,5 @@ Full suite after part C: 313 of 313 tests pass.
 | The scheduled backup check at its set time, 3:00 | PASS: ran by itself and found nothing due | Emulator |
 
 Full suite after part D: 319 of 319 tests pass.
+
+Update, Sprint 10: restore conflicts, restore progress and import progress have now been seen on the emulator, and backup reminders are built. See [SPRINT10_ONBOARDING_REPORT.md](SPRINT10_ONBOARDING_REPORT.md).

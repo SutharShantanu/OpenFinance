@@ -50,7 +50,8 @@ internal enum class InsightsSection(val title: String) {
     NET_WORTH("Net worth"),
     TAX("Tax planner"),
     CAREER("Income & savings"),
-    HEALTH("Financial health")
+    HEALTH("Financial health"),
+    OPPORTUNITIES("Opportunities")
 }
 
 /** Savings as a share of income over [months]; null without income. Negative when more was spent than earned. */
@@ -228,6 +229,7 @@ internal fun InsightsHub(
                     },
                     showBottomDivider = true
                 )
+                ModuleRow(InsightsSection.OPPORTUNITIES.title, state.opportunities.size.let { if (it == 0) "Nothing needs a look this month" else "$it worth reviewing" }) { onOpen(InsightsSection.OPPORTUNITIES) }
                 ModuleRow(InsightsSection.CAREER.title, "Salary growth, PF and take-home") { onOpen(InsightsSection.CAREER) }
                 ModuleRow(
                     "Debt & commitments",

@@ -41,6 +41,7 @@ import com.example.core.util.DateUtils
 import com.example.data.local.entity.BackupGroup
 import com.example.platform.backup.BackupConfig
 import com.example.platform.backup.BackupEntry
+import com.example.platform.backup.BackupReminder
 import com.example.platform.backup.BackupStage
 import com.example.platform.backup.LocalBackups
 import com.example.ui.components.ConfirmDestructiveDialog
@@ -436,8 +437,22 @@ internal fun BackupPreferencesPage(config: BackupConfig, contents: Contents?, fo
     item { LinkRow("Scheduled backups", when (config.everyDays) { 0 -> "Off"; 7 -> "Weekly"; else -> "Monthly" }, "prefs_schedule") { go("schedule") } }
     item { LinkRow("Storage location", placeOf(config) + if (folderOk) "" else " · access withdrawn", "prefs_destination") { go("destination") } }
     item { LinkRow("Included data", if (config.include.size == BackupGroup.entries.size) "Everything" + (contents?.let { " · about ${size(it.sizeOf(config.include))}" } ?: "") else "${config.include.size} of ${BackupGroup.entries.size} groups", "prefs_include") { go("include") } }
+    item { LinkRow("Backup reminders", reminderLabel(config), "prefs_reminders") { go("reminders") } }
     item { StitchSectionHeader("Protection", modifier = Modifier.padding(top = 16.dp)); StitchHairline() }
     item { LinkRow("Encryption & passphrase", "Needed to open every .ofbak file", "prefs_security") { go("security") } }
+}
+
+private fun reminderLabel(c: BackupConfig) = listOfNotNull("Every ${c.remindEveryDays} days".takeIf { c.remindEveryDays > 0 }, "after new entries".takeIf { c.remindAfterEntries }, "after payslips".takeIf { c.remindAfterPayslips })
+    .joinToString(", ").replaceFirstChar { it.uppercase() }.ifEmpty { "Off" }
+
+@Composable
+internal fun RemindersPage(config: BackupConfig, onChange: ((BackupConfig) -> BackupConfig) -> Unit) = PageList("backup_reminders_page") {
+    item { StitchSectionHeader("Remind me when overdue"); StitchHairline() }
+    items(listOf(7, 14, 30, 0)) { days -> ChoiceRow(if (days == 0) "Off" else "Every $days days", if (days == 0) "" else "Counted from the last good backup", config.remindEveryDays == days, "remind_$days") { onChange { it.copy(remindEveryDays = days) } } }
+    item { StitchSectionHeader("Smart prompts", modifier = Modifier.padding(top = 16.dp)); StitchHairline() }
+    item { TickRow("After ${BackupReminder.ENTRIES} new entries", "Since the last good backup", config.remindAfterEntries, "remind_entries") { on -> onChange { it.copy(remindAfterEntries = on) } } }
+    item { TickRow("After adding payslips", "So new PDF files are covered too", config.remindAfterPayslips, "remind_payslips") { on -> onChange { it.copy(remindAfterPayslips = on) } } }
+    item { Note("Shown on Home, and as a notification at most once a week if you allow notifications. A reminder never makes a backup by itself; Scheduled backups do.", Modifier.padding(top = 12.dp)) }
 }
 
 @Composable

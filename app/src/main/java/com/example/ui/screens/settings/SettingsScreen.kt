@@ -188,8 +188,12 @@ fun SettingsScreen(
     reportsViewModel: com.example.ui.screens.data.ReportsViewModel,
     openAiConfigImmediately: Boolean = false,
     onConsumedAiShortcut: () -> Unit = {},
-    openReportsImmediately: Boolean = false,
-    onConsumedReportsShortcut: () -> Unit = {},
+    /** A page of Backup & data to open, "" for its first page. */
+    openDataPage: String? = null,
+    onConsumedDataShortcut: () -> Unit = {},
+    openSecurityImmediately: Boolean = false,
+    onConsumedSecurityShortcut: () -> Unit = {},
+    onOpenPrivacy: () -> Unit = {},
     openSalaryImmediately: Boolean = false,
     onConsumedSalaryShortcut: () -> Unit = {},
     openAccountsImmediately: Boolean = false,
@@ -227,10 +231,17 @@ fun SettingsScreen(
         }
     }
 
-    LaunchedEffect(openReportsImmediately) {
-        if (openReportsImmediately) {
-            openData("reports")
-            onConsumedReportsShortcut()
+    LaunchedEffect(openDataPage) {
+        if (openDataPage != null) {
+            openData(openDataPage)
+            onConsumedDataShortcut()
+        }
+    }
+
+    LaunchedEffect(openSecurityImmediately) {
+        if (openSecurityImmediately) {
+            activeSection = SettingsSection.SECURITY
+            onConsumedSecurityShortcut()
         }
     }
 
@@ -343,6 +354,7 @@ fun SettingsScreen(
                 val detailSection = activeSection ?: SettingsSection.ACCOUNTS
                 Row(modifier = Modifier.fillMaxSize()) {
                     SettingsOverviewPane(
+                        onOpenPrivacy = onOpenPrivacy,
                         salaryRecords = salaryRecordsForOverview,
                         onGoogleSignIn = googleSignIn,
                         onGoogleSignOut = viewModel::signOutGoogle,
@@ -404,6 +416,7 @@ fun SettingsScreen(
                 ) { section ->
                     if (section == null) {
                         SettingsOverviewPane(
+                        onOpenPrivacy = onOpenPrivacy,
                         salaryRecords = salaryRecordsForOverview,
                         onGoogleSignIn = googleSignIn,
                         onGoogleSignOut = viewModel::signOutGoogle,
@@ -738,6 +751,7 @@ private fun SettingsOverviewPane(
     onSetTheme: (ThemeMode) -> Unit,
     onCreateBackup: () -> Unit,
     onOpenOnboarding: () -> Unit,
+    onOpenPrivacy: () -> Unit,
     modifier: Modifier = Modifier,
     salaryRecords: List<com.example.data.local.entity.SalaryRecordEntity> = emptyList(),
     onGoogleSignIn: () -> Unit = {},
@@ -887,9 +901,17 @@ private fun SettingsOverviewPane(
                             StitchHairline()
                         }
                         sections.forEach { SectionRow(it) }
+                        if (SettingsSection.PERMISSIONS in sections) StitchListRow(
+                            title = "Privacy & data ownership",
+                            supporting = "What stays on this phone, and your choices",
+                            onClick = onOpenPrivacy,
+                            trailing = { StitchChevron() },
+                            showBottomDivider = true,
+                            modifier = Modifier.testTag("settings_privacy")
+                        )
                         if (SettingsSection.ABOUT in sections) StitchListRow(
                             title = "Help & getting started",
-                            supporting = "Replay the introduction",
+                            supporting = "Guides, first steps and the introduction",
                             onClick = onOpenOnboarding,
                             trailing = { StitchChevron() },
                             showBottomDivider = true

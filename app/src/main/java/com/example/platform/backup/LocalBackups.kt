@@ -61,7 +61,11 @@ data class BackupConfig(
     val include: List<BackupGroup> = BackupGroup.entries,
     val history: List<BackupEntry> = emptyList(),
     /** Why the last automatic backup failed, until one works again. */
-    val automaticProblem: String? = null
+    val automaticProblem: String? = null,
+    /** Reminders to make a backup, all off until the user turns them on. */
+    val remindEveryDays: Int = 0,
+    val remindAfterEntries: Boolean = false,
+    val remindAfterPayslips: Boolean = false
 ) {
     fun encode(): String = json.encodeToString(this)
 

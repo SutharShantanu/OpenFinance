@@ -136,7 +136,8 @@ class OpenFinanceNotificationListener : NotificationListenerService() {
                     context = ctx,
                     notificationId = ("wa-balance-" + account.id).hashCode(),
                     title = "Updated ${parsed.bankName} balance",
-                    body = "${MoneyFormatter.formatPaise(parsed.balancePaise)} saved for ${updated.name} from WhatsApp."
+                    body = "${MoneyFormatter.formatPaise(parsed.balancePaise)} saved for ${updated.name} from WhatsApp.",
+                    hideAmounts = container.preferencesRepository.preferences.first().hideNotificationAmounts
                 )
             }
             return true

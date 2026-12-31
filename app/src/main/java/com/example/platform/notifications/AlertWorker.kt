@@ -13,6 +13,7 @@ import com.example.data.local.entity.TransactionType
 import com.example.domain.engine.AccountingEngine
 import com.example.domain.engine.CareerEngine
 import com.example.domain.engine.RecurringDetectionEngine
+import com.example.platform.backup.BackupReminder
 import com.example.platform.schedule.ScheduledTask
 import com.example.platform.schedule.finishTask
 import kotlinx.coroutines.flow.first
@@ -302,6 +303,13 @@ class AlertWorker(
             }
         }
 
+        val backups = container.preferencesRepository.backupConfig.first()
+        BackupReminder.reason(backups, prefs.lastDriveBackup, transactions, repo.payslipRecords.first(), now)?.let { why ->
+            // Once a week at most, until a backup is made.
+            val last = BackupReminder.lastGood(backups, prefs.lastDriveBackup)
+            alerts += Alert("backup", "${last}_${now / (7 * 86_400_000L)}", "Time for a backup", "$why Open Backup & data to make one.", openRoute = "backup")
+        }
+
         val byKey = alerts.associateBy { "${it.subject}|${it.stage}" }
         val fresh = container.preferencesRepository.recordShownAlerts(byKey.keys)
         byKey.filterKeys { it in fresh }.values.forEach {
@@ -311,7 +319,8 @@ class AlertWorker(
                 title = it.title,
                 body = it.body,
                 bankBadgeName = it.bankBadgeName,
-                openRoute = it.openRoute
+                openRoute = it.openRoute,
+                hideAmounts = prefs.hideNotificationAmounts
             )
         }
         finishTask(ScheduledTask.REMINDERS, container.preferencesRepository, if (fresh.isEmpty()) "nothing new" else "${fresh.size} sent")

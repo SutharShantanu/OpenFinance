@@ -14,6 +14,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
+import androidx.lifecycle.viewModelScope
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.example.data.local.OpenFinanceDatabase
@@ -29,6 +30,7 @@ import com.example.ui.screens.data.DataScreen
 import com.example.ui.screens.data.DataViewModel
 import com.example.ui.screens.data.ReportsViewModel
 import com.example.ui.theme.OpenFinanceTheme
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.After
@@ -50,6 +52,7 @@ class DataScreensTest {
     private lateinit var db: OpenFinanceDatabase
     private lateinit var repo: FinanceRepository
     private lateinit var prefs: UserPreferencesRepository
+    private lateinit var vm: DataViewModel
 
     @Before
     fun setup(): Unit = runBlocking {
@@ -62,13 +65,14 @@ class DataScreensTest {
         db.dao().upsertTransactions(listOf(tx("t1", 100)))
         val same = { b: ByteArray -> b }
         val backups = LocalBackups(context, repo, prefs, same, same)
-        val vm = DataViewModel(repo, prefs, backups, AppStorage(context, repo, db, backups))
+        vm = DataViewModel(repo, prefs, backups, AppStorage(context, repo, db, backups))
         val reports = ReportsViewModel(repo, prefs)
         rule.setContent { OpenFinanceTheme(darkTheme = false, dynamicColor = false) { DataScreen(vm, reports, {}, DataActions()) } }
     }
 
     @After
     fun tearDown() {
+        vm.viewModelScope.cancel()
         db.close()
         context.filesDir.deleteRecursively()
     }
@@ -155,7 +159,7 @@ class DataScreensTest {
         tap("prefs_include", "backup_preferences_page")
         rule.onNodeWithTag("include_CORE").assertIsNotEnabled()
         tap("include_WEALTH", "backup_include_page")
-        rule.waitUntil(10_000) { runBlocking { prefs.backupConfig.first().include.size == 5 } }
+        rule.waitUntil(10_000) { rule.waitForIdle(); runBlocking { prefs.backupConfig.first().include.size == 5 } }
         rule.onNodeWithContentDescription("Back").performClick()
         tap("prefs_schedule", "backup_preferences_page")
         rule.onNodeWithTag("cadence_7").assertIsNotEnabled()

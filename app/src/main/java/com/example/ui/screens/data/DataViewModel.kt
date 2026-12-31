@@ -77,6 +77,8 @@ data class RestoreState(
     /** Record id to "use the backup's version". Records not in here keep the newer version. */
     val choices: Map<String, Boolean> = emptyMap(),
     val restoring: Boolean = false,
+    /** Account balances the restore would change: name, before, after. Null until worked out. */
+    val balances: List<Triple<String, Long, Long>>? = null,
     val result: RestoreResult? = null
 ) {
     fun usesBackup(d: RecordDifference): Boolean = choices[d.id] ?: (d.kind == DifferenceKind.BACKUP_NEWER)
@@ -170,6 +172,8 @@ class DataViewModel(
         }
     }
 
+    fun setReminder(change: (BackupConfig) -> BackupConfig) = save(change)
+
     fun savePassphrase(value: String) {
         viewModelScope.launch {
             message.value = runCatching { prefs.saveDriveBackupPassphrase(value) }.fold({ "Passphrase saved on this phone." }, { it.message })
@@ -256,6 +260,16 @@ class DataViewModel(
 
     fun setReplace(on: Boolean) = restoring.update { it.copy(replace = on && it.opened?.canReplace == true) }
     fun choose(difference: RecordDifference, useBackup: Boolean) = restoring.update { it.copy(choices = it.choices + (difference.id to useBackup)) }
+
+    fun previewBalances() {
+        val s = restoring.value
+        val opened = s.opened ?: return
+        restoring.update { it.copy(balances = null) }
+        viewModelScope.launch(Dispatchers.Default) {
+            val changed = repo.balancesAfterRestore(opened.payload, s.replace, s.choices.filterValues { it }.keys, s.choices.filterValues { !it }.keys)
+            restoring.update { if (it.opened === opened) it.copy(balances = changed) else it }
+        }
+    }
 
     fun restore() {
         val s = restoring.value

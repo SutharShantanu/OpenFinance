@@ -14,6 +14,7 @@ import com.example.data.repository.SmsSyncResult
 import com.example.domain.engine.SmsInsightEngine
 import com.example.domain.engine.SmsMessage
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 object SmsInbox {
@@ -100,7 +101,8 @@ class BankSmsReceiver : BroadcastReceiver() {
                     context,
                     notificationId = ("uncat-" + tx.id).hashCode(),
                     title = "Which category is $amount $verb ${tx.merchant}?",
-                    body = "OpenFinance couldn't tell what this was. Tap to pick a category; similar payments will follow it."
+                    body = "OpenFinance couldn't tell what this was. Tap to pick a category; similar payments will follow it.",
+                    hideAmounts = container.preferencesRepository.preferences.first().hideNotificationAmounts
                 )
             }
             return result

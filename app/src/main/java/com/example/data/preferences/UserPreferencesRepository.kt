@@ -166,6 +166,12 @@ data class UserPreferences(
     val hasLocalMcpToken: Boolean = false,
     val smsConsentGranted: Boolean = false,
     val onboardingCompleted: Boolean = false,
+    /** Where a first run was interrupted, to continue there. */
+    val setupPage: String = "",
+    /** The user left optional setup steps open and hasn't dismissed the reminder. */
+    val setupReminder: Boolean = false,
+    /** Notifications say what is due without the rupee figures. */
+    val hideNotificationAmounts: Boolean = false,
     val payeeRulesJson: String = ""
 ) {
     fun minutesFor(task: ScheduledTask): Int = taskMinutes[task.name] ?: task.defaultMinutes
@@ -270,6 +276,9 @@ class UserPreferencesRepository(
         val LOCAL_MCP_ALLOW_BILLS = booleanPreferencesKey("local_mcp_allow_bills")
         val LOCAL_MCP_TOKEN_ENC = stringPreferencesKey("local_mcp_token_enc")
         val SMS_CONSENT_GRANTED = booleanPreferencesKey("sms_consent_granted")
+        val SETUP_PAGE = stringPreferencesKey("setup_page")
+        val SETUP_REMINDER = booleanPreferencesKey("setup_reminder")
+        val HIDE_NOTIFICATION_AMOUNTS = booleanPreferencesKey("hide_notification_amounts")
         val ONBOARDING_COMPLETED = booleanPreferencesKey("onboarding_completed")
         val PAYEE_RULES_JSON = stringPreferencesKey("payee_rules_json")
         const val STATEMENT_TPL_PREFIX = "statement_tpl_"
@@ -378,6 +387,9 @@ class UserPreferencesRepository(
             hasLocalMcpToken = !prefs[Keys.LOCAL_MCP_TOKEN_ENC].isNullOrEmpty(),
             smsConsentGranted = prefs[Keys.SMS_CONSENT_GRANTED] ?: false,
             onboardingCompleted = prefs[Keys.ONBOARDING_COMPLETED] ?: false,
+            setupPage = prefs[Keys.SETUP_PAGE].orEmpty(),
+            setupReminder = prefs[Keys.SETUP_REMINDER] ?: false,
+            hideNotificationAmounts = prefs[Keys.HIDE_NOTIFICATION_AMOUNTS] ?: false,
             // Before the first new-style rule is saved, show the ones learned by older versions.
             payeeRulesJson = prefs[Keys.PAYEE_RULES_JSON].orEmpty().ifEmpty {
                 payeeRules(prefs).takeIf { it.isNotEmpty() }?.let(com.example.domain.engine.PayeeRuleEngine::encodeRules).orEmpty()
@@ -1073,6 +1085,15 @@ class UserPreferencesRepository(
 
     suspend fun setHapticsEnabled(enabled: Boolean) {
         dataStore.edit { it[Keys.HAPTICS_ENABLED] = enabled }
+    }
+
+    suspend fun setSetupPage(page: String) { dataStore.edit { it[Keys.SETUP_PAGE] = page } }
+    suspend fun setSetupReminder(on: Boolean) { dataStore.edit { it[Keys.SETUP_REMINDER] = on } }
+    suspend fun setHideNotificationAmounts(on: Boolean) { dataStore.edit { it[Keys.HIDE_NOTIFICATION_AMOUNTS] = on } }
+
+    /** Ends the first run. [reminder] offers the steps left open on Home. */
+    suspend fun finishFirstRun(reminder: Boolean) {
+        dataStore.edit { it[Keys.ONBOARDING_COMPLETED] = true; it[Keys.SETUP_PAGE] = ""; it[Keys.SETUP_REMINDER] = reminder }
     }
 
     suspend fun setOnboardingCompleted(completed: Boolean) {

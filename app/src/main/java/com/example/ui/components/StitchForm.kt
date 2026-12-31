@@ -77,22 +77,7 @@ internal fun StitchFormSheet(
     scrollableContent: Boolean = true,
     content: @Composable ColumnScope.() -> Unit
 ) {
-    androidx.compose.ui.window.Dialog(
-        onDismissRequest = onDismiss,
-        properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false, dismissOnClickOutside = false, decorFitsSystemWindows = false)
-    ) {
-        // A dialog has its own window, so its status and navigation icons need the theme's contrast too.
-        val view = androidx.compose.ui.platform.LocalView.current
-        val lightSurface = MaterialTheme.colorScheme.surface.luminance() > 0.5f
-        androidx.compose.runtime.SideEffect {
-            (view.parent as? androidx.compose.ui.window.DialogWindowProvider)?.window?.let { window ->
-                androidx.core.view.WindowCompat.getInsetsController(window, view).run {
-                    isAppearanceLightStatusBars = lightSurface
-                    isAppearanceLightNavigationBars = lightSurface
-                }
-            }
-        }
-        androidx.compose.material3.Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
+    StitchFullScreen(onDismiss) {
             Column(modifier = Modifier.fillMaxSize().statusBarsPadding()) {
                 androidx.compose.material3.TopAppBar(
                     title = { Text(title, style = StitchTextStyles.headlineMd, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis) },
@@ -115,6 +100,33 @@ internal fun StitchFormSheet(
                     content()
                 }
             }
+    }
+}
+
+/**
+ * A page in its own window over the whole screen. A window takes over screenshot blocking only when it opens;
+ * [secure] covers a page on which the user turns it on.
+ */
+@Composable
+internal fun StitchFullScreen(onDismiss: () -> Unit, secure: Boolean = false, content: @Composable () -> Unit) {
+    androidx.compose.ui.window.Dialog(
+        onDismissRequest = onDismiss,
+        properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false, dismissOnClickOutside = false, decorFitsSystemWindows = false,
+            securePolicy = if (secure) androidx.compose.ui.window.SecureFlagPolicy.SecureOn else androidx.compose.ui.window.SecureFlagPolicy.Inherit)
+    ) {
+        // A dialog has its own window, so its status and navigation icons need the theme's contrast too.
+        val view = androidx.compose.ui.platform.LocalView.current
+        val lightSurface = MaterialTheme.colorScheme.surface.luminance() > 0.5f
+        androidx.compose.runtime.SideEffect {
+            (view.parent as? androidx.compose.ui.window.DialogWindowProvider)?.window?.let { window ->
+                androidx.core.view.WindowCompat.getInsetsController(window, view).run {
+                    isAppearanceLightStatusBars = lightSurface
+                    isAppearanceLightNavigationBars = lightSurface
+                }
+            }
+        }
+        androidx.compose.material3.Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
+            content()
         }
     }
 }

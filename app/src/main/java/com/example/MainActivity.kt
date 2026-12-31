@@ -295,11 +295,8 @@ class MainActivity : ComponentActivity() {
                             pendingDetectionCount = pendingCount,
                             pendingRoute = pendingRoute,
                             onConsumedRoute = { pendingRouteFlow.value = null },
-                            onCompleteOnboarding = {
-                                (application as? OpenFinanceApp)?.appScope?.launch {
-                                    activeContainer.preferencesRepository.setOnboardingCompleted(true)
-                                }
-                            },
+                            // Whoever just chose the PIN is holding the unlocked app; it locks when they leave.
+                            onPinChosen = { unlockedSession = true },
                             onToggleTheme = {
                                 (application as? OpenFinanceApp)?.appScope?.launch {
                                     activeContainer.preferencesRepository.setThemeMode(if (darkTheme) ThemeMode.LIGHT else ThemeMode.DARK)
@@ -329,28 +326,29 @@ private fun OpenFinanceMainShell(
     pendingDetectionCount: Int,
     pendingRoute: String? = null,
     onConsumedRoute: () -> Unit = {},
-    onCompleteOnboarding: () -> Unit = {},
-    onToggleTheme: () -> Unit = {}
+    onToggleTheme: () -> Unit = {},
+    onPinChosen: () -> Unit = {}
 ) {
     val navController = rememberNavController()
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentDestination = backStackEntry?.destination
     var openAiInSettings by remember { mutableStateOf(false) }
-    var openReportsInSettings by remember { mutableStateOf(false) }
+    var openDataPage by remember { mutableStateOf<String?>(null) }
+    var openSecurityInSettings by remember { mutableStateOf(false) }
     var openSalaryInSettings by remember { mutableStateOf(false) }
     var openAccountsInSettings by remember { mutableStateOf(false) }
     var openIousInActivity by remember { mutableStateOf(false) }
-    var showOnboardingGuide by remember { mutableStateOf(false) }
+    // The guide page on screen, or null. A leading "!" marks the first run.
+    var guide by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<String?>(null) }
     var showAiChat by remember { mutableStateOf(false) }
     val sharedInsightsVm: InsightsViewModel = viewModel(factory = factory)
     val aiState by sharedInsightsVm.uiState.collectAsStateWithLifecycle()
-    val shouldAutoShowOnboarding = aiState.hasLoadedData &&
-        !aiState.prefs.onboardingCompleted &&
-        aiState.accountSummaries.isEmpty() &&
-        !aiState.prefs.demoDataLoaded &&
-        aiState.monthlyTrend.all { it.incomePaise == 0L && it.expensePaise == 0L }
-    LaunchedEffect(shouldAutoShowOnboarding) {
-        if (shouldAutoShowOnboarding) showOnboardingGuide = true
+    // Only an empty vault gets the introduction by itself, or a first run that was cut short. An upgrade never does.
+    val firstRunPage = if (!aiState.hasLoadedData || aiState.prefs.onboardingCompleted || aiState.prefs.demoDataLoaded) null
+        else aiState.prefs.setupPage.takeIf { com.example.ui.screens.guide.canResume(it) }
+            ?: "welcome".takeIf { aiState.accountSummaries.isEmpty() && aiState.monthlyTrend.all { it.incomePaise == 0L && it.expensePaise == 0L } }
+    LaunchedEffect(firstRunPage != null) {
+        if (firstRunPage != null && guide == null) guide = "!$firstRunPage"
     }
     val haptic = rememberHaptics()
     val selectedRoute = TOP_LEVEL_DESTINATIONS.firstOrNull { currentDestination?.hasRoute(it.route::class) == true }?.route
@@ -374,6 +372,7 @@ private fun OpenFinanceMainShell(
         when (pendingRoute) {
             "activity" -> navigateTopLevel(OpenFinanceRoute.Activity)
             "planning" -> navigateTopLevel(OpenFinanceRoute.Planning)
+            "backup" -> { openDataPage = ""; navigateTopLevel(OpenFinanceRoute.Settings) }
         }
         onConsumedRoute()
     }
@@ -427,6 +426,11 @@ private fun OpenFinanceMainShell(
                                 onNavigateToInsights = { navigateTopLevel(OpenFinanceRoute.Insights) },
                                 onNavigateToPlanning = { navigateTopLevel(OpenFinanceRoute.Planning) },
                                 onNavigateToSettings = { navigateTopLevel(OpenFinanceRoute.Settings) },
+                                onOpenGuide = { guide = it },
+                                onOpenData = {
+                                    openDataPage = it
+                                    navigateTopLevel(OpenFinanceRoute.Settings)
+                                },
                                 onOpenAccounts = {
                                     openAccountsInSettings = true
                                     navigateTopLevel(OpenFinanceRoute.Settings)
@@ -445,7 +449,7 @@ private fun OpenFinanceMainShell(
                             InsightsScreen(
                                 viewModel = sharedInsightsVm,
                                 onOpenReports = {
-                                    openReportsInSettings = true
+                                    openDataPage = "reports"
                                     navigateTopLevel(OpenFinanceRoute.Settings)
                                 },
                                 onOpenSalarySettings = {
@@ -476,8 +480,11 @@ private fun OpenFinanceMainShell(
                                 viewModel = vm,
                                 dataViewModel = viewModel(factory = factory),
                                 reportsViewModel = viewModel(factory = factory),
-                                openReportsImmediately = openReportsInSettings,
-                                onConsumedReportsShortcut = { openReportsInSettings = false },
+                                openDataPage = openDataPage,
+                                onConsumedDataShortcut = { openDataPage = null },
+                                openSecurityImmediately = openSecurityInSettings,
+                                onConsumedSecurityShortcut = { openSecurityInSettings = false },
+                                onOpenPrivacy = { guide = "privacy" },
                                 openAiConfigImmediately = openAiInSettings,
                                 onConsumedAiShortcut = { openAiInSettings = false },
                                 openSalaryImmediately = openSalaryInSettings,
@@ -485,7 +492,7 @@ private fun OpenFinanceMainShell(
                                 openAccountsImmediately = openAccountsInSettings,
                                 onConsumedAccountsShortcut = { openAccountsInSettings = false },
                                 onOpenAccount = { navController.navigate(OpenFinanceRoute.Account(it)) },
-                                onOpenOnboarding = { showOnboardingGuide = true }
+                                onOpenOnboarding = { guide = "help" }
                             )
                         }
                         composable<OpenFinanceRoute.Account> { entry ->
@@ -508,14 +515,27 @@ private fun OpenFinanceMainShell(
         }
         }
 
-        if (showOnboardingGuide) {
-            com.example.ui.OnboardingIntroDialog(
-                onOpenAccountsOrSettings = { navigateTopLevel(OpenFinanceRoute.Settings) },
-                onComplete = {
-                    showOnboardingGuide = false
-                    onCompleteOnboarding()
-                }
-            )
+        guide?.let { page ->
+            val firstRun = page.startsWith("!")
+            val dataVm: com.example.ui.screens.data.DataViewModel = viewModel(factory = factory)
+            val backups by dataVm.config.collectAsStateWithLifecycle()
+            val guideContext = androidx.compose.ui.platform.LocalContext.current
+            // Its own window, so a screen reader can't wander into the app behind it.
+            com.example.ui.components.StitchFullScreen(onDismiss = { if (!firstRun) guide = null }, secure = aiState.prefs.screenshotBlockingEnabled) {
+                com.example.ui.screens.guide.GuideScreen(
+                    viewModel = viewModel(factory = factory),
+                    backups = backups,
+                    onFolder = { dataVm.useFolder(guideContext, it) },
+                    start = page.removePrefix("!"),
+                    firstRun = firstRun,
+                    actions = com.example.ui.screens.guide.GuideActions(
+                        openData = { openDataPage = it; navigateTopLevel(OpenFinanceRoute.Settings) },
+                        openSecurity = { openSecurityInSettings = true; navigateTopLevel(OpenFinanceRoute.Settings) },
+                        pinChosen = onPinChosen
+                    ),
+                    onClose = { guide = null }
+                )
+            }
         }
 
         if (showAiChat) {

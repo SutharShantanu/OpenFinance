@@ -75,6 +75,12 @@ class OpenFinanceViewModelFactory(
                 scheduler = if (container.isDecoy) null else com.example.platform.schedule.TaskScheduler(container.appContext, container.preferencesRepository),
                 localMcpServer = if (container.isDecoy) null else container.localMcpServer
             ) as T
+            modelClass.isAssignableFrom(com.example.ui.screens.guide.GuideViewModel::class.java) -> com.example.ui.screens.guide.GuideViewModel(
+                repo = container.financeRepository,
+                prefs = container.preferencesRepository,
+                syncMessages = { if (!container.isDecoy) container.syncSmsNow() },
+                refreshWidgets = { if (!container.isDecoy) com.example.platform.widgets.OpenFinanceWidgets.updateAll(container.appContext) }
+            ) as T
             modelClass.isAssignableFrom(com.example.ui.screens.data.ReportsViewModel::class.java) -> com.example.ui.screens.data.ReportsViewModel(container.financeRepository, container.preferencesRepository) as T
             modelClass.isAssignableFrom(DataViewModel::class.java) -> DataViewModel(
                 repo = container.financeRepository,

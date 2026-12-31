@@ -95,6 +95,7 @@ data class InsightsUiState(
     ),
     val healthReport: FinancialHealthReport = FinancialHealthReport(0, "Insufficient data", emptyList(), hasSufficientData = false),
     val intelligence: com.example.domain.engine.FinancialIntelligenceSnapshot? = null,
+    val opportunities: List<com.example.domain.engine.Opportunity> = emptyList(),
     val hasLoadedData: Boolean = false,
     val aiLoading: Boolean = false,
     val aiChat: List<AiChatTurn> = emptyList(),
@@ -382,8 +383,11 @@ class InsightsViewModel(
         pfSnapshotFlow,
         salarySlipsFlow,
         epfoPassbookFlow,
-        repo.netWorthInvestments
+        repo.netWorthInvestments,
+        repo.payslipRecords
     ) { values ->
+        @Suppress("UNCHECKED_CAST")
+        val payslips = values[22] as List<com.example.data.local.entity.PayslipRecordEntity>
         @Suppress("UNCHECKED_CAST")
         val netWorthInvestments = values[21] as List<InvestmentEntity>
         val monthKey = values[0] as String
@@ -472,6 +476,22 @@ class InsightsViewModel(
             personDebts = personDebts
         )
 
+        val intelligence = com.example.domain.engine.FinancialIntelligenceEngine.buildSnapshot(
+            monthKey = monthKey,
+            accounts = accounts,
+            cards = cards,
+            loans = loans,
+            transactions = txs,
+            categories = categories,
+            splits = splits,
+            goals = goals,
+            recurringPayments = recurring,
+            salaryRecords = salaryRecords,
+            investments = netWorthInvestments,
+            personDebts = personDebts,
+            splitup = prefs.splitup
+        )
+
         InsightsUiState(
             selectedMonthKey = monthKey,
             prefs = prefs,
@@ -519,21 +539,8 @@ class InsightsViewModel(
                 recurringPayments = recurring,
                 splitup = prefs.splitup
             ),
-            intelligence = com.example.domain.engine.FinancialIntelligenceEngine.buildSnapshot(
-                monthKey = monthKey,
-                accounts = accounts,
-                cards = cards,
-                loans = loans,
-                transactions = txs,
-                categories = categories,
-                splits = splits,
-                goals = goals,
-                recurringPayments = recurring,
-                salaryRecords = salaryRecords,
-                investments = netWorthInvestments,
-                personDebts = personDebts,
-                splitup = prefs.splitup
-            ),
+            intelligence = intelligence,
+            opportunities = com.example.domain.engine.OpportunityEngine.find(monthKey, accounts, cards, loans, txs, splits, budgets, salaryRecords, payslips, intelligence.unusualSpendingAlerts, now),
             hasLoadedData = true,
             aiLoading = aiLoading,
             aiChat = aiStore.activeTurns,
