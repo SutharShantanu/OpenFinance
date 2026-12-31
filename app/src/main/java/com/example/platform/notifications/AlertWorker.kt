@@ -59,9 +59,11 @@ class AlertWorker(
         if (prefs.notifyBudgetAlerts) {
             val budgets = repo.budgets.first().filter { !it.isDeleted && it.monthKey == monthKey }
             val txById = transactions.filter { !it.isDeleted }.associateBy { it.id }
+            // The same rule as the budget screens, so a split payment gives the same percentage in both.
+            val splits = repo.transactionSplits.first()
             val monthTx = transactions.filter { !it.isDeleted && it.timestampMillis in start..end }
             budgets.forEach { budget ->
-                val spent = AccountingEngine.computeMonthlyBudgetSpentPaise(budget, monthTx, txById)
+                val spent = AccountingEngine.computeMonthlyBudgetSpentPaise(budget, monthTx, txById, splits)
                 val limit = (budget.limitPaise + budget.rolloverCarriedPaise).coerceAtLeast(1L)
                 val pct = ((spent * 100L) / limit).toInt()
                 val crossed = (pct >= 100 && budget.alert100) ||

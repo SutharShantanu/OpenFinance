@@ -5,9 +5,7 @@
 
 package com.example.ui.screens.insights
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -20,16 +18,11 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.TrendingUp
-import androidx.compose.material.icons.filled.AccountBalance
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material.icons.filled.Percent
 import androidx.compose.material.icons.filled.Savings
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -38,7 +31,6 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -51,12 +43,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
-import com.example.core.util.DateUtils
 import com.example.core.util.MoneyFormatter
 import com.example.data.local.entity.AccountEntity
 import com.example.data.local.entity.CompoundingFrequency
@@ -69,286 +59,26 @@ import com.example.ui.components.AmountText
 import com.example.ui.components.BadgeTone
 import com.example.ui.components.ConnectedGroupOption
 import com.example.ui.components.DayBadge
-import com.example.ui.components.EmptyStateCard
 import com.example.ui.components.ExpressiveConnectedButtonGroup
-import com.example.ui.components.ExpressiveSegmentedItem
 import com.example.ui.components.ExpressiveWavyProgressBar
-import com.example.ui.components.NetWorthLineChart
-import com.example.ui.components.OdometerAmountText
 import com.example.ui.components.SectionHeader
 import com.example.ui.components.SummaryList
 import com.example.ui.components.SummaryRow
 import com.example.ui.components.SummaryTone
 import com.example.ui.theme.ExpressiveShapes
 import com.example.ui.theme.ExpressiveTextStyles
-import com.example.ui.theme.ListStyle
 import com.example.ui.theme.LocalFinancialColors
 import com.example.ui.theme.appButtonShapes
 import kotlin.math.roundToInt
-import kotlin.math.roundToLong
 
 @Composable
-internal fun NetWorthAndInvestmentsTab(
-    state: InsightsUiState,
-    onAddInvestment: () -> Unit,
-    onEditInvestment: (InvestmentEntity) -> Unit,
-    onDeleteInvestment: (InvestmentEntity) -> Unit,
-    onImportEpf: () -> Unit,
-    onEditAccountRate: (AccountEntity, Int) -> Unit
-) {
-    val finColors = LocalFinancialColors.current
-    val nw = state.netWorthBreakdown
-    val epfValuations = remember(state.investmentValuations) {
-        state.investmentValuations.filter { it.investment.kind == InvestmentKind.EPF.name }
-    }
-    var rateTarget by remember { mutableStateOf<Pair<AccountEntity, Int>?>(null) }
-
-    LazyColumn(
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(bottom = 96.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
-    ) {
-        item {
-            Card(
-                shape = ExpressiveShapes.CardLarge,
-                colors = CardDefaults.cardColors(
-                    containerColor = MaterialTheme.colorScheme.primaryContainer,
-                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer
-                )
-            ) {
-                Column(
-                    modifier = Modifier.fillMaxWidth().padding(20.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    Text("TOTAL NET WORTH", style = ExpressiveTextStyles.eyebrow)
-                    OdometerAmountText(
-                        paise = nw.netWorthPaise,
-                        masked = state.prefs.hideBalances,
-                        style = MaterialTheme.typography.displaySmallEmphasized,
-                        color = MaterialTheme.colorScheme.onPrimaryContainer
-                    )
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        NetWorthMetricPill("Assets", nw.totalAssetsPaise, finColors.income, state.prefs.hideBalances, Modifier.weight(1f))
-                        NetWorthMetricPill("Cards", nw.cardDebtPaise, finColors.warning, state.prefs.hideBalances, Modifier.weight(1f))
-                        NetWorthMetricPill("Loans + IOUs", nw.loanDebtPaise + nw.borrowedPayablesPaise, finColors.expense, state.prefs.hideBalances, Modifier.weight(1f))
-                    }
-                    if (nw.assetSlices.isNotEmpty() && nw.totalAssetsPaise > 0L) {
-                        val totalPos = nw.assetSlices.sumOf { it.amountPaise }.coerceAtLeast(1L)
-                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Text("ASSET BREAKDOWN", style = ExpressiveTextStyles.eyebrow)
-                            nw.assetSlices.forEach { slice ->
-                                val pct = ((slice.amountPaise * 100.0) / totalPos).roundToInt()
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Text("${slice.label} ($pct%)", style = MaterialTheme.typography.bodySmall)
-                                    AmountText(
-                                        paise = slice.amountPaise,
-                                        masked = state.prefs.hideBalances,
-                                        style = ExpressiveTextStyles.dataSmall,
-                                        compact = true
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
-        item {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text("Investments (EPFO)", style = MaterialTheme.typography.titleMediumEmphasized)
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    if (epfValuations.isEmpty()) {
-                        OutlinedButton(onClick = onImportEpf, shapes = appButtonShapes()) {
-                            Text("Import EPF")
-                        }
-                    }
-                    FilledTonalButton(onClick = onAddInvestment, shapes = appButtonShapes()) {
-                        Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.width(4.dp))
-                        Text("Add")
-                    }
-                }
-            }
-        }
-
-        if (epfValuations.isEmpty()) {
-            item {
-                EmptyStateCard(
-                    icon = Icons.AutoMirrored.Filled.TrendingUp,
-                    title = "No EPFO investment tracked yet",
-                    subtitle = "Track your EPFO / EPF corpus, monthly contributions, and annual compounding.",
-                    primaryActionLabel = "Add EPFO",
-                    onPrimaryAction = onAddInvestment
-                )
-            }
-        } else {
-            if (state.pfPageCounts) item {
-                Text(
-                    "Net worth uses the balance on your Provident fund page. The entries below are kept but not added again.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-            item {
-                Column(verticalArrangement = Arrangement.spacedBy(ListStyle.Segmented.gap)) {
-                    epfValuations.forEachIndexed { idx, v ->
-                        val inv = v.investment
-                        val detailLine = buildList {
-                            add("EPFO")
-                            if (inv.institution.isNotBlank() && !inv.institution.equals("EPFO", ignoreCase = true)) {
-                                add(inv.institution)
-                            }
-                            if (v.annualizedYieldBps > 0) add("%.2f%% p.a.".format(v.annualizedYieldBps / 100.0))
-                            if (v.gainOrAccruedPaise != 0L) {
-                                val sign = if (v.gainOrAccruedPaise > 0) "+" else ""
-                                add("${sign}${MoneyFormatter.formatCompactPaise(v.gainOrAccruedPaise)}")
-                            }
-                            if (v.projectedMaturityPaise != null) {
-                                add("Proj ${MoneyFormatter.formatCompactPaise(v.projectedMaturityPaise)}")
-                            }
-                        }.joinToString(" · ")
-
-                        ExpressiveSegmentedItem(
-                            index = idx,
-                            count = epfValuations.size,
-                            headline = inv.name,
-                            supporting = detailLine,
-                            onClick = { onEditInvestment(inv) },
-                            onLongClick = { onDeleteInvestment(inv) },
-                            trailing = {
-                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                    AmountText(
-                                        paise = v.currentValuePaise,
-                                        masked = state.prefs.hideBalances,
-                                        style = MaterialTheme.typography.titleSmallEmphasized
-                                    )
-                                    IconButton(onClick = { onDeleteInvestment(inv) }) {
-                                        Icon(Icons.Filled.Delete, contentDescription = "Delete investment")
-                                    }
-                                }
-                            }
-                        )
-                    }
-                }
-            }
-        }
-
-        if (state.savingsInterestEstimates.isNotEmpty()) {
-            item {
-                SectionHeader(title = "Bank savings interest (${MoneyFormatter.formatCompactPaise(nw.annualSavingsInterestPaise)}/yr)")
-            }
-            item {
-                Column(verticalArrangement = Arrangement.spacedBy(ListStyle.Segmented.gap)) {
-                    state.savingsInterestEstimates.forEachIndexed { idx, est ->
-                        ExpressiveSegmentedItem(
-                            index = idx,
-                            count = state.savingsInterestEstimates.size,
-                            headline = est.account.name,
-                            supporting = "%.2f%% APY · ~${MoneyFormatter.formatCompactPaise(est.estimatedQuarterlyInterestPaise)}/qtr on ${MoneyFormatter.formatCompactPaise(est.balancePaise)}".format(est.rateBps / 100.0),
-                            onClick = { rateTarget = est.account to est.rateBps },
-                            trailing = {
-                                FilledTonalButton(
-                                    onClick = { rateTarget = est.account to est.rateBps },
-                                    shapes = appButtonShapes()
-                                ) {
-                                    Text("%.2f%%".format(est.rateBps / 100.0))
-                                }
-                            }
-                        )
-                    }
-                }
-            }
-        }
-
-        if (state.netWorthHistory.isNotEmpty()) {
-            item {
-                Card(
-                    shape = ExpressiveShapes.CardLarge,
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)
-                ) {
-                    Column(
-                        modifier = Modifier.padding(18.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        Text("Net worth trajectory", style = MaterialTheme.typography.titleMediumEmphasized)
-                        NetWorthLineChart(
-                            points = state.netWorthHistory,
-                            masked = state.prefs.hideBalances
-                        )
-                    }
-                }
-            }
-        }
-
-        if (state.forecast.isNotEmpty()) {
-            item {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    SectionHeader(title = "3-Month Cash-Flow Forecast")
-                    Column(verticalArrangement = Arrangement.spacedBy(ListStyle.Segmented.gap)) {
-                        state.forecast.forEachIndexed { idx, f ->
-                            ExpressiveSegmentedItem(
-                                index = idx,
-                                count = state.forecast.size,
-                                headline = f.monthLabel,
-                                supporting = "Committed bills & EMIs deducted",
-                                trailing = {
-                                    AmountText(
-                                        paise = f.projectedNetCashFlowPaise,
-                                        masked = state.prefs.hideBalances,
-                                        showPlusForPositive = true,
-                                        style = MaterialTheme.typography.titleSmallEmphasized
-                                    )
-                                }
-                            )
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-    rateTarget?.let { (acct, curBps) ->
-        var rateInput by remember(acct.id) { mutableStateOf("%.2f".format(curBps / 100.0)) }
-        AlertDialog(
-            onDismissRequest = { rateTarget = null },
-            shape = ExpressiveShapes.Dialog,
-            title = { Text("Savings Interest Rate · ${acct.name}") },
-            text = {
-                OutlinedTextField(
-                    value = rateInput,
-                    onValueChange = { rateInput = it },
-                    label = { Text("Annual rate (% p.a.)") },
-                    singleLine = true,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                    modifier = Modifier.fillMaxWidth()
-                )
-            },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        val bps = ((rateInput.toDoubleOrNull() ?: 3.0) * 100.0).roundToInt()
-                        onEditAccountRate(acct, bps)
-                        rateTarget = null
-                    },
-                    shapes = appButtonShapes()
-                ) { Text("Save rate") }
-            },
-            dismissButton = {
-                OutlinedButton(onClick = { rateTarget = null }, shapes = appButtonShapes()) { Text("Cancel") }
-            }
-        )
+internal fun SavingsRateDialog(target: com.example.domain.engine.AccountInterestEstimate, onSave: (AccountEntity, Int) -> Unit, onDismiss: () -> Unit) {
+    var rate by remember(target.account.id) { mutableStateOf("%.2f".format(java.util.Locale.US, target.rateBps / 100.0)) }
+    val bps = rate.toBigDecimalOrNull()?.takeIf { it.signum() >= 0 && it < java.math.BigDecimal(100) }?.movePointRight(2)?.toInt()
+    com.example.ui.components.StitchFormSheet("Savings interest", onDismiss) {
+        com.example.ui.components.StitchFormField("Rate for ${target.account.name} (% a year)", rate, { rate = it }, testTag = "interest_rate", keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal))
+        if (bps == null) Text("Enter a rate from 0 to 99.99.", style = com.example.ui.components.StitchTextStyles.bodySm, color = MaterialTheme.colorScheme.error)
+        com.example.ui.screens.data.MainButton("Save rate", "form_save", enabled = bps != null) { onSave(target.account, bps!!) }
     }
 }
 

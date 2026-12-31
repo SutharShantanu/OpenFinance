@@ -1205,7 +1205,8 @@ class FinanceRepository(
         goal: SavingsGoalEntity,
         amountPaise: Long,
         accountId: String?,
-        notes: String
+        notes: String,
+        timestampMillis: Long = System.currentTimeMillis()
     ) = runInTransaction {
         val validation = com.example.domain.engine.LedgerValidator.validateGoalContribution(amountPaise)
         require(validation is com.example.domain.engine.LedgerValidationResult.Valid) {
@@ -1214,6 +1215,7 @@ class FinanceRepository(
         val contribution = GoalContributionEntity(
             goalId = goal.id,
             amountPaise = amountPaise,
+            timestampMillis = timestampMillis,
             accountId = accountId,
             notes = notes
         )
@@ -1327,7 +1329,8 @@ class FinanceRepository(
         principalPaise: Long,
         interestOrFeePaise: Long = 0L,
         accountId: String? = null,
-        nowMillis: Long = System.currentTimeMillis()
+        nowMillis: Long = System.currentTimeMillis(),
+        note: String = ""
     ) = runInTransaction {
         val live = dao.getPersonDebtsOnce().firstOrNull { it.id == debt.id && !it.isDeleted }
             ?: throw IllegalArgumentException("IOU record not found.")
@@ -1347,7 +1350,9 @@ class FinanceRepository(
                     paymentMethod = PaymentMethod.UPI.name,
                     source = TransactionSource.MANUAL.name,
                     status = TransactionStatus.CONFIRMED.name,
-                    isReviewed = true
+                    isReviewed = true,
+                    notes = note,
+                    paymentTarget = "iou:${live.id}"
                 )
             )
         }
@@ -1364,7 +1369,9 @@ class FinanceRepository(
                     paymentMethod = PaymentMethod.UPI.name,
                     source = TransactionSource.MANUAL.name,
                     status = TransactionStatus.CONFIRMED.name,
-                    isReviewed = true
+                    isReviewed = true,
+                    notes = note,
+                    paymentTarget = "iou:${live.id}"
                 )
             )
         }

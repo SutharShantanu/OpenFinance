@@ -61,7 +61,6 @@ import com.example.ui.theme.MoneyFontFamily
 import com.example.ui.theme.appButtonShapes
 import java.text.SimpleDateFormat
 import java.util.Date
-import java.util.Locale
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -77,7 +76,8 @@ internal fun CardStatementDetailSheet(
     onDismiss: () -> Unit
 ) {
     fun money(p: Long) = if (masked) "••••" else MoneyFormatter.formatPaise(p)
-    val monthFmt = remember { SimpleDateFormat("MMMM yyyy", Locale.getDefault()) }
+    val locale = androidx.compose.ui.platform.LocalConfiguration.current.locales[0]
+    val monthFmt = remember(locale) { SimpleDateFormat("MMMM yyyy", locale) }
     val monthLabel = monthFmt.format(Date(statement.statementDateMillis))
 
     ModalBottomSheet(onDismissRequest = onDismiss) {
@@ -92,7 +92,7 @@ internal fun CardStatementDetailSheet(
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(
-                    "STATEMENT · ••$last4 · ${monthLabel.uppercase(Locale.getDefault())}",
+                    "STATEMENT · ••$last4 · ${monthLabel.uppercase(locale)}",
                     style = ExpressiveTextStyles.eyebrow,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -185,9 +185,10 @@ internal fun CardStatementHistorySheet(
     onDismiss: () -> Unit
 ) {
     fun money(p: Long) = if (masked) "••••" else MoneyFormatter.formatPaise(p)
-    val monthFmt = remember { SimpleDateFormat("MMMM yyyy", Locale.getDefault()) }
-    val shortMonthFmt = remember { SimpleDateFormat("MMM", Locale.getDefault()) }
-    val shortYearFmt = remember { SimpleDateFormat("yy", Locale.getDefault()) }
+    val locale = androidx.compose.ui.platform.LocalConfiguration.current.locales[0]
+    val monthFmt = remember(locale) { SimpleDateFormat("MMMM yyyy", locale) }
+    val shortMonthFmt = remember(locale) { SimpleDateFormat("MMM", locale) }
+    val shortYearFmt = remember(locale) { SimpleDateFormat("yy", locale) }
     val avgPaise = remember(statements) {
         if (statements.isEmpty()) 0L else statements.sumOf { it.totalDuePaise } / statements.size
     }
@@ -297,7 +298,7 @@ internal fun CardStatementHistorySheet(
                                         verticalArrangement = Arrangement.Center
                                     ) {
                                         Text(
-                                            shortMonthFmt.format(dateObj).uppercase(Locale.getDefault()),
+                                            shortMonthFmt.format(dateObj).uppercase(locale),
                                             style = MaterialTheme.typography.labelSmall,
                                             fontFamily = MoneyFontFamily,
                                             fontWeight = FontWeight.Bold,

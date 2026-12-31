@@ -50,6 +50,9 @@ data class CalendarEventUi(
     val sourceId: String? = null
 )
 
+/** What all budgets of a month allowed and what was spent against them. */
+data class BudgetMonthUi(val monthKey: String, val spentPaise: Long, val limitPaise: Long)
+
 data class PlanningUiState(
     val selectedMonthKey: String = DateUtils.currentMonthKey(),
     val prefs: UserPreferences = UserPreferences(),
@@ -70,7 +73,9 @@ data class PlanningUiState(
     val detectedRecurring: List<DetectedRecurringCandidate> = emptyList(),
     val subscriptionPriceAlerts: List<SubscriptionPriceAlert> = emptyList(),
     val monthTransactions: List<TransactionEntity> = emptyList(),
-    val splits: List<TransactionSplitEntity> = emptyList()
+    val splits: List<TransactionSplitEntity> = emptyList(),
+    /** Months with a budget up to this one, newest first. */
+    val budgetHistory: List<BudgetMonthUi> = emptyList()
 )
 
 class PlanningViewModel(
@@ -123,10 +128,18 @@ class PlanningViewModel(
         val (start, end) = DateUtils.monthBounds(monthKey)
         val monthTx = txs.filter { it.timestampMillis in start..end }
         val txById = txs.filter { !it.isDeleted }.associateBy { it.id }
-        val budgetUi = budgets.filter { it.monthKey == monthKey }.map { b ->
-            val spent = AccountingEngine.computeMonthlyBudgetSpentPaise(b, monthTx, txById, splits)
+        fun progress(b: BudgetEntity, inMonth: List<TransactionEntity>): BudgetProgressUi {
+            val spent = AccountingEngine.computeMonthlyBudgetSpentPaise(b, inMonth, txById, splits)
             val limit = (b.limitPaise + b.rolloverCarriedPaise).coerceAtLeast(1L)
-            BudgetProgressUi(b, spent, limit, ((spent * 100L) / limit).toInt())
+            return BudgetProgressUi(b, spent, limit, ((spent * 100L) / limit).toInt())
+        }
+        val budgetUi = budgets.filter { it.monthKey == monthKey }.map { progress(it, monthTx) }
+        val thisMonth = DateUtils.currentMonthKey()
+        val budgetHistory = budgets.filter { it.monthKey <= thisMonth }.groupBy { it.monthKey }.toSortedMap(reverseOrder()).entries.take(12).map { (month, own) ->
+            val (from, to) = DateUtils.monthBounds(month)
+            val inMonth = txs.filter { it.timestampMillis in from..to }
+            val (spent, limit) = budgetTotals(own.map { progress(it, inMonth) })
+            BudgetMonthUi(month, spent, limit)
         }
 
         val cardSummaries = cards.map { AccountingEngine.computeCreditCardSummary(it, txs) }
@@ -244,7 +257,8 @@ class PlanningViewModel(
             detectedRecurring = detectedRecurring,
             subscriptionPriceAlerts = priceAlerts,
             monthTransactions = monthTx,
-            splits = splits
+            splits = splits,
+            budgetHistory = budgetHistory
         )
     }.stateIn(
         scope = viewModelScope,
@@ -397,8 +411,12 @@ class PlanningViewModel(
         viewModelScope.launch { repo.saveSavingsGoal(goal) }
     }
 
-    fun addGoalContribution(goal: SavingsGoalEntity, amountPaise: Long, accountId: String?, notes: String) {
-        viewModelScope.launch { repo.addGoalContribution(goal, amountPaise, accountId, notes) }
+    fun setBudgetAlerts(on: Boolean) {
+        viewModelScope.launch { prefsRepo.updateNotificationSetting(budget = on) }
+    }
+
+    fun addGoalContribution(goal: SavingsGoalEntity, amountPaise: Long, accountId: String?, notes: String, dateMillis: Long = System.currentTimeMillis()) {
+        viewModelScope.launch { repo.addGoalContribution(goal, amountPaise, accountId, notes, dateMillis) }
     }
 
     fun withdrawGoalContribution(goal: SavingsGoalEntity, amountPaise: Long, accountId: String?, notes: String) {

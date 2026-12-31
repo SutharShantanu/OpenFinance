@@ -44,14 +44,21 @@ import com.example.ui.components.StitchUnderlineTabs
 import com.example.ui.theme.LocalFinancialColors
 import java.util.Locale
 
-internal enum class InsightsSection(val title: String) {
-    REPORTS("Cash flow & reports"),
-    CATEGORIES("Spending by category"),
-    NET_WORTH("Net worth"),
-    TAX("Tax planner"),
-    CAREER("Income & savings"),
-    HEALTH("Financial health"),
-    OPPORTUNITIES("Opportunities")
+private val TITLES = mapOf(
+    "cash" to "Cash flow", "cashHistory" to "Cash flow history", "year" to "Year in review", "spending" to "Spending", "categories" to "Categories", "merchants" to "Merchants", "unusual" to "Top & unusual",
+    "savings" to "Savings analytics", "worth" to "Net worth", "worthHistory" to "Net worth history", "assets" to "Assets & liabilities", "interest" to "Savings interest", "health" to "Financial health",
+    "healthDetails" to "Health breakdown", "debt" to "Debt & commitments", "utilization" to "Credit utilization", "repayment" to "Loan repayment", "exports" to "Reports & exports", "tax" to "Tax planner",
+    "career" to "Income & savings", "opportunities" to "Opportunities"
+)
+
+/** Pages are "name" or "name:id". */
+internal fun insightsTitle(page: String, state: InsightsUiState): String = page.substringAfter(':', "").let { arg ->
+    when (page.substringBefore(':')) {
+        "month" -> "${DateUtils.formatMonthLabel(arg).substringBefore(' ')} cash flow"
+        "category" -> state.categories.firstOrNull { it.id == arg.substringBefore('@') }?.name ?: "Uncategorized"
+        "holding" -> "Holdings detail"
+        else -> TITLES[page.substringBefore(':')] ?: "Insights"
+    }
 }
 
 /** Savings as a share of income over [months]; null without income. Negative when more was spent than earned. */
@@ -75,8 +82,7 @@ internal fun monthsIntoFinancialYear(monthKey: String): Int = (monthKey.takeLast
 internal fun InsightsHub(
     state: InsightsUiState,
     onShiftMonth: (Int) -> Unit,
-    onOpen: (InsightsSection) -> Unit,
-    onOpenPlanning: () -> Unit,
+    onOpen: (String) -> Unit,
     onOpenSalary: () -> Unit
 ) {
     var range by rememberSaveable { mutableIntStateOf(0) }
@@ -136,7 +142,7 @@ internal fun InsightsHub(
             StitchTonalBand(
                 modifier = Modifier
                     .clip(RoundedCornerShape(20.dp))
-                    .clickable(role = Role.Button) { onOpen(InsightsSection.NET_WORTH) }
+                    .clickable(role = Role.Button) { onOpen("worth") }
             ) {
                 Column(modifier = Modifier.padding(24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Text("Total net worth", style = StitchTextStyles.labelMd, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -161,7 +167,7 @@ internal fun InsightsHub(
 
         item {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                StitchSectionHeader("Cash flow", actionLabel = "Full analysis", onActionClick = { onOpen(InsightsSection.REPORTS) })
+                StitchSectionHeader("Cash flow", actionLabel = "Full analysis", onActionClick = { onOpen("cash") })
                 StitchHairline()
                 Row(modifier = Modifier.fillMaxWidth()) {
                     Figure("Income", months.sumOf { it.incomePaise }, masked, Modifier.weight(1f), fin.income)
@@ -190,7 +196,7 @@ internal fun InsightsHub(
 
         item {
             Column {
-                StitchSectionHeader("Where it went", actionLabel = "Spending", onActionClick = { onOpen(InsightsSection.CATEGORIES) })
+                StitchSectionHeader("Where it went", actionLabel = "Spending", onActionClick = { onOpen("spending") })
                 StitchHairline()
                 if (state.categoryBreakdown.isEmpty()) {
                     Text(
@@ -207,7 +213,7 @@ internal fun InsightsHub(
                         supporting = "${c.sharePercent}% of $monthName spending",
                         leading = { StitchDot(Color(c.colorHex)) },
                         trailing = { StitchAmount(c.amountPaise, masked) },
-                        onClick = { onOpen(InsightsSection.CATEGORIES) },
+                        onClick = { onOpen("category:${c.categoryId.orEmpty()}") },
                         showBottomDivider = true
                     )
                 }
@@ -220,24 +226,24 @@ internal fun InsightsHub(
                 StitchHairline()
                 val health = state.healthReport
                 StitchListRow(
-                    title = InsightsSection.HEALTH.title,
+                    title = "Financial health",
                     supporting = if (health.hasSufficientData) health.gradeLabel else "Needs a little more history",
-                    onClick = { onOpen(InsightsSection.HEALTH) },
+                    onClick = { onOpen("health") },
                     trailing = {
                         if (health.hasSufficientData) Text("${health.overallScore} / 100", style = StitchTextStyles.monoMd, color = fin.income)
                         else StitchChevron()
                     },
                     showBottomDivider = true
                 )
-                ModuleRow(InsightsSection.OPPORTUNITIES.title, state.opportunities.size.let { if (it == 0) "Nothing needs a look this month" else "$it worth reviewing" }) { onOpen(InsightsSection.OPPORTUNITIES) }
-                ModuleRow(InsightsSection.CAREER.title, "Salary growth, PF and take-home") { onOpen(InsightsSection.CAREER) }
+                ModuleRow("Opportunities", state.opportunities.size.let { if (it == 0) "Nothing needs a look this month" else "$it worth reviewing" }) { onOpen("opportunities") }
+                ModuleRow("Savings analytics", "Savings rate and goal progress") { onOpen("savings") }
+                ModuleRow("Income & savings", "Salary growth, PF and take-home") { onOpen("career") }
                 ModuleRow(
                     "Debt & commitments",
-                    state.intelligence?.let { "${it.debtSummary.cardUtilizationBps / 100}% card usage · Loans and bills" } ?: "Cards, loans and bills",
-                    onOpenPlanning
-                )
-                ModuleRow(InsightsSection.TAX.title, "Old and new regime compared") { onOpen(InsightsSection.TAX) }
-                ModuleRow("Reports & exports", "PDF statements, CSV and JSON") { onOpen(InsightsSection.REPORTS) }
+                    state.intelligence?.let { "${it.debtSummary.cardUtilizationBps / 100}% card usage · Loans and bills" } ?: "Cards, loans and bills"
+                ) { onOpen("debt") }
+                ModuleRow("Tax planner", "Old and new regime compared") { onOpen("tax") }
+                ModuleRow("Reports & exports", "PDF statements, CSV and JSON") { onOpen("exports") }
                 ModuleRow("Annual summary · FY $fy", "Salary, payslips and EPF", onOpenSalary)
             }
         }

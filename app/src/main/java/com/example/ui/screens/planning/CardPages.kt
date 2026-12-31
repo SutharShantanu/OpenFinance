@@ -169,6 +169,8 @@ internal fun CardDetailPage(
     state: PlanningUiState,
     transactions: List<TransactionEntity>,
     onPay: () -> Unit,
+    onActivity: () -> Unit,
+    onBilling: () -> Unit,
     onOpenLoan: (String) -> Unit,
     onArchive: () -> Unit
 ) {
@@ -230,6 +232,8 @@ internal fun CardDetailPage(
                     "Next statement",
                     DateUtils.formatShortDate(DateUtils.nextOccurrenceForDayOfMonth(card.billingDayOfMonth, System.currentTimeMillis()))
                 )
+                StitchListRow("Statements & billing", supporting = "This bill, its period and earlier ones", onClick = onBilling, trailing = { StitchChevron() }, showBottomDivider = true)
+                StitchListRow("Activity & payments", supporting = "All purchases, bill payments and EMIs", onClick = onActivity, trailing = { StitchChevron() }, showBottomDivider = true)
             }
         }
         if (emis.isNotEmpty()) {

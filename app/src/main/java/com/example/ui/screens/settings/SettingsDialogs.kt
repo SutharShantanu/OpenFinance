@@ -1,12 +1,9 @@
 package com.example.ui.screens.settings
 
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.size
-import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.platform.testTag
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
@@ -16,7 +13,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ExpandMore
@@ -31,12 +27,10 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -48,7 +42,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import kotlinx.coroutines.launch
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -56,14 +49,9 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
-import com.example.core.util.MoneyFormatter
-import com.example.data.local.entity.AccountEntity
-import com.example.data.local.entity.AccountType
-import com.example.data.local.entity.BalanceProvenance
 import com.example.data.preferences.AiProviderType
 import com.example.data.preferences.UserPreferences
 import com.example.ui.theme.ExpressiveShapes
@@ -433,56 +421,3 @@ fun PassphraseDialog(
         }
     )
 }
-
-@Composable
-fun SetPinDialog(
-    hasExistingPin: Boolean,
-    title: String = "Choose a ${com.example.ui.PIN_LENGTH}-digit PIN",
-    subtitle: String = "You'll enter it to open OpenFinance.",
-    disableLabel: String = "Turn off app lock",
-    onSetPin: (String?) -> Unit,
-    onDismiss: () -> Unit
-) {
-    var first by remember { mutableStateOf<String?>(null) }
-    var pin by remember { mutableStateOf("") }
-    var errorMsg by remember { mutableStateOf<String?>(null) }
-
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        shape = ExpressiveShapes.CardLarge,
-        title = { Text(if (first == null) title else "Confirm your PIN") },
-        text = {
-            Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text(
-                    errorMsg ?: if (first == null) subtitle else "Enter the same PIN again.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = if (errorMsg != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                com.example.ui.PinBoxes(
-                    pin = pin,
-                    onPinChange = { pin = it; errorMsg = null },
-                    isError = errorMsg != null,
-                    resetKey = first,
-                    onComplete = { entered ->
-                        val chosen = first
-                        when {
-                            chosen == null -> { first = entered; pin = "" }
-                            chosen == entered -> { onSetPin(entered); onDismiss() }
-                            else -> { first = null; pin = ""; errorMsg = "PINs didn't match. Start again." }
-                        }
-                    }
-                )
-            }
-        },
-        confirmButton = {
-            if (hasExistingPin) {
-                TextButton(onClick = { onSetPin(null); onDismiss() }) { Text(disableLabel) }
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss, modifier = Modifier.minimumInteractiveComponentSize()) { Text("Cancel") }
-        }
-    )
-}
-
-/** 4 PIN boxes typed with the system number keyboard (OTP style); focused on open. */

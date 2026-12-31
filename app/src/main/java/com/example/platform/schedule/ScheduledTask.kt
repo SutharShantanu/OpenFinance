@@ -22,6 +22,7 @@ import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 
 /** Everything the app does in the background once a day, at a time the user can change. */
 enum class ScheduledTask(
@@ -70,6 +71,13 @@ class TaskScheduler(private val context: Context, private val prefs: UserPrefere
             manager.cancelUniqueWork(it.oldName) // replaced by tasks with a fixed time
             if (it.name !in p.tasksOff) enqueue(it, p.minutesFor(it), ExistingPeriodicWorkPolicy.KEEP)
         }
+    }
+
+    /** After a time zone change: the chosen time means local time. A run that is already due stays due. */
+    suspend fun moveToLocalTime() {
+        val p = prefs.preferences.first()
+        status().first().filter { it.state == TaskState.SCHEDULED && it.task.name !in p.tasksOff }
+            .forEach { enqueue(it.task, p.minutesFor(it.task), ExistingPeriodicWorkPolicy.UPDATE) }
     }
 
     suspend fun setEnabled(task: ScheduledTask, enabled: Boolean) {
@@ -132,6 +140,23 @@ class TaskScheduler(private val context: Context, private val prefs: UserPrefere
                 else -> TaskState.SCHEDULED
             }
             return TaskStatus(task, state, next)
+        }
+    }
+}
+
+/** Keeps "daily at 9:00" at nine o'clock where the phone is. */
+class TimeZoneReceiver : android.content.BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: android.content.Intent) {
+        if (intent.action != android.content.Intent.ACTION_TIMEZONE_CHANGED) return
+        val app = context.applicationContext as? com.example.OpenFinanceApp ?: return
+        val done = goAsync()
+        app.appScope.launch {
+            try {
+                runCatching { TaskScheduler(app, app.container.preferencesRepository).moveToLocalTime() }
+                    .onFailure { android.util.Log.w("OpenFinance", "Could not move daily tasks to the new time zone", it) }
+            } finally {
+                done.finish()
+            }
         }
     }
 }

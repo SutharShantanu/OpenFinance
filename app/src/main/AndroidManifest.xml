@@ -61,6 +61,15 @@
             </intent-filter>
         </service>
 
+        <!-- Daily tasks run at a local time. Exempt from the implicit broadcast limits; only the system can send it. -->
+        <receiver
+            android:name=".platform.schedule.TimeZoneReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.TIMEZONE_CHANGED" />
+            </intent-filter>
+        </receiver>
+
         <receiver
             android:name=".platform.detection.BankSmsReceiver"
             android:exported="true"

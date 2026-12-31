@@ -4,12 +4,8 @@ import android.app.Application
 import android.content.Context
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.semantics.SemanticsActions
-import androidx.compose.ui.semantics.SemanticsProperties
-import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasScrollToNodeAction
 import androidx.compose.ui.test.hasTestTag
@@ -182,18 +178,9 @@ class GuideScreensTest {
             }
         }
         val problems = mutableListOf<String>()
-        val clickable = SemanticsMatcher.keyIsDefined(SemanticsActions.OnClick)
         for (scale in listOf(1f, 1.3f, 1.75f)) for (name in pages) {
             page = name to scale; rule.waitForIdle()
-            val nodes = rule.onAllNodes(clickable).fetchSemanticsNodes()
-            if (rule.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading)).fetchSemanticsNodes().isEmpty()) problems += "$name@$scale has no heading"
-            nodes.forEach { n ->
-                val label = n.config.getOrNull(SemanticsProperties.Text)?.joinToString { it.text }.orEmpty() + n.config.getOrNull(SemanticsProperties.ContentDescription)?.joinToString().orEmpty() + n.config.getOrNull(SemanticsProperties.EditableText)?.text.orEmpty()
-                val minimum = 47.5f * rule.density.density
-                if (label.isBlank()) problems += "$name@$scale unnamed control"
-                // A control cut by the edge of the list is still tall enough once scrolled in.
-                if (n.size.height < minimum) problems += "$name@$scale '$label' is ${n.size.height / rule.density.density}dp"
-            }
+            problems += rule.pageProblems("$name@$scale")
         }
         assertEquals(problems.distinct().joinToString("\n"), 0, problems.size)
     }

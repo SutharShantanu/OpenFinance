@@ -47,10 +47,10 @@ internal fun PrivacyPage(s: GuideState, go: (String) -> Unit, onSecurity: () -> 
 }
 
 @Composable
-internal fun PrivacyPreferencesPage(go: (String) -> Unit, onDiagnostics: () -> Unit, s: GuideState, onHideAmounts: (Boolean) -> Unit) = GuidePage("guide_privacy_prefs") {
+internal fun PrivacyPreferencesPage(go: (String) -> Unit, onDiagnostics: () -> Unit, s: GuideState) = GuidePage("guide_privacy_prefs") {
     item { StitchGroupLabel("In OpenFinance") }
     item { LinkRow("Sensitive content protection", "Screenshots, recents and hidden balances", "prefs_sensitive") { go("sensitive") } }
-    item { TickRow("Hide amounts in notifications", "Reminders say what is due, with dots instead of rupees", s.prefs.hideNotificationAmounts, "prefs_notifications", onChange = onHideAmounts) }
+    item { LinkRow("Notification privacy", if (s.prefs.hideNotificationAmounts) "Amounts are hidden" else "Amounts are shown", "prefs_notifications") { go("notifyPrivacy") } }
     item { LinkRow("Data collection & diagnostics", "Nothing is collected. See what is stored", "prefs_diagnostics", onDiagnostics) }
 }
 

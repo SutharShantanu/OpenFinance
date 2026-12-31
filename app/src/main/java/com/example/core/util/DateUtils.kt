@@ -97,6 +97,12 @@ object DateUtils {
         }
     }
 
+    /** Midnight at the start of the local day that holds [millis]. */
+    fun startOfDay(millis: Long): Long = Calendar.getInstance().apply {
+        timeInMillis = millis
+        set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0); set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
+    }.timeInMillis
+
     fun nextOccurrenceForDayOfMonth(dayOfMonth: Int, nowMillis: Long = System.currentTimeMillis()): Long {
         val cal = Calendar.getInstance().apply {
             timeInMillis = nowMillis

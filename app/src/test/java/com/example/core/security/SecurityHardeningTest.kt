@@ -12,6 +12,7 @@ import java.io.InputStreamReader
 import java.net.InetAddress
 import java.net.ServerSocket
 import kotlin.concurrent.thread
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -56,6 +57,18 @@ class SecurityHardeningTest {
         } finally {
             prefsRepo.setAppLockPin(null)
         }
+    }
+
+    @Test
+    fun removingThePinAlsoTurnsOffFingerprintUnlock(): Unit = runBlocking {
+        val prefsRepo = UserPreferencesRepository(context(), isDecoy = false)
+        prefsRepo.setAppLockPin("1357")
+        prefsRepo.setBiometricEnabled(true)
+        prefsRepo.setAppLockPin("2468")
+        assertTrue("changing the PIN keeps it", prefsRepo.preferences.first().biometricEnabled)
+        prefsRepo.setAppLockPin(null)
+        prefsRepo.setAppLockPin("1357")
+        try { assertEquals(false, prefsRepo.preferences.first().biometricEnabled) } finally { prefsRepo.setAppLockPin(null) }
     }
 
     @Test

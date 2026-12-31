@@ -26,10 +26,10 @@ Still open. The checks above have to be repeated on the final build:
 - [ ] Encrypted backup, wiped app, restore on a minified build (passes on a debug build: 80 of 80 records, 1 document)
 - [ ] Restore of a backup made on another phone
 - [ ] Google Drive payslip import with a real account
-- [ ] TalkBack speech on every screen. Focus start and reading order of the introduction were checked on 2026-12-31; a spoken walk needs a person
+- [ ] TalkBack on every screen. 14 screens were walked with speech in Sprint 11; the rest, and a trial by a daily user, are open
 - [ ] Backup folder access withdrawn in Android settings on a device (simulated in tests)
 - [ ] Repeat the checks above on a minified build that includes Sprint 10
-- [ ] Two old lint errors in `CardStatementsSheets.kt` stop `lintDebug`
+- [x] `lintDebug` has no errors since Sprint 11 (105 warnings, 14 hints)
 - [ ] On-screen keyboard on every form, tablet layout and large text for the screens not listed as checked in the sprint reports. Bottom navigation labels are fixed at 175% text
 - [ ] Release signing key
 

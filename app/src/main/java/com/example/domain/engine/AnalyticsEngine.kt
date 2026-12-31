@@ -34,7 +34,8 @@ data class NetWorthPoint(
     val label: String,
     val assetsPaise: Long,
     val liabilitiesPaise: Long,
-    val netWorthPaise: Long
+    val netWorthPaise: Long,
+    val monthKey: String = ""
 )
 
 data class CashFlowForecastItem(
@@ -82,6 +83,7 @@ object AnalyticsEngine {
         for (tx in transactions) {
             if (tx.isDeleted || tx.status != TransactionStatus.CONFIRMED.name) continue
             if (tx.timestampMillis !in start..end) continue
+            if (tx.categoryId in AccountingEngine.TRANSFER_ONLY_CATEGORIES) continue // as in the monthly cash flow
             if (tx.type == TransactionType.EXPENSE.name) {
                 val day = DateUtils.dayOfMonth(tx.timestampMillis).coerceIn(1, daysCount)
                 dailyTotals[day] += tx.amountPaise
@@ -105,6 +107,7 @@ object AnalyticsEngine {
         for (tx in transactions) {
             if (tx.isDeleted || tx.status != TransactionStatus.CONFIRMED.name) continue
             if (tx.timestampMillis !in start..end) continue
+            if (tx.categoryId in AccountingEngine.TRANSFER_ONLY_CATEGORIES) continue // as in the monthly cash flow
             if (tx.type == TransactionType.EXPENSE.name) {
                 for ((catId, amt) in AccountingEngine.expenseAllocations(tx, splitsByTxId)) {
                     totals[catId] = (totals[catId] ?: 0L) + amt
@@ -114,6 +117,7 @@ object AnalyticsEngine {
         for (tx in transactions) {
             if (tx.isDeleted || tx.status != TransactionStatus.CONFIRMED.name) continue
             if (tx.timestampMillis !in start..end) continue
+            if (tx.categoryId in AccountingEngine.TRANSFER_ONLY_CATEGORIES) continue // as in the monthly cash flow
             if (tx.type == TransactionType.REFUND.name) {
                 val targetCat = AccountingEngine.effectiveRefundCategoryId(tx, txById)
                 val existing = totals[targetCat]
@@ -147,6 +151,7 @@ object AnalyticsEngine {
         for (tx in transactions) {
             if (tx.isDeleted || tx.status != TransactionStatus.CONFIRMED.name) continue
             if (tx.timestampMillis !in start..end) continue
+            if (tx.categoryId in AccountingEngine.TRANSFER_ONLY_CATEGORIES) continue // as in the monthly cash flow
             if (tx.type != TransactionType.EXPENSE.name) continue
             val method = runCatching { PaymentMethod.valueOf(tx.paymentMethod) }
                 .getOrDefault(PaymentMethod.OTHER)
@@ -178,7 +183,8 @@ object AnalyticsEngine {
         transactions: List<TransactionEntity>,
         investments: List<com.example.data.local.entity.InvestmentEntity> = emptyList(),
         personDebts: List<com.example.data.local.entity.PersonDebtEntity> = emptyList(),
-        splitup: SplitupTotals = SplitupTotals()
+        splitup: SplitupTotals = SplitupTotals(),
+        nowMillis: Long = System.currentTimeMillis()
     ): List<NetWorthPoint> {
         val currentSnapshot = InvestmentEngine.computeNetWorthBreakdown(
             accounts = accounts,
@@ -194,6 +200,12 @@ object AnalyticsEngine {
         val points = mutableListOf<NetWorthPoint>()
         var rollingAssets = currentSnapshot.totalAssetsPaise
         val liabilities = currentSnapshot.totalLiabilitiesPaise
+        // The snapshot is today's. Looking at an earlier month, everything since then comes off first.
+        var later = DateUtils.currentMonthKey(nowMillis)
+        while (later > anchorMonthKey) {
+            rollingAssets = max(0L, rollingAssets - AccountingEngine.computeMonthlyCashFlow(later, transactions).savingsPaise)
+            later = DateUtils.shiftMonthKey(later, -1)
+        }
 
         for (i in 0 until monthsCount) {
             val key = DateUtils.shiftMonthKey(anchorMonthKey, -i)
@@ -202,7 +214,8 @@ object AnalyticsEngine {
                     label = DateUtils.formatShortMonth(key).substringBefore(" "),
                     assetsPaise = rollingAssets,
                     liabilitiesPaise = liabilities,
-                    netWorthPaise = rollingAssets - liabilities
+                    netWorthPaise = rollingAssets - liabilities,
+                    monthKey = key
                 )
             )
             val flow = AccountingEngine.computeMonthlyCashFlow(key, transactions)

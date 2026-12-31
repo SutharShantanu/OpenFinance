@@ -903,6 +903,9 @@ class SettingsViewModel(
         }
     }
 
+    fun setAutoLockSeconds(seconds: Int) { viewModelScope.launch { prefsRepo.setAutoLockSeconds(seconds) } }
+    fun setHideNotificationAmounts(on: Boolean) { viewModelScope.launch { prefsRepo.setHideNotificationAmounts(on) } }
+
     fun setAppPin(pin: String?) {
         viewModelScope.launch {
             prefsRepo.setAppLockPin(pin)

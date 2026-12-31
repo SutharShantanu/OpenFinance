@@ -37,14 +37,17 @@ import com.example.platform.backup.BackupConfig
 import com.example.platform.notifications.AlertNotificationHelper
 import com.example.ui.components.StitchSubHeader
 import com.example.ui.components.StitchTextAction
-import com.example.ui.screens.settings.SetPinDialog
+import com.example.ui.screens.security.NotificationPrivacyPage
+import com.example.ui.screens.security.PinSetupPage
+import com.example.ui.screens.security.canUseFingerprint
+import com.example.ui.screens.security.findActivity
 import com.example.ui.screens.settings.SmsConsentDialog
 
 private val TITLES = mapOf(
     "welcome" to "OpenFinance", "how" to "How OpenFinance works", "visibility" to "Complete visibility", "private" to "Privacy by design", "ready" to "Ready to configure",
     "setup" to "Initial setup", "personal" to "Personal preferences", "currency" to "Currency & locale", "financial" to "Financial preferences", "summary" to "Setup summary",
     "local" to "Local-first setup", "offline" to "Offline capabilities", "start" to "Starting data", "account" to "Add your first account", "entry" to "Record first transaction",
-    "budget" to "First budget", "goal" to "First savings goal", "lock" to "App lock", "complete" to "Setup complete", "dashboard" to "OpenFinance",
+    "budget" to "First budget", "goal" to "First savings goal", "lock" to "App lock", "pin" to "Create app PIN", "notifyPrivacy" to "Notification privacy", "complete" to "Setup complete", "dashboard" to "OpenFinance",
     "checklist" to "Getting started checklist", "progress" to "Setup progress", "resume" to "Resume setup", "help" to "Help & getting started", "terms" to "Financial terminology",
     "storage" to "Data storage explained", "privacy" to "Privacy & security", "privacyPrefs" to "Privacy preferences", "sensitive" to "Sensitive content", "ownership" to "Data ownership",
     "design" to "Privacy & data ownership", "permissions" to "Permissions & consent", "messages" to "Bank messages", "notifications" to "Notifications", "files" to "File & folder access",
@@ -113,7 +116,6 @@ fun GuideScreen(viewModel: GuideViewModel, backups: BackupConfig, onFolder: (Uri
         if (r.values.all { it }) viewModel.readMessages() else viewModel.message.value = "Not allowed. You can still add entries yourself or import statements."
     }
     val folder = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri: Uri? -> if (uri != null) onFolder(uri) }
-    var settingPin by remember { mutableStateOf(false) }
     fun open(intent: Intent) { runCatching { context.startActivity(intent) }.onFailure { viewModel.message.value = "Android couldn't open that page." } }
     val appSettings = { open(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null))) }
 
@@ -146,7 +148,9 @@ fun GuideScreen(viewModel: GuideViewModel, backups: BackupConfig, onFolder: (Uri
                     "entry" -> FirstEntryPage(s) { i, p, c, a, n -> viewModel.addEntry(i, p, c, a, n, next) }
                     "budget" -> FirstBudgetPage(s) { c, p -> s.categories.firstOrNull { it.id == c }?.let { viewModel.addBudget(it, p, next) } }
                     "goal" -> FirstGoalPage { n, p, d -> viewModel.addGoal(n, p, d, next) }
-                    "lock" -> LockIntroPage(s, access, { settingPin = true }, viewModel::setBiometric, forward, next)
+                    "lock" -> LockIntroPage(s, access, { go("pin") }, viewModel::setBiometric, forward, next)
+                    "pin" -> PinSetupPage("PIN", "So you can always unlock OpenFinance, even without your fingerprint.") { actions.pinChosen(); viewModel.setPin(it, pop) }
+                    "notifyPrivacy" -> NotificationPrivacyPage(s.prefs.hideNotificationAmounts, viewModel::setHideNotificationAmounts)
                     "complete" -> CompletePage(s, if (guided) next else leave)
                     "dashboard" -> DashboardWelcomePage(leave) { guided = false; go("checklist") }
                     "checklist" -> ChecklistPage(s, go)
@@ -157,7 +161,7 @@ fun GuideScreen(viewModel: GuideViewModel, backups: BackupConfig, onFolder: (Uri
                     "lesson" -> LessonPage(here.substringAfter(':'), { page -> stack = ArrayList(stack.dropLast(1) + page) }, pop)
                     "storage" -> StoragePage { out("") }
                     "privacy" -> PrivacyPage(s, go, security)
-                    "privacyPrefs" -> PrivacyPreferencesPage(go, { out("diagnostics") }, s, viewModel::setHideNotificationAmounts)
+                    "privacyPrefs" -> PrivacyPreferencesPage(go, { out("diagnostics") }, s)
                     "sensitive" -> SensitivePage(s, viewModel::setBlockScreenshots, viewModel::setHideBalances)
                     "ownership" -> OwnershipPage({ out("export") }, { out("personal") })
                     "design" -> PrivacyDesignPage({ out("export") }, { out("usage") })
@@ -173,14 +177,11 @@ fun GuideScreen(viewModel: GuideViewModel, backups: BackupConfig, onFolder: (Uri
         SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).navigationBarsPadding())
     }
 
-    if (settingPin) SetPinDialog(hasExistingPin = s.prefs.hasAppPin, onSetPin = { pin -> if (pin != null) actions.pinChosen(); viewModel.setPin(pin) {}; settingPin = false }, onDismiss = { settingPin = false })
     if (consent) SmsConsentDialog(
         onGrantConsent = { consent = false; viewModel.setMessageConsent(true); askMessages.launch(arrayOf(Manifest.permission.READ_SMS, Manifest.permission.RECEIVE_SMS)) },
         onDecline = { consent = false; viewModel.setMessageConsent(false) }
     )
 }
-
-private tailrec fun Context.findActivity(): android.app.Activity? = when (this) { is android.app.Activity -> this; is android.content.ContextWrapper -> baseContext.findActivity(); else -> null }
 
 private fun readAccess(context: Context, backups: BackupConfig): Access {
     fun has(p: String) = ContextCompat.checkSelfPermission(context, p) == PackageManager.PERMISSION_GRANTED
@@ -189,10 +190,6 @@ private fun readAccess(context: Context, backups: BackupConfig): Access {
         messages = has(Manifest.permission.READ_SMS) && has(Manifest.permission.RECEIVE_SMS),
         alertsReader = androidx.core.app.NotificationManagerCompat.getEnabledListenerPackages(context).contains(context.packageName),
         folder = backups.folderName.takeIf { backups.folderUri != null && context.contentResolver.persistedUriPermissions.any { p -> p.uri.toString() == backups.folderUri && p.isWritePermission } },
-        fingerprint = when {
-            Build.VERSION.SDK_INT >= 30 -> context.getSystemService(android.hardware.biometrics.BiometricManager::class.java)?.canAuthenticate(android.hardware.biometrics.BiometricManager.Authenticators.BIOMETRIC_STRONG) == android.hardware.biometrics.BiometricManager.BIOMETRIC_SUCCESS
-            Build.VERSION.SDK_INT >= 28 -> context.packageManager.hasSystemFeature(PackageManager.FEATURE_FINGERPRINT)
-            else -> false
-        }
+        fingerprint = context.canUseFingerprint()
     )
 }

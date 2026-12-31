@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
@@ -58,6 +59,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.input.KeyboardType
@@ -80,9 +82,9 @@ internal fun StitchFormSheet(
     StitchFullScreen(onDismiss) {
             Column(modifier = Modifier.fillMaxSize().statusBarsPadding()) {
                 androidx.compose.material3.TopAppBar(
-                    title = { Text(title, style = StitchTextStyles.headlineMd, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis) },
+                    title = { Text(title, modifier = Modifier.semantics { heading() }, style = StitchTextStyles.headlineMd, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis) },
                     navigationIcon = {
-                        IconButton(onClick = onDismiss) { Icon(Icons.Filled.Close, contentDescription = "Close") }
+                        IconButton(onClick = onDismiss, modifier = Modifier.size(48.dp)) { Icon(Icons.Filled.Close, contentDescription = "Close") }
                     },
                     colors = androidx.compose.material3.TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface)
                 )
@@ -224,14 +226,24 @@ fun <T> StitchDropdownField(
     }
 }
 
-/** Picks a day no later than today and keeps the time of day in [millis]. */
+/** Picks a day, no later than today unless [future], and keeps the time of day in [millis]. */
+@Composable
+fun StitchDateField(label: String, millis: Long, onChange: (Long) -> Unit, modifier: Modifier = Modifier, future: Boolean = false) =
+    DateField(label, millis, onChange, modifier, future, "date_field")
+
+/** A day that may be left out. It can lie in the future. */
+@Composable
+fun StitchOptionalDateField(label: String, millis: Long?, onChange: (Long?) -> Unit, modifier: Modifier = Modifier, testTag: String = "optional_date_field") =
+    DateField(label, millis, onChange, modifier, true, testTag, onClear = { onChange(null) })
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun StitchDateField(label: String, millis: Long, onChange: (Long) -> Unit, modifier: Modifier = Modifier) {
+private fun DateField(label: String, value: Long?, onChange: (Long) -> Unit, modifier: Modifier, future: Boolean, tag: String, onClear: (() -> Unit)? = null) {
     var open by remember { mutableStateOf(false) }
-    StitchPickerField(label, DateUtils.formatShortDate(millis), { open = true }, modifier, Icons.Filled.CalendarMonth, "date_field")
+    StitchPickerField(label, value?.let(DateUtils::formatShortDate) ?: "Not set", { open = true }, modifier, Icons.Filled.CalendarMonth, tag)
     if (!open) return
-    val lastDay = DateUtils.localDayToUtc(maxOf(millis, System.currentTimeMillis()))
+    val millis = value ?: System.currentTimeMillis()
+    val lastDay = if (future) Long.MAX_VALUE else DateUtils.localDayToUtc(maxOf(millis, System.currentTimeMillis()))
     val picker = rememberDatePickerState(
         initialSelectedDateMillis = DateUtils.localDayToUtc(millis),
         selectableDates = object : SelectableDates {
@@ -246,8 +258,23 @@ fun StitchDateField(label: String, millis: Long, onChange: (Long) -> Unit, modif
                 open = false
             }) { Text("OK") }
         },
-        dismissButton = { TextButton(onClick = { open = false }) { Text("Cancel") } }
+        dismissButton = {
+            if (onClear != null && value != null) TextButton(onClick = { onClear(); open = false }) { Text("Clear") }
+            TextButton(onClick = { open = false }) { Text("Cancel") }
+        }
     ) { DatePicker(state = picker) }
+}
+
+/** Two short fields side by side, or one above the other with large text. */
+@Composable
+fun StitchFieldPair(first: @Composable (Modifier) -> Unit, second: @Composable (Modifier) -> Unit) {
+    if (largeText()) {
+        first(Modifier.fillMaxWidth())
+        second(Modifier.fillMaxWidth())
+    } else Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+        first(Modifier.weight(1f))
+        second(Modifier.weight(1f))
+    }
 }
 
 /** The large rupee entry at the top of money forms. */

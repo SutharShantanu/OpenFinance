@@ -482,7 +482,7 @@ class ExampleRobolectricTest {
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("insights_screen").assertIsDisplayed()
         waitForText("Intelligence", "insights_hub")
-        listOf("Reports & exports" to "Cash flow & reports", "Financial health" to "Financial health", "Tax planner" to "Tax planner", "Income & savings" to "Income & savings").forEach { (row, title) ->
+        listOf("Reports & exports" to "Reports & exports", "Financial health" to "Financial health", "Tax planner" to "Tax planner", "Income & savings" to "Income & savings").forEach { (row, title) ->
             composeTestRule.onNodeWithTag("insights_hub").performScrollToNode(hasText(row))
             composeTestRule.onNodeWithText(row).performClick()
             composeTestRule.waitForIdle()

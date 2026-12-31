@@ -11,31 +11,13 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.Send
-import androidx.compose.material.icons.filled.Description
-import androidx.compose.material.icons.filled.Download
-import androidx.compose.material.icons.filled.PieChart
-import androidx.compose.material.icons.filled.TableView
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -43,39 +25,18 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.core.util.DateUtils
-import com.example.core.util.MoneyFormatter
-import com.example.ui.components.AmountText
-import com.example.ui.components.CategoryDonutChart
-import com.example.ui.components.DailySpendingChart
-import com.example.ui.components.EmptyStateCard
-import com.example.ui.components.ExpressiveProgressBar
-import com.example.ui.components.ExpressiveSegmentedItem
-import com.example.ui.components.ExpressiveShapeSeat
-import com.example.ui.components.ExpressiveSplitButton
-import com.example.ui.components.HealthScoreGauge
-import com.example.ui.components.IncomeExpenseBarChart
+import com.example.domain.engine.OpportunityKind
 import com.example.ui.components.MonthSelectorBar
-import com.example.ui.components.ProvenanceBadge
-import com.example.ui.components.SectionHeader
-import com.example.ui.components.SlidingTabContent
-import com.example.ui.components.SplitButtonDropdownItem
 import com.example.ui.components.StitchSubHeader
 import com.example.ui.components.StitchTextAction
 import com.example.ui.components.StitchTopBar
 import com.example.ui.theme.ExpressiveHaptic
-import com.example.ui.theme.ExpressiveShapes
-import com.example.ui.theme.ExpressiveTextStyles
-import com.example.ui.theme.ListStyle
-import com.example.ui.theme.LocalFinancialColors
 import com.example.ui.theme.rememberHaptics
 import kotlinx.coroutines.launch
 
@@ -84,7 +45,10 @@ fun InsightsScreen(
     viewModel: InsightsViewModel,
     onOpenSalarySettings: () -> Unit = {},
     onOpenReports: () -> Unit = {},
-    onOpenPlanning: () -> Unit = {}
+    /** "CARDS", "CARDS:id" or "LOANS:id:schedule"; see PlanningScreen. */
+    onOpenPlanning: (String) -> Unit = {},
+    onOpenAccount: (String) -> Unit = {},
+    onOpenIous: () -> Unit = {}
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
@@ -93,8 +57,13 @@ fun InsightsScreen(
     val snackbarHostState = remember { SnackbarHostState() }
 
     // null = the Insights landing page.
-    var section by rememberSaveable { mutableStateOf<InsightsSection?>(null) }
-    androidx.activity.compose.BackHandler(enabled = section != null) { section = null }
+    var stack by rememberSaveable { mutableStateOf(listOf<String>()) }
+    val section = stack.lastOrNull()
+    val go = { page: String -> haptic(ExpressiveHaptic.Tap); stack = ArrayList(stack + page) }
+    val pop = { stack = ArrayList(stack.dropLast(1)) }
+    val pages = androidx.compose.runtime.saveable.rememberSaveableStateHolder()
+    androidx.activity.compose.BackHandler(enabled = section != null, onBack = pop)
+    var rateTarget by remember { mutableStateOf<com.example.domain.engine.AccountInterestEstimate?>(null) }
     var pendingExportBytes by remember { mutableStateOf<ByteArray?>(null) }
     var showInvestmentDialog by remember { mutableStateOf(false) }
     var editingInvestment by remember { mutableStateOf<com.example.data.local.entity.InvestmentEntity?>(null) }
@@ -174,87 +143,81 @@ fun InsightsScreen(
         topBar = {
             val open = section
             if (open == null) StitchTopBar {
-                StitchTextAction(text = "Reports", onClick = { section = InsightsSection.REPORTS })
+                StitchTextAction(text = "Reports", onClick = { go("exports") })
             }
-            else StitchSubHeader(title = open.title, onBack = { section = null })
+            else StitchSubHeader(title = insightsTitle(open, state), onBack = pop) {
+                when (open) {
+                    "health" -> StitchTextAction("Next steps", { go("opportunities") })
+                    "spending" -> StitchTextAction("Alerts", { go("unusual") })
+                    "cash" -> StitchTextAction("History", { go("cashHistory") })
+                    "worth" -> StitchTextAction("History", { go("worthHistory") })
+                }
+            }
         }
     ) { innerPadding ->
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(top = innerPadding.calculateTopPadding())
-                .padding(horizontal = if (section == null) 0.dp else 16.dp),
+                .padding(horizontal = if (section == "tax" || section == "career" || section == "opportunities") 16.dp else 0.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            if (section != null) MonthSelectorBar(
+            // These three keep their own layout and need the month bar; the other pages bring theirs.
+            val older = section == "tax" || section == "career" || section == "opportunities"
+            if (older) MonthSelectorBar(
                 monthKey = state.selectedMonthKey,
                 hideBalances = state.prefs.hideBalances,
                 onPrevMonth = { viewModel.shiftMonth(-1) },
                 onNextMonth = { viewModel.shiftMonth(1) },
                 onToggleHideBalances = { viewModel.toggleHideBalances() }
             )
-
-            SlidingTabContent(
-                targetState = section,
-                order = listOf<InsightsSection?>(null) + InsightsSection.entries,
-                modifier = Modifier.weight(1f)
-            ) { tab ->
-                when (tab) {
-                    null -> InsightsHub(
-                        state = state,
-                        onShiftMonth = viewModel::shiftMonth,
-                        onOpen = { haptic(ExpressiveHaptic.Tap); section = it },
-                        onOpenPlanning = onOpenPlanning,
-                        onOpenSalary = onOpenSalarySettings
-                    )
-
-                    InsightsSection.REPORTS -> OverviewTab(
-                        state = state,
-                        onExportCsv = ::exportCsv,
-                        onExportJson = ::exportJson,
-                        onExportMonthlyPdf = ::exportMonthlyPdf,
-                        onExportAnnualPdf = ::exportAnnualPdf,
-                        onOpenReports = onOpenReports,
-                        onShareText = { summaryText ->
-                            val intent = Intent(Intent.ACTION_SEND).apply {
-                                type = "text/plain"
-                                putExtra(Intent.EXTRA_TEXT, summaryText)
-                            }
-                            context.startActivity(Intent.createChooser(intent, "Share Monthly Summary"))
+            val page = section
+            androidx.compose.foundation.layout.Box(Modifier.weight(1f)) {
+                if (page == null) InsightsHub(state, viewModel::shiftMonth, go, onOpenSalarySettings)
+                else pages.SaveableStateProvider(page) {
+                    val arg = page.substringAfter(':', "")
+                    val shift = viewModel::shiftMonth
+                    when (page.substringBefore(':')) {
+                        "cash" -> CashFlowPage(state, shift, go, onOpenSalarySettings) { onOpenPlanning("RECURRING") }
+                        "month" -> CashFlowMonthPage(arg, state) { go("category:$it@$arg") }
+                        "cashHistory" -> CashFlowHistoryPage(state, go)
+                        "year" -> YearPage(state)
+                        "spending" -> SpendingPage(state, shift, go)
+                        "categories" -> CategoriesPage(state, shift, go)
+                        "category" -> CategoryPage(arg.substringBefore('@').ifEmpty { null }, arg.substringAfter('@', state.selectedMonthKey), state) { onOpenPlanning(if (it == null) "BUDGETS" else "BUDGETS:$it") }
+                        "merchants" -> MerchantsPage(state, shift)
+                        "unusual" -> UnusualPage(state, shift)
+                        "savings" -> SavingsPage(state, shift) { onOpenPlanning("GOALS") }
+                        "worth" -> NetWorthPage(state, shift, go)
+                        "worthHistory" -> NetWorthHistoryPage(state)
+                        "assets" -> AssetsPage(state, go, onOpenAccount, onOpenSalarySettings, onOpenPlanning, onOpenIous, { editingInvestment = null; showInvestmentDialog = true }, viewModel::importEpfFromSalaryOrSms)
+                        "holding" -> HoldingPage(arg, state, { editingInvestment = it; showInvestmentDialog = true }) { deletingInvestment = it }
+                        "interest" -> InterestPage(state) { rateTarget = it }
+                        "health" -> HealthPage(state, shift, go)
+                        "healthDetails" -> HealthDetailsPage(state, go, onOpenPlanning)
+                        "debt" -> DebtPage(state, go)
+                        "utilization" -> UtilizationPage(state, onOpenPlanning)
+                        "repayment" -> RepaymentPage(arg, state, onOpenPlanning)
+                        "exports" -> InsightsExportsPage(state, onOpenReports, ::exportMonthlyPdf, ::exportAnnualPdf, ::exportCsv, ::exportJson) {
+                            val text = "OpenFinance ${DateUtils.formatMonthLabel(state.selectedMonthKey)}: Savings Rate ${state.monthlyTrend.lastOrNull()?.savingsRatePercent ?: 0}%."
+                            context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).apply { type = "text/plain"; putExtra(Intent.EXTRA_TEXT, text) }, "Share Monthly Summary"))
                         }
-                    )
-
-                    InsightsSection.CATEGORIES -> CategoriesBreakdownTab(state = state)
-
-                    InsightsSection.NET_WORTH -> NetWorthAndInvestmentsTab(
-                        state = state,
-                        onAddInvestment = { editingInvestment = null; showInvestmentDialog = true },
-                        onEditInvestment = { inv -> editingInvestment = inv; showInvestmentDialog = true },
-                        onDeleteInvestment = { inv -> deletingInvestment = inv },
-                        onImportEpf = viewModel::importEpfFromSalaryOrSms,
-                        onEditAccountRate = viewModel::updateAccountInterestRate
-                    )
-
-                    InsightsSection.TAX -> TaxRegimeTab(
-                        state = state,
-                        onUpdateTaxInputs = viewModel::updateTaxInputs
-                    )
-
-                    InsightsSection.CAREER -> CareerGrowthTab(
-                        state = state,
-                        onImportEpf = viewModel::importEpfFromSalaryOrSms,
-                        onImportEpfoPassbook = { uri -> viewModel.importEpfoPassbook(context, uri) },
-                        onOpenSalarySettings = onOpenSalarySettings
-                    )
-
-                    InsightsSection.HEALTH -> HealthTab(state = state)
-
-                    InsightsSection.OPPORTUNITIES -> OpportunitiesTab(state) { kind ->
-                        when (kind) {
-                            com.example.domain.engine.OpportunityKind.UNUSUAL -> section = InsightsSection.CATEGORIES
-                            com.example.domain.engine.OpportunityKind.CASH -> section = InsightsSection.REPORTS
-                            com.example.domain.engine.OpportunityKind.PAYSLIP -> onOpenSalarySettings()
-                            else -> onOpenPlanning()
+                        "tax" -> TaxRegimeTab(state = state, onUpdateTaxInputs = viewModel::updateTaxInputs)
+                        "career" -> CareerGrowthTab(
+                            state = state,
+                            onImportEpf = viewModel::importEpfFromSalaryOrSms,
+                            onImportEpfoPassbook = { uri -> viewModel.importEpfoPassbook(context, uri) },
+                            onOpenSalarySettings = onOpenSalarySettings
+                        )
+                        "opportunities" -> OpportunitiesTab(state) { kind ->
+                            when (kind) {
+                                OpportunityKind.UNUSUAL -> go("unusual")
+                                OpportunityKind.CASH -> go("cash")
+                                OpportunityKind.PAYSLIP -> onOpenSalarySettings()
+                                OpportunityKind.BUDGET -> onOpenPlanning("BUDGETS")
+                                OpportunityKind.CARD -> go("utilization")
+                                OpportunityKind.LOAN -> onOpenPlanning("LOANS")
+                            }
                         }
                     }
                 }
@@ -262,6 +225,7 @@ fun InsightsScreen(
         }
     }
 
+    rateTarget?.let { SavingsRateDialog(it, { a, bps -> viewModel.updateAccountInterestRate(a, bps); rateTarget = null }) { rateTarget = null } }
     if (showInvestmentDialog) {
         AddEditInvestmentDialog(
             initial = editingInvestment,
@@ -287,473 +251,5 @@ fun InsightsScreen(
             },
             onDismiss = { deletingInvestment = null }
         )
-    }
-}
-
-@Composable
-private fun OverviewTab(
-    state: InsightsUiState,
-    onExportCsv: () -> Unit,
-    onExportJson: () -> Unit,
-    onExportMonthlyPdf: () -> Unit,
-    onExportAnnualPdf: () -> Unit,
-    onOpenReports: () -> Unit,
-    onShareText: (String) -> Unit
-) {
-    val currentFlow = state.monthlyTrend.lastOrNull()
-    LazyColumn(
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(bottom = 96.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
-    ) {
-        if (state.monthlyTrend.isEmpty() && state.paymentBreakdown.isEmpty()) {
-            item {
-                EmptyStateCard(
-                    icon = Icons.Filled.PieChart,
-                    title = "No spending trends yet",
-                    subtitle = "Once transactions are recorded or detected, cash-flow trends & breakdowns appear here."
-                )
-            }
-        } else {
-            item {
-                Card(
-                    shape = ExpressiveShapes.CardLarge,
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)
-                ) {
-                    Column(
-                        modifier = Modifier.padding(18.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text("6-Month Cash Flow", style = MaterialTheme.typography.titleMediumEmphasized)
-                            ProvenanceBadge("Savings ${currentFlow?.savingsRatePercent ?: 0}%")
-                        }
-                        IncomeExpenseBarChart(
-                            summaries = state.monthlyTrend,
-                            masked = state.prefs.hideBalances
-                        )
-                        // Month-over-month change, as value pills (spending going up is bad news).
-                        val prevFlow = state.monthlyTrend.getOrNull(state.monthlyTrend.size - 2)
-                        if (currentFlow != null && prevFlow != null && !state.prefs.hideBalances) {
-                            fun pct(now: Long, before: Long) = if (before == 0L) null else ((now - before) * 100 / before).toInt()
-                            Row(
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier.padding(top = 12.dp)
-                            ) {
-                                Text("vs last month", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                pct(currentFlow.expensePaise, prevFlow.expensePaise)?.let { d ->
-                                    com.example.ui.components.ValuePill("spent ${kotlin.math.abs(d)}%", up = d >= 0, good = d < 0)
-                                }
-                                pct(currentFlow.incomePaise, prevFlow.incomePaise)?.let { d ->
-                                    com.example.ui.components.ValuePill("income ${kotlin.math.abs(d)}%", up = d >= 0, good = d >= 0)
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-
-            item {
-                Card(
-                    shape = ExpressiveShapes.CardLarge,
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)
-                ) {
-                    Column(modifier = Modifier.padding(18.dp)) {
-                        DailySpendingChart(
-                            dailySeries = state.dailySeries,
-                            masked = state.prefs.hideBalances
-                        )
-                    }
-                }
-            }
-
-            if (state.paymentBreakdown.isNotEmpty()) {
-                item {
-                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        SectionHeader(title = "Payment method mix")
-                        Column(verticalArrangement = Arrangement.spacedBy(ListStyle.Segmented.gap)) {
-                            state.paymentBreakdown.forEachIndexed { idx, pm ->
-                                ExpressiveSegmentedItem(
-                                    index = idx,
-                                    count = state.paymentBreakdown.size,
-                                    headline = pm.method.label,
-                                    supporting = "${pm.count} transactions",
-                                    trailing = {
-                                        AmountText(
-                                            paise = pm.amountPaise,
-                                            masked = state.prefs.hideBalances,
-                                            style = MaterialTheme.typography.titleSmallEmphasized
-                                        )
-                                    }
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-
-            state.yearInReview?.let { yr ->
-                item {
-                    Card(
-                        shape = ExpressiveShapes.CardLarge,
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Column(
-                            modifier = Modifier.padding(18.dp),
-                            verticalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text("Year in Review (${yr.year})", style = MaterialTheme.typography.titleMediumEmphasized)
-                                ProvenanceBadge("${yr.savingsRatePercent}% saved")
-                            }
-                            com.example.ui.components.SummaryList {
-                                fun m(p: Long) = if (state.prefs.hideBalances) "••••" else MoneyFormatter.formatCompactPaise(p)
-                                com.example.ui.components.SummaryRow("Annual income", m(yr.totalIncomePaise), tone = com.example.ui.components.SummaryTone.Positive)
-                                com.example.ui.components.SummaryRow("Annual spend", m(yr.totalExpensePaise))
-                                com.example.ui.components.SummaryRow("Peak spend month", "${yr.highestSpendMonthLabel} (${m(yr.highestSpendMonthPaise)})")
-                                com.example.ui.components.SummaryRow("Best savings month", "${yr.bestSavingsMonthLabel} (${m(yr.bestSavingsMonthPaise)})")
-                                yr.topCategories.firstOrNull()?.let { c ->
-                                    com.example.ui.components.SummaryRow("Top category", "${c.categoryName} (${c.sharePercent}%)")
-                                }
-                                yr.topMerchants.firstOrNull()?.let { merch ->
-                                    com.example.ui.components.SummaryRow("Top merchant", "${merch.merchant} (${m(merch.totalPaise)})")
-                                }
-                                com.example.ui.components.SummaryRow("Goals completed", "${yr.goalsCompletedCount}", total = true)
-                            }
-                        }
-                    }
-                }
-            }
-
-            state.intelligence?.let { intel ->
-                item {
-                    Card(
-                        shape = ExpressiveShapes.CardLarge,
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Column(
-                            modifier = Modifier.padding(18.dp),
-                            verticalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text("Financial Intelligence", style = MaterialTheme.typography.titleMediumEmphasized)
-                                ProvenanceBadge(
-                                    if (intel.trailingMonthsWithData >= 2) "${intel.trailingMonthsWithData} mo baseline"
-                                    else "Limited history"
-                                )
-                            }
-                            fun m(p: Long) = if (state.prefs.hideBalances) "••••" else MoneyFormatter.formatCompactPaise(p)
-                            com.example.ui.components.SummaryList {
-                                com.example.ui.components.SummaryRow(
-                                    "Card utilization",
-                                    "${intel.debtSummary.cardUtilizationBps / 100}% (${m(intel.debtSummary.totalCardOutstandingPaise)})"
-                                )
-                                com.example.ui.components.SummaryRow(
-                                    "Loan repaid",
-                                    "${intel.debtSummary.loanRepaymentProgressBps / 100}%"
-                                )
-                                com.example.ui.components.SummaryRow(
-                                    "Est. monthly loan interest",
-                                    m(intel.debtSummary.estimatedMonthlyInterestBurdenPaise)
-                                )
-                                intel.debtSummary.debtToIncomeBps?.let { dti ->
-                                    com.example.ui.components.SummaryRow("EMI-to-income ratio", "${dti / 100}%")
-                                }
-                                if (intel.incomeSavings.virtualGoalsAllocatedPaise > 0L) {
-                                    com.example.ui.components.SummaryRow(
-                                        "Virtual savings goals",
-                                        "${m(intel.incomeSavings.virtualGoalsAllocatedPaise)} / ${m(intel.incomeSavings.virtualGoalsTargetPaise)}"
-                                    )
-                                }
-                            }
-                            if (intel.unusualSpendingAlerts.isNotEmpty()) {
-                                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    Text(
-                                        "UNUSUAL SPENDING ALERTS",
-                                        style = ExpressiveTextStyles.eyebrow,
-                                        color = MaterialTheme.colorScheme.error
-                                    )
-                                    intel.unusualSpendingAlerts.take(3).forEach { alert ->
-                                        Text(
-                                            text = if (state.prefs.hideBalances) "${alert.label} is ${alert.multiplierPercent}% of average." else alert.reason,
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onSurface
-                                        )
-                                    }
-                                }
-                            }
-                            if (intel.dataQualityNotes.isNotEmpty()) {
-                                intel.dataQualityNotes.forEach { note ->
-                                    Text(
-                                        text = note,
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-
-            item {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    SectionHeader(title = "Export & PDF reports")
-                    com.example.ui.screens.salary.LinkRow("All reports", "Choose dates, accounts and categories. Save as PDF or CSV", "insights_all_reports", onOpenReports)
-                    ExpressiveSplitButton(
-                        primaryLabel = "Monthly PDF Statement",
-                        primaryIcon = Icons.Filled.Description,
-                        onPrimaryClick = onExportMonthlyPdf,
-                        tonal = true,
-                        dropdownItems = listOf(
-                            SplitButtonDropdownItem("Annual PDF Report (${state.yearInReview?.year ?: ""})", Icons.Filled.Description, onExportAnnualPdf),
-                            SplitButtonDropdownItem("Export CSV Ledger", Icons.Filled.TableView, onExportCsv),
-                            SplitButtonDropdownItem("Export JSON Snapshot", Icons.Filled.Download, onExportJson),
-                            SplitButtonDropdownItem("Share Monthly Summary", Icons.AutoMirrored.Filled.Send) {
-                                val summary = "OpenFinance ${DateUtils.formatMonthLabel(state.selectedMonthKey)}: " +
-                                    "Savings Rate ${currentFlow?.savingsRatePercent ?: 0}%."
-                                onShareText(summary)
-                            }
-                        )
-                    )
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun CategoriesBreakdownTab(state: InsightsUiState) {
-    LazyColumn(
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(bottom = 96.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
-    ) {
-        if (state.categoryBreakdown.isEmpty()) {
-            item {
-                EmptyStateCard(
-                    icon = Icons.Filled.PieChart,
-                    title = "No category expenses",
-                    subtitle = "No categorized expenses were recorded in ${DateUtils.formatMonthLabel(state.selectedMonthKey)}."
-                )
-            }
-        } else {
-            item {
-                Card(
-                    shape = ExpressiveShapes.CardLarge,
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(vertical = 22.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        CategoryDonutChart(
-                            items = state.categoryBreakdown,
-                            masked = state.prefs.hideBalances
-                        )
-                    }
-                }
-            }
-            item {
-                Column(verticalArrangement = Arrangement.spacedBy(ListStyle.Segmented.gap)) {
-                    state.categoryBreakdown.forEachIndexed { idx, item ->
-                        ExpressiveSegmentedItem(
-                            index = idx,
-                            count = state.categoryBreakdown.size,
-                            headline = item.categoryName,
-                            supporting = "${item.sharePercent}% of monthly outflow",
-                            leading = {
-                                ExpressiveShapeSeat(
-                                    seed = item.categoryName,
-                                    containerColor = Color(item.colorHex).copy(alpha = 0.16f),
-                                    contentColor = Color(item.colorHex),
-                                    size = 38.dp
-                                ) {
-                                    Text(
-                                        text = "${item.sharePercent}%",
-                                        style = ExpressiveTextStyles.dataSmall.copy(fontWeight = FontWeight.Bold)
-                                    )
-                                }
-                            },
-                            trailing = {
-                                AmountText(
-                                    paise = item.amountPaise,
-                                    masked = state.prefs.hideBalances,
-                                    style = MaterialTheme.typography.titleSmallEmphasized
-                                )
-                            }
-                        )
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun HealthTab(
-    state: InsightsUiState
-) {
-    val finColors = LocalFinancialColors.current
-    val report = state.healthReport
-    if (!report.hasSufficientData) {
-        Column(
-            modifier = Modifier.fillMaxSize().padding(top = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            EmptyStateCard(
-                icon = Icons.Filled.PieChart,
-                title = "Not enough data for a health score",
-                subtitle = "Add an account, salary record, or confirmed transactions. OpenFinance never displays a synthetic or misleading score for empty data."
-            )
-        }
-        return
-    }
-
-    LazyColumn(
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(bottom = 96.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
-    ) {
-        item {
-            Card(
-                shape = ExpressiveShapes.CardLarge,
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(20.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    Text("FINANCIAL WELLNESS SCORE", style = ExpressiveTextStyles.eyebrow, color = MaterialTheme.colorScheme.primary)
-                    HealthScoreGauge(
-                        score = report.overallScore,
-                        gradeLabel = report.gradeLabel
-                    )
-                    Text(
-                        text = buildString {
-                            append(if (report.hasSalaryRecord) "Derived from fixed salary in-hand" else "Derived from credited income")
-                            append(", expenses, card debt, EMIs & repayments")
-                        },
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    state.latestSalary?.let { sal ->
-                        Surface(
-                            shape = CircleShape,
-                            color = MaterialTheme.colorScheme.secondaryContainer
-                        ) {
-                            Text(
-                                text = if (state.prefs.hideBalances) {
-                                    "CTC & PF baseline active"
-                                } else {
-                                    "CTC ${MoneyFormatter.formatCompactPaise(sal.annualCtcPaise)} · Gross/mo ${MoneyFormatter.formatCompactPaise(sal.monthlyGrossPaise)} · PF/ded ${MoneyFormatter.formatCompactPaise(sal.pfContributionPaise + sal.deductionsPaise)}"
-                                },
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.onSecondaryContainer,
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
-                            )
-                        }
-                    }
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        NetWorthMetricPill(
-                            label = if (report.hasSalaryRecord) "In-Hand / mo" else "Income / mo",
-                            paise = report.monthlySalaryBaselinePaise,
-                            accent = finColors.income,
-                            masked = state.prefs.hideBalances,
-                            modifier = Modifier.weight(1f)
-                        )
-                        NetWorthMetricPill(
-                            label = "Spent / mo",
-                            paise = report.monthlyExpensesPaise,
-                            accent = finColors.expense,
-                            masked = state.prefs.hideBalances,
-                            modifier = Modifier.weight(1f)
-                        )
-                    }
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        NetWorthMetricPill(
-                            label = "Card debt",
-                            paise = report.totalCardDebtPaise,
-                            accent = MaterialTheme.colorScheme.tertiary,
-                            masked = state.prefs.hideBalances,
-                            modifier = Modifier.weight(1f)
-                        )
-                        NetWorthMetricPill(
-                            label = "EMIs / mo",
-                            paise = report.monthlyEmiPaise,
-                            accent = MaterialTheme.colorScheme.primary,
-                            masked = state.prefs.hideBalances,
-                            modifier = Modifier.weight(1f)
-                        )
-                    }
-                }
-            }
-        }
-
-        item {
-            Column(verticalArrangement = Arrangement.spacedBy(ListStyle.Segmented.gap)) {
-                val metrics = report.metrics
-                metrics.forEachIndexed { idx, metric ->
-                    val barColor = when {
-                        metric.score >= 80 -> finColors.income
-                        metric.score >= 60 -> finColors.warning
-                        else -> finColors.expense
-                    }
-                    Surface(
-                        shape = ListStyle.Segmented.shapeFor(idx, metrics.size),
-                        color = MaterialTheme.colorScheme.surfaceContainerLow
-                    ) {
-                        Column(
-                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(
-                                    text = "${metric.title} · ${metric.weightPercent}%",
-                                    style = MaterialTheme.typography.titleSmallEmphasized,
-                                    modifier = Modifier.weight(1f)
-                                )
-                                ProvenanceBadge("${metric.score}/100")
-                            }
-                            Text(metric.valueLabel, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurface)
-                            Text(metric.explanation, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            ExpressiveProgressBar(progress = metric.score / 100f, activeColor = barColor, wavy = true)
-                        }
-                    }
-                }
-            }
-        }
     }
 }

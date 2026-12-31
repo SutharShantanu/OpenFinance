@@ -80,22 +80,30 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    /** Tracks when the activity went to background for lifecycle auto-locking. */
-    private var backgroundedAtElapsedMs: Long? = null
-    private val relockTrigger = kotlinx.coroutines.flow.MutableStateFlow(0)
-
     companion object {
-        /** Re-lock after 30 seconds in background when App Lock is enabled. */
-        const val APP_LOCK_GRACE_MS = 30_000L
+        // Both outlive the activity: a rotation, or Android rebuilding the screen, must neither unlock nor leave the decoy profile.
+        private val lockSession = com.example.core.security.AppLockSession()
+        @android.annotation.SuppressLint("StaticFieldLeak") // holds the application context only
+        private var decoyContainer: AppContainer? = null
+    }
+
+    @Deprecated("Called by the activity result API for every picker, permission page and sign-in")
+    override fun startActivityForResult(intent: android.content.Intent, requestCode: Int, options: Bundle?) {
+        lockSession.openedForResult()
+        @Suppress("DEPRECATION")
+        super.startActivityForResult(intent, requestCode, options)
+    }
+
+    @Deprecated("Called by the activity result API for sign-in")
+    override fun startIntentSenderForResult(intent: android.content.IntentSender, requestCode: Int, fillInIntent: android.content.Intent?, flagsMask: Int, flagsValues: Int, extraFlags: Int, options: Bundle?) {
+        lockSession.openedForResult()
+        @Suppress("DEPRECATION")
+        super.startIntentSenderForResult(intent, requestCode, fillInIntent, flagsMask, flagsValues, extraFlags, options)
     }
 
     override fun onStart() {
         super.onStart()
-        val bgAt = backgroundedAtElapsedMs
-        if (bgAt != null && android.os.SystemClock.elapsedRealtime() - bgAt >= APP_LOCK_GRACE_MS) {
-            relockTrigger.value++
-        }
-        backgroundedAtElapsedMs = null
+        lockSession.returned(android.os.SystemClock.elapsedRealtime())
         val container = (application as OpenFinanceApp).container
         lifecycleScope.launch { container.refreshSplitup(minAgeMillis = 10 * 60_000L) }
         lifecycleScope.launch { container.refreshGmail(minAgeMillis = 3 * 3_600_000L) }
@@ -107,7 +115,7 @@ class MainActivity : ComponentActivity() {
     override fun onStop() {
         super.onStop()
         if (!isChangingConfigurations) {
-            backgroundedAtElapsedMs = android.os.SystemClock.elapsedRealtime()
+            lockSession.left(android.os.SystemClock.elapsedRealtime())
         }
     }
 
@@ -134,25 +142,20 @@ class MainActivity : ComponentActivity() {
         val container = (application as OpenFinanceApp).container
 
         setContent {
-            val prefs by container.preferencesRepository.preferences
-                .collectAsStateWithLifecycle(initialValue = UserPreferences())
-            var unlockedSession by rememberSaveable { mutableStateOf(false) }
+            val stored by container.preferencesRepository.preferences.collectAsStateWithLifecycle<UserPreferences?>(initialValue = null)
+            // Until the settings are read nobody knows whether there is a PIN, so nothing is shown.
+            val prefs = stored ?: run {
+                val dark = androidx.compose.foundation.isSystemInDarkTheme()
+                OpenFinanceTheme(darkTheme = dark) { androidx.compose.material3.Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {} }
+                return@setContent
+            }
+            androidx.compose.runtime.SideEffect { lockSession.timeoutMillis = prefs.autoLockSeconds * 1000L }
+            val round by lockSession.round.collectAsStateWithLifecycle()
+            var unlockedRound by rememberSaveable { mutableStateOf<Int?>(null) }
             var decoySession by rememberSaveable { mutableStateOf(false) }
-            // AppContainer holds live DB/coroutines and is not Parcelable; keep in composition memory only.
-            var decoyContainer by remember { mutableStateOf<AppContainer?>(null) }
-            val relockCount by relockTrigger.collectAsStateWithLifecycle()
-            LaunchedEffect(relockCount) {
-                if (relockCount > 0 && prefs.appLockEnabled && prefs.hasAppPin) {
-                    unlockedSession = false
-                    decoySession = false
-                }
-            }
-
-            val activeContainer = if (decoySession) {
-                decoyContainer ?: container
-            } else {
-                container
-            }
+            // A decoy session without its profile must never fall back to the real one.
+            val isLocked = prefs.appLockEnabled && prefs.hasAppPin && (unlockedRound != round || decoySession && decoyContainer == null)
+            val activeContainer = decoyContainer.takeIf { decoySession && !isLocked } ?: container
             val activeFactory = remember(activeContainer) {
                 OpenFinanceViewModelFactory(activeContainer)
             }
@@ -177,7 +180,6 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
-            val isLocked = prefs.appLockEnabled && prefs.hasAppPin && !unlockedSession
             LaunchedEffect(isLocked, decoySession) {
                 if (isLocked || decoySession) {
                     withContext(Dispatchers.IO) {
@@ -217,7 +219,7 @@ class MainActivity : ComponentActivity() {
                                     object : android.hardware.biometrics.BiometricPrompt.AuthenticationCallback() {
                                         override fun onAuthenticationSucceeded(result: android.hardware.biometrics.BiometricPrompt.AuthenticationResult?) {
                                             decoySession = false
-                                            unlockedSession = true
+                                            unlockedRound = round
                                         }
                                         override fun onAuthenticationError(errorCode: Int, errString: CharSequence?) {
                                             // Keep PIN fallback visible without crashing or auto-unlocking.
@@ -248,7 +250,6 @@ class MainActivity : ComponentActivity() {
                                     override fun onAuthenticationSucceeded(result: android.hardware.biometrics.BiometricPrompt.AuthenticationResult?) {
                                         lifecycleScope.launch {
                                             container.preferencesRepository.setAppLockPin(null)
-                                            unlockedSession = false
                                             decoySession = false
                                         }
                                     }
@@ -277,7 +278,7 @@ class MainActivity : ComponentActivity() {
                                         } else {
                                             decoySession = false
                                         }
-                                        unlockedSession = true
+                                        unlockedRound = round
                                         onResult(true, null)
                                     }
                                     is com.example.core.security.PinVerification.Failure -> {
@@ -296,7 +297,7 @@ class MainActivity : ComponentActivity() {
                             pendingRoute = pendingRoute,
                             onConsumedRoute = { pendingRouteFlow.value = null },
                             // Whoever just chose the PIN is holding the unlocked app; it locks when they leave.
-                            onPinChosen = { unlockedSession = true },
+                            onPinChosen = { unlockedRound = round },
                             onToggleTheme = {
                                 (application as? OpenFinanceApp)?.appScope?.launch {
                                     activeContainer.preferencesRepository.setThemeMode(if (darkTheme) ThemeMode.LIGHT else ThemeMode.DARK)
@@ -337,6 +338,7 @@ private fun OpenFinanceMainShell(
     var openSecurityInSettings by remember { mutableStateOf(false) }
     var openSalaryInSettings by remember { mutableStateOf(false) }
     var openAccountsInSettings by remember { mutableStateOf(false) }
+    var planningTarget by remember { mutableStateOf<String?>(null) }
     var openIousInActivity by remember { mutableStateOf(false) }
     // The guide page on screen, or null. A leading "!" marks the first run.
     var guide by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<String?>(null) }
@@ -456,13 +458,17 @@ private fun OpenFinanceMainShell(
                                     openSalaryInSettings = true
                                     navigateTopLevel(OpenFinanceRoute.Settings)
                                 },
-                                onOpenPlanning = { navigateTopLevel(OpenFinanceRoute.Planning) }
+                                onOpenPlanning = { planningTarget = it; navigateTopLevel(OpenFinanceRoute.Planning) },
+                                onOpenAccount = { navController.navigate(OpenFinanceRoute.Account(it)) },
+                                onOpenIous = { openIousInActivity = true; navigateTopLevel(OpenFinanceRoute.Activity) }
                             )
                         }
                         composable<OpenFinanceRoute.Planning> {
                             val vm: PlanningViewModel = viewModel(factory = factory)
                             PlanningScreen(
                                 viewModel = vm,
+                                openTarget = planningTarget,
+                                onConsumedTarget = { planningTarget = null },
                                 epfBalancePaise = aiState.netWorthBreakdown.epfAndPpfPaise,
                                 onOpenIous = {
                                     openIousInActivity = true
@@ -485,6 +491,7 @@ private fun OpenFinanceMainShell(
                                 openSecurityImmediately = openSecurityInSettings,
                                 onConsumedSecurityShortcut = { openSecurityInSettings = false },
                                 onOpenPrivacy = { guide = "privacy" },
+                                onPinChosen = onPinChosen,
                                 openAiConfigImmediately = openAiInSettings,
                                 onConsumedAiShortcut = { openAiInSettings = false },
                                 openSalaryImmediately = openSalaryInSettings,

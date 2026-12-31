@@ -1,6 +1,7 @@
 package com.example.ui.screens.salary
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -50,6 +51,7 @@ import com.example.ui.components.StitchAmount
 import com.example.ui.components.StitchAmountInput
 import com.example.ui.components.StitchDateField
 import com.example.ui.components.StitchDropdownField
+import com.example.ui.components.StitchFieldPair
 import com.example.ui.components.StitchFormField
 import com.example.ui.components.StitchFormSheet
 import com.example.ui.components.StitchHairline
@@ -64,14 +66,14 @@ import com.example.ui.components.StitchTextStyles
 import com.example.ui.components.StitchUnderlineTabs
 import com.example.ui.components.shortLabel
 
-private val DECIMAL = KeyboardOptions(keyboardType = KeyboardType.Decimal)
-private val NUMBER = KeyboardOptions(keyboardType = KeyboardType.Number)
+internal val DECIMAL = KeyboardOptions(keyboardType = KeyboardType.Decimal)
+internal val NUMBER = KeyboardOptions(keyboardType = KeyboardType.Number)
 
 /** Exact rupees and paise, ready to edit. */
 internal fun editable(paise: Long?): String = paise?.let(MoneyFormatter::paiseToEditableString).orEmpty()
 
 @Composable
-private fun FormError(message: String?) {
+internal fun FormError(message: String?) {
     if (message != null) Text(
         message, style = StitchTextStyles.bodyMd, color = MaterialTheme.colorScheme.error,
         modifier = Modifier.testTag("form_error").semantics { liveRegion = LiveRegionMode.Assertive }
@@ -79,9 +81,11 @@ private fun FormError(message: String?) {
 }
 
 @Composable
-private fun FormButtons(save: String, onSave: () -> Unit, onCancel: () -> Unit) = Row(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-    StitchPillButton("Cancel", onCancel, Modifier.weight(1f), containerColor = MaterialTheme.colorScheme.surfaceContainerHigh, contentColor = MaterialTheme.colorScheme.onSurface)
-    StitchPillButton(save, onSave, Modifier.weight(1f).testTag("form_save"))
+internal fun FormButtons(save: String, onSave: () -> Unit, onCancel: () -> Unit) = Column(Modifier.padding(top = 12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    StitchFieldPair(
+        { StitchPillButton("Cancel", onCancel, it, containerColor = MaterialTheme.colorScheme.surfaceContainerHigh, contentColor = MaterialTheme.colorScheme.onSurface) },
+        { StitchPillButton(save, onSave, it.testTag("form_save")) }
+    )
 }
 
 @Composable

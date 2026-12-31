@@ -12,12 +12,10 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
@@ -62,6 +60,9 @@ internal enum class PlanningSection(val title: String, val addLabel: String) {
 fun PlanningScreen(
     viewModel: PlanningViewModel,
     epfBalancePaise: Long = 0L,
+    /** A section to open, optionally with an item and "schedule": "CARDS", "CARDS:id", "LOANS:id:schedule". */
+    openTarget: String? = null,
+    onConsumedTarget: () -> Unit = {},
     onOpenIous: () -> Unit = {},
     onOpenSalary: () -> Unit = {}
 ) {
@@ -75,9 +76,12 @@ fun PlanningScreen(
 
     // null = the Planning landing page.
     var activeSection by rememberSaveable { mutableStateOf<PlanningSection?>(null) }
-    // The item opened inside its section; [showSchedule] is one level deeper for loans.
+    // The item opened inside its section. [sub] is one level deeper: "schedule", "emi:42", "activity", "payments",
+    // "billing", "history", "alerts" or "event:id".
     var detailId by rememberSaveable { mutableStateOf<String?>(null) }
-    var showSchedule by rememberSaveable { mutableStateOf(false) }
+    // Keeps the scroll position and chosen tab of a page while a deeper one is open.
+    val pages = androidx.compose.runtime.saveable.rememberSaveableStateHolder()
+    var sub by rememberSaveable { mutableStateOf<String?>(null) }
     val transactions by viewModel.transactions.collectAsStateWithLifecycle()
     val openBudget = state.budgets.firstOrNull { activeSection == PlanningSection.BUDGETS && it.budget.id == detailId }
     val openCard = state.cardSummaries.firstOrNull { activeSection == PlanningSection.CARDS && it.card.id == detailId }
@@ -89,11 +93,30 @@ fun PlanningScreen(
         haptic(ExpressiveHaptic.Tap)
         activeSection = section
         detailId = id
-        showSchedule = false
+        sub = null
+    }
+    androidx.compose.runtime.LaunchedEffect(openTarget) {
+        val parts = openTarget?.split(':') ?: return@LaunchedEffect
+        open(PlanningSection.entries.firstOrNull { it.name == parts[0] }, parts.getOrNull(1))
+        sub = parts.getOrNull(2)
+        onConsumedTarget()
+    }
+    val event = state.calendarEvents.firstOrNull { activeSection == PlanningSection.CALENDAR && "event:${it.id}" == sub }
+    val subTitle = when (sub?.substringBefore(':')) {
+        null -> null
+        "schedule" -> "Repayment schedule"
+        "emi" -> "EMI details"
+        "activity", "payments" -> openCard?.let { "${it.card.bankName} ••${it.card.lastFourDigits} activity" }
+        "billing" -> "Statements & billing"
+        "history" -> "Budget history"
+        "alerts" -> "Budget alerts"
+        else -> "Event details"
     }
     val goBack: () -> Unit = {
         when {
-            openLoan != null && showSchedule -> showSchedule = false
+            sub?.startsWith("emi:") == true -> sub = "schedule"
+            sub == "payments" -> sub = "billing"
+            sub != null -> sub = null
             inDetail -> detailId = null
             else -> open(null)
         }
@@ -114,6 +137,10 @@ fun PlanningScreen(
     var contributingGoal by remember { mutableStateOf<SavingsGoalEntity?>(null) }
     var withdrawingGoal by remember { mutableStateOf<SavingsGoalEntity?>(null) }
     var showCreateRecurring by remember { mutableStateOf(false) }
+
+    var recordingCardPayment by remember { mutableStateOf(false) }
+    var cardPaymentError by remember { mutableStateOf<String?>(null) }
+    var payInstallment by remember { mutableStateOf<Int?>(null) }
 
     var pendingDeleteBudget by remember { mutableStateOf<BudgetEntity?>(null) }
     var pendingDeleteCard by remember { mutableStateOf<CreditCardEntity?>(null) }
@@ -140,17 +167,19 @@ fun PlanningScreen(
             if (section == null) StitchTopBar()
             else StitchSubHeader(
                 title = when {
+                    subTitle != null -> subTitle
                     openBudget != null -> openBudget.budget.name
                     openCard != null -> openCard.displayName
-                    openLoan != null -> if (showSchedule) "Repayment schedule" else openLoan.name
+                    openLoan != null -> openLoan.name
                     openGoal != null -> openGoal.name
                     openBill != null -> openBill.title
                     else -> section.title
                 },
                 onBack = goBack
             ) {
-                if (inDetail) {
-                    if (!showSchedule) StitchTextAction(
+                if (sub != null) Unit
+                else if (inDetail) {
+                    StitchTextAction(
                         text = if (openLoan?.isCardEmi == true) "Rename" else "Edit",
                         testTag = "planning_edit",
                         onClick = {
@@ -195,7 +224,7 @@ fun PlanningScreen(
                 targetState = activeSection,
                 order = listOf<PlanningSection?>(null) + PlanningSection.entries,
                 modifier = Modifier.weight(1f)
-            ) { shown ->
+            ) { shown -> pages.SaveableStateProvider("$shown|$detailId|$sub") {
                 when (shown) {
                     null -> PlanningHub(
                         state = state,
@@ -207,7 +236,13 @@ fun PlanningScreen(
                         onOpenSalary = onOpenSalary
                     )
 
-                    PlanningSection.BUDGETS -> if (openBudget != null) BudgetDetailPage(
+                    PlanningSection.BUDGETS -> if (sub == "history") BudgetHistoryPage(state.budgetHistory, state.prefs.hideBalances)
+                    else if (sub == "alerts") BudgetAlertsPage(
+                        state = state,
+                        onOpen = { open(PlanningSection.BUDGETS, it) },
+                        onEdit = { id -> editingBudget = state.budgets.firstOrNull { it.budget.id == id }?.budget },
+                        onPhoneAlerts = viewModel::setBudgetAlerts
+                    ) else if (openBudget != null) BudgetDetailPage(
                         bp = openBudget,
                         state = state,
                         transactions = transactions,
@@ -221,14 +256,26 @@ fun PlanningScreen(
                         state = state,
                         onShiftMonth = viewModel::shiftMonth,
                         onOpen = { open(PlanningSection.BUDGETS, it) },
-                        onCreate = { showCreateBudget = true }
+                        onCreate = { showCreateBudget = true },
+                        onHistory = { sub = "history" },
+                        onAlerts = { sub = "alerts" }
                     )
 
-                    PlanningSection.CARDS -> if (openCard != null) CardDetailPage(
+                    PlanningSection.CARDS -> if (openCard != null && (sub == "activity" || sub == "payments")) CardActivityPage(
+                        cs = openCard,
+                        state = state,
+                        transactions = transactions,
+                        startOnPayments = sub == "payments",
+                        onRecordPayment = { cardPaymentError = null; recordingCardPayment = true },
+                        onOpenLoan = { open(PlanningSection.LOANS, it) }
+                    ) else if (openCard != null && sub == "billing") CardBillingPage(openCard, transactions, state.prefs.hideBalances) { sub = "payments" }
+                    else if (openCard != null) CardDetailPage(
                         cs = openCard,
                         state = state,
                         transactions = transactions,
                         onPay = { smartPayCard = openCard },
+                        onActivity = { sub = "activity" },
+                        onBilling = { sub = "billing" },
                         onOpenLoan = { open(PlanningSection.LOANS, it) },
                         onArchive = { pendingDeleteCard = openCard.card }
                     ) else CardsPage(
@@ -245,11 +292,28 @@ fun PlanningScreen(
                             onAdd = { showCreateLoan = true },
                             onConvertEmi = { convertingEmi = it }
                         )
-                        showSchedule -> LoanSchedulePage(openLoan, state.prefs.hideBalances)
+                        sub == "schedule" -> LoanSchedulePage(openLoan, state.prefs.hideBalances) { sub = "emi:$it" }
+                        sub?.startsWith("emi:") == true -> {
+                            val rows = remember(openLoan) {
+                                val schedule = com.example.domain.engine.LoanEmiCalculator.generateSchedule(openLoan)
+                                schedule.zip(emiStates(schedule, System.currentTimeMillis()))
+                            }
+                            val number = sub?.substringAfter(':')?.toIntOrNull()
+                            rows.firstOrNull { it.first.installmentNumber == number }?.let { (row, status) ->
+                                EmiDetailsPage(openLoan, row, status, state) {
+                                    payTarget = com.example.domain.engine.BillItem(
+                                        "l-${openLoan.id}", openLoan.name, com.example.domain.engine.BillKind.EMI,
+                                        row.emiPaise, row.dueDateMillis, loan = openLoan
+                                    )
+                                    payInstallment = row.installmentNumber
+                                }
+                            }
+                        }
                         else -> LoanDetailPage(
                             loan = openLoan,
                             state = state,
-                            onOpenSchedule = { showSchedule = true },
+                            onOpenSchedule = { sub = "schedule" },
+                            onOpenEmi = { sub = "emi:$it" },
                             onSimulate = { inspectingLoan = openLoan },
                             onHistory = { historyLoan = openLoan },
                             onRemove = { pendingDeleteLoan = openLoan }
@@ -302,10 +366,10 @@ fun PlanningScreen(
                         onDismissPriceAlert = viewModel::dismissPriceAlert
                     )
 
-                    PlanningSection.CALENDAR -> CalendarPage(
+                    PlanningSection.CALENDAR -> if (event != null) EventDetailsPage(
+                        event = event,
                         state = state,
-                        onShiftMonth = viewModel::shiftMonth,
-                        onOpenEvent = { event ->
+                        onOpenSource = {
                             when (event.kind) {
                                 "Card" -> open(PlanningSection.CARDS, event.sourceId)
                                 "EMI" -> open(PlanningSection.LOANS, event.sourceId)
@@ -313,9 +377,13 @@ fun PlanningScreen(
                                 else -> open(PlanningSection.RECURRING, event.sourceId)
                             }
                         }
+                    ) else CalendarPage(
+                        state = state,
+                        onShiftMonth = viewModel::shiftMonth,
+                        onOpenEvent = { sub = "event:${it.id}" }
                     )
                 }
-            }
+            } }
         }
     }
 
@@ -360,6 +428,7 @@ fun PlanningScreen(
             candidates = paymentCandidates,
             hideBalances = state.prefs.hideBalances,
             loan = liveLoan ?: target.loan,
+            installment = payInstallment,
             error = linkError,
             onPick = { tx, number ->
                 if (!saving) {
@@ -385,6 +454,24 @@ fun PlanningScreen(
             onDismiss = { payTarget = null }
         )
     }
+    if (recordingCardPayment && openCard != null) PayCardBillSheet(
+        card = openCard.card,
+        outstandingPaise = openCard.statementDuePaise.takeIf { it > 0L } ?: openCard.currentOutstandingPaise,
+        accounts = state.accounts,
+        error = cardPaymentError,
+        onPay = { accountId, paise ->
+            scope.launch {
+                viewModel.recordCardPayment(openCard.card.id, accountId, paise)
+                    .onSuccess {
+                        haptic(ExpressiveHaptic.Confirm)
+                        recordingCardPayment = false
+                        snackbar.showSnackbar("Payment recorded as a transfer.")
+                    }
+                    .onFailure { cardPaymentError = it.message ?: "Could not record this payment." }
+            }
+        },
+        onDismiss = { recordingCardPayment = false }
+    )
     convertingEmi?.let { r ->
         CreateLoanSheet(
             accounts = state.accounts,
@@ -490,9 +577,9 @@ fun PlanningScreen(
         GoalContributionSheet(
             goal = goal,
             accounts = state.accounts,
-            onContribute = { amountPaise, accountId, notes ->
+            onContribute = { amountPaise, accountId, notes, date ->
                 haptic(ExpressiveHaptic.Confirm)
-                viewModel.addGoalContribution(goal, amountPaise, accountId, notes)
+                viewModel.addGoalContribution(goal, amountPaise, accountId, notes, date)
                 contributingGoal = null
             },
             onDismiss = { contributingGoal = null }
@@ -562,42 +649,11 @@ fun PlanningScreen(
         )
     }
     withdrawingGoal?.let { goal ->
-        var amountText by remember(goal.id) { mutableStateOf("") }
-        var error by remember(goal.id) { mutableStateOf<String?>(null) }
-        androidx.compose.material3.AlertDialog(
-            onDismissRequest = { withdrawingGoal = null },
-            title = { Text("Withdraw from ${goal.name}") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(
-                        "Allocated: ${com.example.core.util.MoneyFormatter.formatPaise(goal.savedAmountPaise, state.prefs.hideBalances)}",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    androidx.compose.material3.OutlinedTextField(
-                        value = amountText,
-                        onValueChange = { amountText = it; error = null },
-                        label = { Text("Amount to withdraw (₹)") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
-                }
-            },
-            confirmButton = {
-                androidx.compose.material3.Button(onClick = {
-                    val paise = com.example.core.util.MoneyFormatter.parseNonNegativeRupeesToPaise(amountText) ?: 0L
-                    when {
-                        paise <= 0L -> error = "Enter a positive amount."
-                        paise > goal.savedAmountPaise -> error = "Cannot withdraw more than allocated balance."
-                        else -> {
-                            viewModel.withdrawGoalContribution(goal, paise, null, "Withdrawal")
-                            withdrawingGoal = null
-                        }
-                    }
-                }) { Text("Withdraw") }
-            },
-            dismissButton = { androidx.compose.material3.TextButton(onClick = { withdrawingGoal = null }) { Text("Cancel") } }
+        GoalWithdrawalSheet(
+            goal = goal,
+            masked = state.prefs.hideBalances,
+            onWithdraw = { viewModel.withdrawGoalContribution(goal, it, null, "Withdrawal"); withdrawingGoal = null },
+            onDismiss = { withdrawingGoal = null }
         )
     }
 }

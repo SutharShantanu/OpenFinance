@@ -335,7 +335,7 @@ fun StitchIconButton(
                         containerColor = MaterialTheme.colorScheme.error,
                         contentColor = MaterialTheme.colorScheme.onError
                     ) {
-                        Text(if (badgeCount > 9) "9+" else "$badgeCount")
+                        Text(if (badgeCount > 9) "9+" else "$badgeCount", modifier = Modifier.semantics { this.contentDescription = "$badgeCount new" })
                     }
                 }
             ) {
@@ -392,7 +392,7 @@ fun StitchSectionHeader(
             text = title,
             style = StitchTextStyles.headlineMd,
             color = MaterialTheme.colorScheme.onSurface,
-            modifier = Modifier.weight(1f),
+            modifier = Modifier.weight(1f).semantics { heading() },
             maxLines = 2,
             overflow = TextOverflow.Ellipsis
         )
@@ -823,7 +823,7 @@ fun StitchBottomNav(
                                         containerColor = MaterialTheme.colorScheme.error,
                                         contentColor = MaterialTheme.colorScheme.onError
                                     ) {
-                                        Text(if (pendingDetectionCount > 9) "9+" else "$pendingDetectionCount")
+                                        Text(if (pendingDetectionCount > 9) "9+" else "$pendingDetectionCount", modifier = Modifier.semantics { contentDescription = "$pendingDetectionCount to review" })
                                     }
                                 }
                             }
@@ -901,7 +901,7 @@ fun StitchSideRail(
                                         containerColor = MaterialTheme.colorScheme.error,
                                         contentColor = MaterialTheme.colorScheme.onError
                                     ) {
-                                        Text(if (pendingDetectionCount > 9) "9+" else "$pendingDetectionCount")
+                                        Text(if (pendingDetectionCount > 9) "9+" else "$pendingDetectionCount", modifier = Modifier.semantics { contentDescription = "$pendingDetectionCount to review" })
                                     }
                                 }
                             }

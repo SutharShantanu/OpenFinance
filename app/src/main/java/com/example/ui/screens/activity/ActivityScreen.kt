@@ -151,11 +151,13 @@ fun ActivityScreen(
     // A page or a transaction opened on top of the tabs. The ledger keeps its scroll position underneath.
     var page by rememberSaveable { mutableStateOf<ActivityPage?>(null) }
     var detailTxId by rememberSaveable { mutableStateOf<String?>(null) }
+    var openIouId by rememberSaveable { mutableStateOf<String?>(null) }
     LaunchedEffect(openIous) {
         if (openIous) {
             subTab = 3
             page = null
             detailTxId = null
+            openIouId = null
             onConsumedOpenIous()
         }
     }
@@ -171,10 +173,12 @@ fun ActivityScreen(
     var showPasteSmsDialog by remember { mutableStateOf(false) }
     var syncSpin by remember { mutableStateOf(0) }
     var showAddCategoryDialog by remember { mutableStateOf(false) }
-    var showAddDebtDialog by remember { mutableStateOf(false) }
+    var recordingIou by remember { mutableStateOf<DebtDirection?>(null) }
     var settlingDebt by remember { mutableStateOf<PersonDebtEntity?>(null) }
     var deletingDebt by remember { mutableStateOf<PersonDebtEntity?>(null) }
     var selectedTxIds by remember { mutableStateOf<Set<String>>(emptySet()) }
+
+    val openIou = state.personDebts.firstOrNull { it.id == openIouId }
 
     val snackbarHostState = remember { SnackbarHostState() }
     LaunchedEffect(state.statusBanner) {
@@ -193,7 +197,7 @@ fun ActivityScreen(
         containerColor = MaterialTheme.colorScheme.background,
         snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
-            if (page == null && detailTxId == null) AnimatedContent(
+            if (page == null && detailTxId == null && openIou == null) AnimatedContent(
                 targetState = selectedTxIds.isNotEmpty(),
                 transitionSpec = { ExpressiveMotion.fadeThrough() },
                 label = "activity_topbar_mode"
@@ -248,6 +252,17 @@ fun ActivityScreen(
         val openTx = detailTxId
         if (openTx != null) {
             TransactionDetailPage(openTx, state, viewModel, onBack = { detailTxId = null })
+            return@Scaffold
+        }
+        if (openIou != null) {
+            PersonDetailsPage(
+                debt = openIou,
+                state = state,
+                onBack = { openIouId = null },
+                onRepay = { settlingDebt = openIou },
+                onDelete = { deletingDebt = openIou },
+                onOpenTransaction = { detailTxId = it }
+            )
             return@Scaffold
         }
         when (page) {
@@ -364,12 +379,7 @@ fun ActivityScreen(
                         onDeleteRule = viewModel::deletePayeeRule
                     )
 
-                    else -> PersonDebtsTab(
-                        state = state,
-                        onAddDebt = { showAddDebtDialog = true },
-                        onSettleDebt = { settlingDebt = it },
-                        onDeleteDebt = { deletingDebt = it }
-                    )
+                    else -> IousTab(state = state, onRecord = { recordingIou = it }, onOpen = { openIouId = it })
                 }
             }
         }
@@ -468,25 +478,24 @@ fun ActivityScreen(
         )
     }
 
-    if (showAddDebtDialog) {
-        AddPersonDebtDialog(
-            initialPersonName = "",
-            initialAmountPaise = 0L,
-            initialDirection = DebtDirection.LENT,
-            linkedTransactionId = null,
-            onSave = { person, dir, amt, due, linkedId, note ->
-                viewModel.savePersonDebt(person, dir, amt, due, linkedId, note)
-                showAddDebtDialog = false
+    recordingIou?.let { direction ->
+        RecordIouSheet(
+            initialDirection = direction,
+            onSave = { person, dir, amt, due, linkedId, note, date ->
+                viewModel.savePersonDebt(person, dir, amt, due, linkedId, note, date)
+                recordingIou = null
             },
-            onDismiss = { showAddDebtDialog = false }
+            onDismiss = { recordingIou = null }
         )
     }
 
     settlingDebt?.let { debt ->
-        SettlePersonDebtDialog(
+        RecordRepaymentSheet(
             debt = debt,
-            onSettle = { settledAmt ->
-                viewModel.settlePersonDebt(debt, settledAmt)
+            accounts = state.accounts.filter { !it.isArchived },
+            masked = state.prefs.hideBalances,
+            onSave = { principal, interest, account, date, note ->
+                viewModel.settlePersonDebt(debt, principal, interest, account, date, note)
                 settlingDebt = null
             },
             onDismiss = { settlingDebt = null }
@@ -495,10 +504,11 @@ fun ActivityScreen(
 
     deletingDebt?.let { debt ->
         ConfirmDestructiveDialog(
-            title = "Remove IOU",
-            message = "Delete IOU record with ${debt.personName}?",
+            title = "Delete this record?",
+            message = "The record with ${debt.personName} and its repaid total are removed. Repayments already in your ledger stay there.",
             onConfirm = {
                 viewModel.deletePersonDebt(debt)
+                openIouId = null
                 deletingDebt = null
             },
             onDismiss = { deletingDebt = null }

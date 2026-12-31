@@ -49,7 +49,7 @@ private const val MAX_HISTORY = 12
 internal val RecurringPaymentEntity.frequencyLabel: String
     get() = runCatching { RecurrenceFrequency.valueOf(frequency).label }.getOrDefault("Monthly")
 
-private val RecurringPaymentEntity.isIncome get() = type == TransactionType.INCOME.name
+internal val RecurringPaymentEntity.isIncome get() = type == TransactionType.INCOME.name
 
 internal fun reminderLabel(days: Int): String = when (days) {
     0 -> "On the due date"

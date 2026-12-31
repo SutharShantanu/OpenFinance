@@ -39,6 +39,7 @@ import com.example.data.local.entity.TransactionType
 import com.example.domain.engine.AccountingEngine
 import com.example.ui.components.EmptyStateCard
 import com.example.ui.components.StitchAmount
+import com.example.ui.components.StitchChevron
 import com.example.ui.components.StitchFigure
 import com.example.ui.components.StitchGroupLabel
 import com.example.ui.components.StitchKeyValue
@@ -94,7 +95,9 @@ internal fun BudgetsPage(
     state: PlanningUiState,
     onShiftMonth: (Int) -> Unit,
     onOpen: (String) -> Unit,
-    onCreate: () -> Unit
+    onCreate: () -> Unit,
+    onHistory: () -> Unit,
+    onAlerts: () -> Unit
 ) {
     val masked = state.prefs.hideBalances
     val fin = LocalFinancialColors.current
@@ -186,6 +189,14 @@ internal fun BudgetsPage(
                     masked,
                     color = if (env.unallocatedPaise >= 0L) MaterialTheme.colorScheme.onSurface else fin.expense
                 )
+            }
+        }
+        if (state.budgetHistory.isNotEmpty()) item {
+            Column {
+                StitchGroupLabel("More")
+                val passed = state.budgets.count { passedAlert(it) != null }
+                StitchListRow("Budget alerts", supporting = if (passed == 0) "No alert level reached" else "$passed active", onClick = onAlerts, trailing = { StitchChevron() }, showBottomDivider = true)
+                StitchListRow("Budget history", supporting = "Compare months", onClick = onHistory, trailing = { StitchChevron() }, showBottomDivider = true)
             }
         }
         if (state.budgets.isNotEmpty()) item {
@@ -291,9 +302,7 @@ internal fun BudgetDetailPage(
                 StitchKeyValue("Limit", bp.budget.limitPaise, masked)
                 if (bp.budget.rolloverCarriedPaise != 0L) StitchKeyValue("Carried over", bp.budget.rolloverCarriedPaise, masked)
                 StitchKeyValue("Carry over unspent", if (bp.budget.rolloverEnabled) "On" else "Off")
-                val alerts = listOf(50 to bp.budget.alert50, 75 to bp.budget.alert75, 90 to bp.budget.alert90, 100 to bp.budget.alert100)
-                    .filter { it.second }.joinToString { "${it.first}%" }
-                StitchKeyValue("Alerts at", alerts.ifEmpty { "Off" })
+                StitchKeyValue("Alerts at", alertLevels(bp))
             }
         }
         item { StitchGroupLabel("Transactions", modifier = Modifier.padding(top = 24.dp)) }

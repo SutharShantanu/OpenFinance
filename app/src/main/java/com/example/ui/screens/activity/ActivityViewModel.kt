@@ -285,7 +285,8 @@ class ActivityViewModel(
         amountPaise: Long,
         dueMillis: Long? = null,
         linkedTransactionId: String? = null,
-        note: String = ""
+        note: String = "",
+        dateMillis: Long = System.currentTimeMillis()
     ) {
         val clean = personName.trim()
         if (clean.isEmpty() || amountPaise <= 0L) return
@@ -297,16 +298,21 @@ class ActivityViewModel(
                     amountPaise = amountPaise,
                     dueMillis = dueMillis,
                     linkedTransactionId = linkedTransactionId,
-                    note = note.trim()
+                    note = note.trim(),
+                    createdAt = dateMillis
                 )
             )
             bannerFlow.value = "Saved IOU with $clean."
         }
     }
 
-    fun settlePersonDebt(debt: PersonDebtEntity, settledAmountPaise: Long) {
+    /** With an account the repayment also goes into the ledger as a transfer; without one only the repaid total rises. */
+    fun settlePersonDebt(
+        debt: PersonDebtEntity, settledAmountPaise: Long, interestPaise: Long = 0L, accountId: String? = null,
+        dateMillis: Long = System.currentTimeMillis(), note: String = ""
+    ) {
         viewModelScope.launch {
-            repo.settlePersonDebt(debt, settledAmountPaise)
+            repo.settlePersonDebtWithInterest(debt, settledAmountPaise, interestPaise, accountId, dateMillis, note)
             bannerFlow.value = "Updated settlement with ${debt.personName}."
         }
     }

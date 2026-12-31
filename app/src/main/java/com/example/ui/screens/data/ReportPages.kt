@@ -123,7 +123,14 @@ internal fun ReportPage(kind: ReportKind, firstPeriod: String, data: ReportData?
                 StitchDropdownField("Category", listOf<Pair<String?, String>>(null to "All") + data.records.categories.filter { !it.isDeleted && it.type in types }.sortedBy { it.name }.map { it.id to it.name }, category, { category = it }, testTag = "report_category")
             }
         }
-        item { Lead(s.headline, MoneyFormatter.formatPaise(s.headlinePaise, masked), s.period, modifier = Modifier.padding(top = 16.dp).testTag("report_figure")) }
+        item {
+            Lead("OpenFinance · statement preview", kind.title, "Period: ${s.period} · INR (₹)", modifier = Modifier.padding(top = 16.dp).testTag("report_figure")) {
+                StitchHairline()
+                Text(s.headline, style = StitchTextStyles.labelMd, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(MoneyFormatter.formatPaise(s.headlinePaise, masked), style = StitchTextStyles.displayMobile)
+                Note("Added up on this phone from your records. The lines below are what the export contains.")
+            }
+        }
         items(s.notes) { Note(it, Modifier.padding(top = 8.dp)) }
         statement(s, masked)
         item {
@@ -162,6 +169,7 @@ internal fun ExportOverviewPage(go: (String) -> Unit, actions: DataActions) = Pa
 
 @Composable
 internal fun ExportFormatPage(s: ExportState, onChange: (ExportFormat) -> Unit, onNext: () -> Unit) = PageList("export_format_page") {
+    item { Lead("Made on this phone", note = "The file is put together here and saved where you choose. Nothing is uploaded.") }
     item { StitchSectionHeader("Choose a format"); StitchHairline() }
     items(ExportFormat.entries) { f -> ChoiceRow(f.title, f.note + " · Not encrypted", s.format == f, "format_${f.name}") { onChange(f) } }
     item { MainButton("Continue", "format_next", onClick = onNext) }

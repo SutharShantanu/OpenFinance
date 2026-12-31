@@ -172,6 +172,8 @@ data class UserPreferences(
     val setupReminder: Boolean = false,
     /** Notifications say what is due without the rupee figures. */
     val hideNotificationAmounts: Boolean = false,
+    /** Seconds the app may be in the background before the PIN is asked again. */
+    val autoLockSeconds: Int = com.example.core.security.AppLockSession.DEFAULT_SECONDS,
     val payeeRulesJson: String = ""
 ) {
     fun minutesFor(task: ScheduledTask): Int = taskMinutes[task.name] ?: task.defaultMinutes
@@ -276,6 +278,7 @@ class UserPreferencesRepository(
         val LOCAL_MCP_ALLOW_BILLS = booleanPreferencesKey("local_mcp_allow_bills")
         val LOCAL_MCP_TOKEN_ENC = stringPreferencesKey("local_mcp_token_enc")
         val SMS_CONSENT_GRANTED = booleanPreferencesKey("sms_consent_granted")
+        val AUTO_LOCK_SECONDS = androidx.datastore.preferences.core.intPreferencesKey("auto_lock_seconds")
         val SETUP_PAGE = stringPreferencesKey("setup_page")
         val SETUP_REMINDER = booleanPreferencesKey("setup_reminder")
         val HIDE_NOTIFICATION_AMOUNTS = booleanPreferencesKey("hide_notification_amounts")
@@ -389,6 +392,7 @@ class UserPreferencesRepository(
             onboardingCompleted = prefs[Keys.ONBOARDING_COMPLETED] ?: false,
             setupPage = prefs[Keys.SETUP_PAGE].orEmpty(),
             setupReminder = prefs[Keys.SETUP_REMINDER] ?: false,
+            autoLockSeconds = prefs[Keys.AUTO_LOCK_SECONDS]?.takeIf { it in com.example.core.security.AppLockSession.CHOICES } ?: com.example.core.security.AppLockSession.DEFAULT_SECONDS,
             hideNotificationAmounts = prefs[Keys.HIDE_NOTIFICATION_AMOUNTS] ?: false,
             // Before the first new-style rule is saved, show the ones learned by older versions.
             payeeRulesJson = prefs[Keys.PAYEE_RULES_JSON].orEmpty().ifEmpty {
@@ -611,6 +615,8 @@ class UserPreferencesRepository(
                 prefs[Keys.APP_LOCK_ENABLED] = false
                 prefs.remove(Keys.APP_PIN_HASH)
                 prefs.remove(Keys.APP_DECOY_PIN_HASH)
+                // A later PIN starts without fingerprint unlock; it has to be turned on again with a fingerprint check.
+                prefs.remove(Keys.BIOMETRIC)
             } else {
                 prefs[Keys.APP_PIN_HASH] = PinHasher.hash(pin)
                 prefs[Keys.APP_LOCK_ENABLED] = true
@@ -1087,6 +1093,7 @@ class UserPreferencesRepository(
         dataStore.edit { it[Keys.HAPTICS_ENABLED] = enabled }
     }
 
+    suspend fun setAutoLockSeconds(seconds: Int) { dataStore.edit { it[Keys.AUTO_LOCK_SECONDS] = seconds } }
     suspend fun setSetupPage(page: String) { dataStore.edit { it[Keys.SETUP_PAGE] = page } }
     suspend fun setSetupReminder(on: Boolean) { dataStore.edit { it[Keys.SETUP_REMINDER] = on } }
     suspend fun setHideNotificationAmounts(on: Boolean) { dataStore.edit { it[Keys.HIDE_NOTIFICATION_AMOUNTS] = on } }

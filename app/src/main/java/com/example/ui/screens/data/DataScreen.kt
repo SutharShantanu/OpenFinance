@@ -31,11 +31,11 @@ import com.example.ui.components.StitchTextAction
 private val TITLES = mapOf(
     "" to "Backup & data", "create" to "Create backup", "include" to "Backup data", "destination" to "Backup destination", "password" to "Encryption setup",
     "progress" to "Creating backup", "history" to "Backup history", "backup" to "Backup details", "files" to "Manage backup files", "storage" to "Backup storage",
-    "preferences" to "Backup preferences", "schedule" to "Scheduled backups", "reminders" to "Backup reminders", "inventory" to "Review stored information", "security" to "Backup security", "restore" to "Restore & recovery", "select" to "Select backup",
+    "preferences" to "Backup preferences", "schedule" to "Scheduled backups", "reminders" to "Backup reminders", "inventory" to "Review stored information", "security" to "Backup security", "recovery" to "Recovery information", "restore" to "Restore & recovery", "select" to "Select backup",
     "unlock" to "Unlock archive", "preview" to "Restore preview", "conflicts" to "Resolve conflicts", "confirm" to "Confirm restore", "restoring" to "Restoring data",
     "import" to "Data import", "importFile" to "File analysis", "importColumns" to "Column mapping", "importCheck" to "Import validation", "importDuplicates" to "Duplicate review",
     "importConfirm" to "Confirm import", "importDone" to "Importing records", "importHistory" to "Import history", "importRecord" to "Import details",
-    "reports" to "Financial reports", "export" to "Data export", "exportFormat" to "Export format", "exportScope" to "Export scope", "exportFile" to "Export preview",
+    "reports" to "Financial reports", "export" to "Data export", "exportFormat" to "Export options", "exportScope" to "Export scope", "exportFile" to "Export preview",
     "personal" to "Personal data", "usage" to "Storage & data usage", "documents" to "Document vault", "cache" to "Clear temporary files", "cleanup" to "Storage cleanup", "diagnostics" to "Data & diagnostics",
     "delete" to "Delete financial records", "deleteConfirm" to "Confirm deletion", "reset" to "Reset OpenFinance", "resetConfirm" to "Confirm reset"
 )
@@ -180,7 +180,8 @@ fun DataScreen(viewModel: DataViewModel, reports: ReportsViewModel, onBack: (() 
                 "storage" -> BackupStoragePage(config, contents, folderOk, go)
                 "preferences" -> BackupPreferencesPage(config, contents, folderOk, go)
                 "schedule" -> SchedulePage(config, saved, viewModel::setCadence) { go("security") }
-                "security" -> BackupSecurityPage(saved, viewModel::savePassphrase)
+                "security" -> BackupSecurityPage(saved, { go("recovery") }, viewModel::savePassphrase)
+                "recovery" -> RecoveryInfoPage(config, { go("backup:$it") }) { go("security") }
                 "restore" -> RestoreOverviewPage(contents, go, viewModel::undoRestore) { go("restoring") }
                 "select" -> SelectBackupPage(config, contents, { viewModel.choose(it); go("unlock") }) { file.launch(arrayOf("*/*")) }
                 "unlock" -> UnlockPage(restore, viewModel::unlock) { file.launch(arrayOf("*/*")) }

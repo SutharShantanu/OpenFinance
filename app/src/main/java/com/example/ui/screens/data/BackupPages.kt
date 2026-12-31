@@ -14,6 +14,9 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.outlined.Circle
+import androidx.compose.material.icons.outlined.FolderCopy
+import androidx.compose.material.icons.outlined.Key
+import androidx.compose.material.icons.outlined.VerifiedUser
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
@@ -471,7 +474,7 @@ internal fun SchedulePage(config: BackupConfig, saved: Boolean, onCadence: (Int)
 }
 
 @Composable
-internal fun BackupSecurityPage(saved: Boolean, onSave: (String) -> Unit) {
+internal fun BackupSecurityPage(saved: Boolean, onRecovery: () -> Unit, onSave: (String) -> Unit) {
     var editing by remember { mutableStateOf(false) }
     var first by remember { mutableStateOf("") }
     var second by remember { mutableStateOf("") }
@@ -493,10 +496,24 @@ internal fun BackupSecurityPage(saved: Boolean, onSave: (String) -> Unit) {
                 if (error == null) { onSave(first); first = ""; second = ""; editing = false }
             }
         }
+        item { LinkRow("If you lose the passphrase", "What can and can't be done", "security_recovery", onRecovery) }
         item { StitchSectionHeader("Good to know", modifier = Modifier.padding(top = 16.dp)); StitchHairline() }
         item { StitchListRow("Keep a copy off this phone", supporting = "App storage is deleted when you uninstall OpenFinance or lose the phone.", showBottomDivider = true) }
         item { StitchListRow("Test it once", supporting = "Open a backup's details and check the file with your passphrase.", showBottomDivider = true) }
         item { StitchListRow("What is never in a backup", supporting = "PINs, passwords, sign-ins and API keys.", showBottomDivider = true) }
         item { StitchListRow("How files are protected", supporting = "AES-256-GCM with a key made from your passphrase in 600,000 steps.", showBottomDivider = true) }
     }
+}
+
+/** What a lost backup passphrase means, and how to avoid it. */
+@Composable
+internal fun RecoveryInfoPage(config: BackupConfig, onVerify: (String) -> Unit, onChange: () -> Unit) = PageList("recovery_info_page") {
+    item { Lead("No password reset", "Lost backup passphrases can't be recovered", "OpenFinance never uploads your passphrase or records. Without the passphrase a backup file stays closed for good, for you and for everyone else.", LocalFinancialColors.current.warning) }
+    item { StitchSectionHeader("Before it happens", modifier = Modifier.padding(top = 16.dp)); StitchHairline() }
+    item { com.example.ui.screens.guide.FactRow("Keep the passphrase in two places", "A password manager, and paper stored away from your phone.", icon = Icons.Outlined.Key) }
+    item { com.example.ui.screens.guide.FactRow("Keep a copy off this phone", "Copy your latest .ofbak file to a computer, a USB drive or your own cloud folder.", icon = Icons.Outlined.FolderCopy) }
+    item { com.example.ui.screens.guide.FactRow("Check that it opens", "Do it now and then, and each time you change the passphrase.", icon = Icons.Outlined.VerifiedUser) }
+    item { com.example.ui.screens.guide.FactRow("If it is already lost", "Your records on this phone are not affected. Choose a new passphrase and make a new backup.") }
+    val last = config.history.firstOrNull { it.verifiedAtMillis != null }
+    item { if (last != null) MainButton("Verify latest backup", "recovery_verify") { onVerify(last.id) } else Note("There is no backup to verify yet.", Modifier.padding(top = 12.dp)); QuietButton("Change the passphrase", "recovery_change", onChange) }
 }

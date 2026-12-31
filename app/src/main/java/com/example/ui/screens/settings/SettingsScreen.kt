@@ -194,6 +194,8 @@ fun SettingsScreen(
     openSecurityImmediately: Boolean = false,
     onConsumedSecurityShortcut: () -> Unit = {},
     onOpenPrivacy: () -> Unit = {},
+    /** Called before a new PIN is stored, so choosing one doesn't lock the app at once. */
+    onPinChosen: () -> Unit = {},
     openSalaryImmediately: Boolean = false,
     onConsumedSalaryShortcut: () -> Unit = {},
     openAccountsImmediately: Boolean = false,
@@ -217,8 +219,6 @@ fun SettingsScreen(
     var dataStart by rememberSaveable { mutableStateOf("") }
     var dataVisit by rememberSaveable { mutableStateOf(0) }
     val openData = { page: String -> dataStart = page; dataVisit++; activeSection = SettingsSection.IMPORT_EXPORT }
-    var showSetPinDialog by remember { mutableStateOf(false) }
-    var showSetDecoyPinDialog by remember { mutableStateOf(false) }
     var showParserBench by remember { mutableStateOf(false) }
     var showStatementIdentity by remember { mutableStateOf(false) }
     var statementPasswordBank by remember { mutableStateOf<String?>(null) }
@@ -395,11 +395,9 @@ fun SettingsScreen(
                                 notifPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
                             }
                         },
-                        onOpenSetPin = { showSetPinDialog = true },
-                        onOpenSetDecoyPin = { showSetDecoyPinDialog = true },
                         onExportEncrypted = { showBackupExportPassphrase = true },
-                        onExportOfbak = { openData("create") },
-                        onRestoreEncrypted = { openData("select") },
+                        onOpenData = openData,
+                        onPinChosen = onPinChosen,
                         onOpenOnboarding = onOpenOnboarding,
                         modifier = Modifier
                             .weight(0.58f)
@@ -460,11 +458,9 @@ fun SettingsScreen(
                                     notifPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
                                 }
                             },
-                            onOpenSetPin = { showSetPinDialog = true },
-                            onOpenSetDecoyPin = { showSetDecoyPinDialog = true },
                             onExportEncrypted = { showBackupExportPassphrase = true },
-                            onExportOfbak = { openData("create") },
-                            onRestoreEncrypted = { openData("select") },
+                            onOpenData = openData,
+                            onPinChosen = onPinChosen,
                             onOpenOnboarding = onOpenOnboarding,
                             modifier = Modifier
                                 .fillMaxSize()
@@ -515,31 +511,6 @@ fun SettingsScreen(
                 }
             },
             onDismiss = { showBackupExportPassphrase = false }
-        )
-    }
-
-    if (showSetPinDialog) {
-        SetPinDialog(
-            hasExistingPin = state.prefs.hasAppPin,
-            onSetPin = { pin ->
-                viewModel.setAppPin(pin)
-                showSetPinDialog = false
-            },
-            onDismiss = { showSetPinDialog = false }
-        )
-    }
-
-    if (showSetDecoyPinDialog) {
-        SetPinDialog(
-            hasExistingPin = state.prefs.hasDecoyPin,
-            title = "Choose a ${com.example.ui.PIN_LENGTH}-digit Decoy PIN",
-            subtitle = "Opens a separate decoy profile with sample data instead of your real accounts.",
-            disableLabel = "Remove decoy PIN",
-            onSetPin = { pin ->
-                viewModel.setDecoyPin(pin)
-                showSetDecoyPinDialog = false
-            },
-            onDismiss = { showSetDecoyPinDialog = false }
         )
     }
 
@@ -953,11 +924,9 @@ private fun SettingsDetailPane(
     onOpenParserBench: () -> Unit,
     onOpenNotificationListener: () -> Unit,
     onRequestNotifPermission: () -> Unit,
-    onOpenSetPin: () -> Unit,
-    onOpenSetDecoyPin: () -> Unit,
     onExportEncrypted: () -> Unit,
-    onExportOfbak: () -> Unit = {},
-    onRestoreEncrypted: () -> Unit,
+    onOpenData: (String) -> Unit,
+    onPinChosen: () -> Unit,
     onOpenOnboarding: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
@@ -972,6 +941,10 @@ private fun SettingsDetailPane(
 
     if (section == SettingsSection.SALARY) {
         com.example.ui.screens.salary.SalaryScreen(viewModel, if (showBack) onBack else null, modifier)
+        return
+    }
+    if (section == SettingsSection.SECURITY) {
+        com.example.ui.screens.security.SecurityScreen(viewModel, if (showBack) onBack else null, onPinChosen, onOpenData, onExportEncrypted, modifier)
         return
     }
     if (section == SettingsSection.IMPORT_EXPORT) {
@@ -1452,227 +1425,7 @@ private fun SettingsDetailPane(
 
                 SettingsSection.IMPORT_EXPORT -> Unit // its own screen, above
 
-                SettingsSection.SECURITY -> {
-                    item {
-                        var pendingDrive by remember { mutableStateOf<String?>(null) } // "backup" | "restore"
-                        var showDrivePassphrasePrompt by remember { mutableStateOf<Boolean?>(null) } // true=backup, false=update only
-                        val pendingDriveRestoreEnvelope by viewModel.pendingDriveRestoreEnvelope.collectAsStateWithLifecycle()
-                        var showScreenshotOffWarning by remember { mutableStateOf(false) }
-                        val driveResult = rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { res ->
-                            val token = if (res.resultCode == android.app.Activity.RESULT_OK) runCatching {
-                                com.google.android.gms.auth.api.identity.Identity.getAuthorizationClient(context)
-                                    .getAuthorizationResultFromIntent(res.data).accessToken
-                            }.getOrNull() else null
-                            val action = pendingDrive
-                            pendingDrive = null
-                            if (action == "restore") viewModel.restoreFromDrive(token) else viewModel.backupToDrive(token)
-                        }
-                        fun withDrive(action: String) {
-                            pendingDrive = action
-                            com.google.android.gms.auth.api.identity.Identity.getAuthorizationClient(context)
-                                .authorize(com.example.platform.backup.DriveBackup.authorizationRequest())
-                                .addOnSuccessListener { r ->
-                                    val pi = r.pendingIntent
-                                    if (r.hasResolution() && pi != null) {
-                                        driveResult.launch(androidx.activity.result.IntentSenderRequest.Builder(pi.intentSender).build())
-                                    } else {
-                                        pendingDrive = null
-                                        if (action == "restore") viewModel.restoreFromDrive(r.accessToken)
-                                        else viewModel.backupToDrive(r.accessToken)
-                                    }
-                                }
-                                .addOnFailureListener {
-                                    pendingDrive = null
-                                    viewModel.stageDriveBackupPassphrase(null)
-                                    viewModel.showStatusMessage("Google Drive sign-in failed: ${it.message}")
-                                }
-                        }
-                        fun startDriveBackup() {
-                            if (!p.hasDriveBackupPassphrase) showDrivePassphrasePrompt = true
-                            else withDrive("backup")
-                        }
-                        // BiometricManager exists from Android 10 and canAuthenticate(int) from 11; on Android 9 the
-                        // fingerprint prompt still works, so fall back to "has a fingerprint sensor".
-                        val biometricAvailable = when {
-                            Build.VERSION.SDK_INT >= Build.VERSION_CODES.R ->
-                                context.getSystemService(android.hardware.biometrics.BiometricManager::class.java)
-                                    ?.canAuthenticate(android.hardware.biometrics.BiometricManager.Authenticators.BIOMETRIC_STRONG) ==
-                                    android.hardware.biometrics.BiometricManager.BIOMETRIC_SUCCESS
-                            Build.VERSION.SDK_INT >= Build.VERSION_CODES.P ->
-                                context.packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_FINGERPRINT)
-                            else -> false
-                        }
-                        Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                            SectionHeader(title = "App lock & privacy")
-                            Column(verticalArrangement = Arrangement.spacedBy(ListStyle.Segmented.gap)) {
-                                ExpressiveSegmentedItem(
-                                    index = 0, count = 4,
-                                    headline = if (p.hasAppPin) "App lock PIN" else "Set an app lock PIN",
-                                    supporting = if (p.hasAppPin) "On · asked every time the app opens" else "Locks OpenFinance with a PIN",
-                                    onClick = onOpenSetPin,
-                                    leading = { Icon(Icons.Filled.Lock, contentDescription = null) },
-                                    trailing = { ProvenanceBadge(if (p.hasAppPin) "On" else "Off") }
-                                )
-                                ExpressiveSegmentedItem(
-                                    index = 1, count = 4,
-                                    headline = if (p.hasDecoyPin) "Decoy PIN" else "Set a decoy PIN",
-                                    supporting = if (!p.hasAppPin) "Set an app lock PIN first" else if (p.hasDecoyPin) "On · opens a clean separate workspace" else "Different PIN shows a separate workspace",
-                                    onClick = { if (p.hasAppPin) onOpenSetDecoyPin() else viewModel.showStatusMessage("Set an app lock PIN first.") },
-                                    leading = { Icon(Icons.Filled.Security, contentDescription = null) },
-                                    trailing = { ProvenanceBadge(if (p.hasDecoyPin) "On" else "Off") }
-                                )
-                                ExpressiveSegmentedItem(
-                                    index = 2, count = 4,
-                                    headline = "Unlock with fingerprint",
-                                    supporting = when {
-                                        !biometricAvailable -> "No fingerprint enrolled on this phone"
-                                        !p.hasAppPin -> "Set an app lock PIN first (used as fallback)"
-                                        else -> "Fingerprint first, PIN as fallback"
-                                    },
-                                    leading = { Icon(Icons.Filled.Fingerprint, contentDescription = null) },
-                                    trailing = {
-                                        ExpressiveSwitch(
-                                            checked = p.biometricEnabled && p.hasAppPin,
-                                            onCheckedChange = { on -> if (biometricAvailable && p.hasAppPin) viewModel.setBiometricEnabled(on) },
-                                            enabled = biometricAvailable && p.hasAppPin
-                                        )
-                                    }
-                                )
-                                ExpressiveSegmentedItem(
-                                    index = 3, count = 4,
-                                    headline = "Block screenshots & recents",
-                                    supporting = if (p.screenshotBlockingEnabled) "On · screenshots, recordings and recents hide balances" else "Off · screenshots and recents can show balances",
-                                    leading = { Icon(Icons.Filled.Shield, contentDescription = null) },
-                                    trailing = {
-                                        ExpressiveSwitch(
-                                            checked = p.screenshotBlockingEnabled,
-                                            onCheckedChange = { on ->
-                                                if (on) viewModel.setScreenshotBlockingEnabled(true)
-                                                else showScreenshotOffWarning = true
-                                            }
-                                        )
-                                    }
-                                )
-                            }
-
-                            SectionHeader(
-                                title = "Google Drive backup",
-                                subtitle = "Encrypted on this phone first; restores on a new phone with your Google account and passphrase"
-                            )
-                            Column(verticalArrangement = Arrangement.spacedBy(ListStyle.Segmented.gap)) {
-                                ExpressiveSegmentedItem(
-                                    index = 0, count = 4,
-                                    headline = "Back up now",
-                                    supporting = if (p.lastDriveBackup.isNotBlank()) "Last backup ${p.lastDriveBackup.take(16).replace('T', ' ')} UTC" else "Encrypted backup in a hidden Drive folder only OpenFinance can read",
-                                    onClick = { startDriveBackup() },
-                                    leading = { Icon(Icons.Filled.CloudUpload, contentDescription = null) }
-                                )
-                                ExpressiveSegmentedItem(
-                                    index = 1, count = 4,
-                                    headline = "Daily automatic backup",
-                                    supporting = "On Wi-Fi, once a day",
-                                    leading = { Icon(Icons.Filled.Sync, contentDescription = null) },
-                                    trailing = {
-                                        ExpressiveSwitch(checked = p.driveBackupEnabled, onCheckedChange = { on ->
-                                            if (on) startDriveBackup() else viewModel.setDriveBackupEnabled(false)
-                                        })
-                                    }
-                                )
-                                ExpressiveSegmentedItem(
-                                    index = 2, count = 4,
-                                    headline = "Drive backup passphrase",
-                                    supporting = if (p.hasDriveBackupPassphrase) "Saved on this phone · tap to change" else "Choose a passphrase before your first encrypted Drive backup",
-                                    onClick = { showDrivePassphrasePrompt = false },
-                                    leading = { Icon(Icons.Filled.Lock, contentDescription = null) }
-                                )
-                                ExpressiveSegmentedItem(
-                                    index = 3, count = 4,
-                                    headline = "Restore from Google Drive",
-                                    supporting = "Merges your Drive backup with data on this phone",
-                                    onClick = { withDrive("restore") },
-                                    leading = { Icon(Icons.Filled.CloudDownload, contentDescription = null) }
-                                )
-                            }
-
-                            SectionHeader(title = "Offline backup file")
-                            Column(verticalArrangement = Arrangement.spacedBy(ListStyle.Segmented.gap)) {
-                                ExpressiveSegmentedItem(
-                                    index = 0, count = 3,
-                                    headline = "Export encrypted archive (.ofbak)",
-                                    supporting = "Recommended · PBKDF2-HMAC-SHA256 + AES-256-GCM with verified header",
-                                    onClick = onExportOfbak,
-                                    leading = { Icon(Icons.Filled.Lock, contentDescription = null) }
-                                )
-                                ExpressiveSegmentedItem(
-                                    index = 1, count = 3,
-                                    headline = "Export legacy backup (.pwbackup)",
-                                    supporting = "Legacy password-protected JSON format",
-                                    onClick = onExportEncrypted,
-                                    leading = { Icon(Icons.Filled.FileDownload, contentDescription = null) }
-                                )
-                                ExpressiveSegmentedItem(
-                                    index = 2, count = 3,
-                                    headline = "Restore encrypted backup (.ofbak / .pwbackup)",
-                                    supporting = "Preview & verify before restoring; external files are never deleted",
-                                    onClick = onRestoreEncrypted,
-                                    leading = { Icon(Icons.Filled.FileUpload, contentDescription = null) }
-                                )
-                            }
-                        }
-                        showDrivePassphrasePrompt?.let { backupImmediately ->
-                            PassphraseDialog(
-                                title = if (backupImmediately) "Encrypt Google Drive backup" else "Drive backup passphrase",
-                                warningText = "Choose a strong passphrase to encrypt your Drive backups before upload. You will need it to restore on a new phone.",
-                                confirmLabel = if (backupImmediately) "Back up now" else "Save passphrase",
-                                requireConfirmation = true,
-                                onConfirm = { passphrase ->
-                                    showDrivePassphrasePrompt = null
-                                    if (backupImmediately) {
-                                        viewModel.stageDriveBackupPassphrase(passphrase)
-                                        withDrive("backup")
-                                    } else {
-                                        viewModel.changeDriveBackupPassphrase(passphrase)
-                                    }
-                                },
-                                onDismiss = { showDrivePassphrasePrompt = null }
-                            )
-                        }
-                        if (pendingDriveRestoreEnvelope != null) {
-                            PassphraseDialog(
-                                title = "Decrypt Google Drive backup",
-                                warningText = "Enter the passphrase used when encrypting this Google Drive backup.",
-                                confirmLabel = "Restore Data",
-                                requireConfirmation = false,
-                                onConfirm = { passphrase -> viewModel.unlockAndRestoreDriveBackup(passphrase) },
-                                onDismiss = { viewModel.dismissPendingDriveRestore() }
-                            )
-                        }
-                        if (showScreenshotOffWarning) {
-                            AlertDialog(
-                                onDismissRequest = { showScreenshotOffWarning = false },
-                                icon = { Icon(Icons.Filled.Warning, contentDescription = null) },
-                                title = { Text("Turn off screenshot protection?") },
-                                text = {
-                                    Text(
-                                        "Screenshots, screen recordings and the Recent apps thumbnail will be able to show " +
-                                            "your balances, bills and transactions. Anyone using this unlocked phone, or an app " +
-                                            "with screen access, could capture them.\n\n" +
-                                            "App lock stays on. You can turn screenshot protection back on here at any time."
-                                    )
-                                },
-                                confirmButton = {
-                                    TextButton(onClick = {
-                                        showScreenshotOffWarning = false
-                                        viewModel.setScreenshotBlockingEnabled(false)
-                                    }) { Text("Turn off") }
-                                },
-                                dismissButton = {
-                                    TextButton(onClick = { showScreenshotOffWarning = false }) { Text("Keep on") }
-                                }
-                            )
-                        }
-                    }
-                }
+                SettingsSection.SECURITY -> Unit // its own screen, above
 
                 SettingsSection.PERMISSIONS -> {
                     item {
@@ -1873,12 +1626,12 @@ private fun SettingsDetailPane(
                             android.content.pm.PackageManager.PERMISSION_GRANTED
                         data class Rem(val title: String, val why: String, val on: Boolean, val set: (Boolean) -> Unit)
                         val rems = listOf(
-                            Rem("Card bill due", "2 days before each card's due date", p.notifyCardReminders) { viewModel.updateNotificationCategory(card = it) },
+                            Rem("Card bill due", "From 3 days before each card's due date", p.notifyCardReminders) { viewModel.updateNotificationCategory(card = it) },
                             Rem("EMI due", "Before each loan EMI date", p.notifyEmiReminders) { viewModel.updateNotificationCategory(emi = it) },
                             Rem("Recurring bills", "Rent, subscriptions and other bills", p.notifyRecurringReminders) { viewModel.updateNotificationCategory(recurring = it) },
-                            Rem("Budget limits", "At 50%, 75%, 90% and 100% of a budget", p.notifyBudgetAlerts) { viewModel.updateNotificationCategory(budget = it) },
+                            Rem("Budget limits", "From 75% of a budget, at the levels you chose", p.notifyBudgetAlerts) { viewModel.updateNotificationCategory(budget = it) },
                             Rem("Salary credit", "When salary is expected but not seen yet", p.notifySalaryReminders) { viewModel.updateNotificationCategory(salary = it) },
-                            Rem("Goal milestones", "When a savings goal crosses 25 / 50 / 75 / 100%", p.notifyGoalMilestones) { viewModel.updateNotificationCategory(goal = it) },
+                            Rem("Goal milestones", "From 80% saved, or a week before the target date", p.notifyGoalMilestones) { viewModel.updateNotificationCategory(goal = it) },
                             Rem("Low balance & shortfall", "Alert below ${com.example.core.util.MoneyFormatter.formatCompactPaise(p.lowBalanceThresholdPaise)} or short for 7-day bills", p.notifyLowBalanceAlerts) { viewModel.setLowBalanceAlerts(it) },
                             Rem("Insurance renewals", "30 days, 7 days and day of renewal", p.notifyInsuranceReminders) { viewModel.setNotifyInsuranceReminders(it) },
                             Rem("Bank & card charges", "Annual fees, late fees, IGST@18%, markups & penalties", p.notifyBankFeeAlerts) { viewModel.setNotifyBankFeeAlerts(it) }

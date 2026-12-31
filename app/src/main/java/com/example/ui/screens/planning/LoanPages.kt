@@ -178,6 +178,7 @@ internal fun LoanDetailPage(
     loan: LoanEntity,
     state: PlanningUiState,
     onOpenSchedule: () -> Unit,
+    onOpenEmi: (Int) -> Unit,
     onSimulate: () -> Unit,
     onHistory: () -> Unit,
     onRemove: () -> Unit
@@ -222,7 +223,7 @@ internal fun LoanDetailPage(
                 StitchListRow(
                     title = "Installment ${next.installmentNumber} of ${loan.tenureMonths}",
                     supporting = "${DateUtils.formatShortDate(next.dueDateMillis)} · Principal ${MoneyFormatter.formatPaise(next.principalComponentPaise, masked)} · Interest ${MoneyFormatter.formatPaise(next.interestComponentPaise, masked)}",
-                    onClick = onOpenSchedule,
+                    onClick = { onOpenEmi(next.installmentNumber) },
                     trailing = { StitchAmount(next.emiPaise, masked) },
                     showBottomDivider = true
                 )
@@ -291,8 +292,7 @@ internal fun emiStates(rows: List<AmortizationRow>, now: Long): List<EmiState> {
 }
 
 @Composable
-internal fun LoanSchedulePage(loan: LoanEntity, masked: Boolean) {
-    val fin = LocalFinancialColors.current
+internal fun LoanSchedulePage(loan: LoanEntity, masked: Boolean, onOpenEmi: (Int) -> Unit) {
     val rows = remember(loan) {
         val schedule = LoanEmiCalculator.generateSchedule(loan)
         schedule.zip(emiStates(schedule, System.currentTimeMillis()))
@@ -341,19 +341,12 @@ internal fun LoanSchedulePage(loan: LoanEntity, masked: Boolean) {
         items(shown, key = { it.first.installmentNumber }) { (row, status) ->
             StitchListRow(
                 title = "#${row.installmentNumber} · ${DateUtils.formatShortDate(row.dueDateMillis)}",
+                onClick = { onOpenEmi(row.installmentNumber) },
                 supporting = "Principal ${MoneyFormatter.formatPaise(row.principalComponentPaise, masked)} · Interest ${MoneyFormatter.formatPaise(row.interestComponentPaise, masked)} · Balance ${MoneyFormatter.formatPaise(row.closingBalancePaise, masked)}",
                 trailing = {
                     Column(horizontalAlignment = Alignment.End) {
                         StitchAmount(row.emiPaise, masked)
-                        StitchTag(
-                            status.label,
-                            when (status) {
-                                EmiState.PAID -> fin.income
-                                EmiState.OVERDUE -> fin.expense
-                                EmiState.UPCOMING -> fin.warning
-                                EmiState.SCHEDULED -> MaterialTheme.colorScheme.onSurfaceVariant
-                            }
-                        )
+                        StitchTag(status.label, emiColor(status))
                     }
                 },
                 showBottomDivider = true

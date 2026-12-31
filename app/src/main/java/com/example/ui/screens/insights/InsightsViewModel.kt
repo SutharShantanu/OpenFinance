@@ -87,7 +87,17 @@ data class InsightsUiState(
     val statusMessage: String? = null,
     val monthlyReport: MonthlyReportData? = null,
     val yearInReview: YearInReviewReport? = null,
+    /** Up to thirteen months, oldest first, none before the first record. */
     val netWorthHistory: List<NetWorthPoint> = emptyList(),
+    val transactions: List<TransactionEntity> = emptyList(),
+    val categories: List<CategoryEntity> = emptyList(),
+    val splits: List<TransactionSplitEntity> = emptyList(),
+    val cards: List<CreditCardEntity> = emptyList(),
+    val loans: List<LoanEntity> = emptyList(),
+    val budgets: List<BudgetEntity> = emptyList(),
+    val goals: List<SavingsGoalEntity> = emptyList(),
+    /** What net worth adds up, with PF from its own page. */
+    val countedInvestments: List<InvestmentEntity> = emptyList(),
     val forecast: List<CashFlowForecastItem> = emptyList(),
     val latestSalary: SalaryRecordEntity? = null,
     val careerReport: CareerReport = CareerEngine.buildReport(
@@ -515,7 +525,12 @@ class InsightsViewModel(
             statusMessage = statusMsg,
             monthlyReport = monthlyReport,
             yearInReview = yearReview,
-            netWorthHistory = AnalyticsEngine.netWorthHistory(monthKey, 6, accounts, cards, loans, txs, netWorthInvestments, personDebts, prefs.splitup),
+            netWorthHistory = AnalyticsEngine.netWorthHistory(monthKey, 13, accounts, cards, loans, txs, netWorthInvestments, personDebts, prefs.splitup, now).let { all ->
+                val first = txs.filter { !it.isDeleted }.minOfOrNull { it.timestampMillis }?.let(DateUtils::monthKeyFromMillis) ?: monthKey
+                all.filter { it.monthKey >= first }.ifEmpty { all.takeLast(1) }
+            },
+            transactions = txs, categories = categories, splits = splits, cards = cards.filter { !it.isDeleted }, loans = loans.filter { !it.isDeleted }, budgets = budgets, goals = goals,
+            countedInvestments = netWorthInvestments.filter { !it.isDeleted },
             forecast = AnalyticsEngine.cashFlowForecast(monthKey, 3, txs, loans, recurring, salaryRecords),
             latestSalary = latestSalary,
             careerReport = CareerEngine.buildReport(

@@ -50,6 +50,7 @@ private fun paymentLinkLabel(target: String): String = when (target.substringBef
     "loan" -> "Loan payment"
     "card" -> "Card bill payment"
     "bill" -> "Recurring bill"
+    "iou" -> "Repayment between people"
     else -> "Linked payment"
 }
 
@@ -226,13 +227,14 @@ internal fun TransactionDetailPage(
         },
         onDismiss = { filing = false }
     )
-    if (trackingIou) AddPersonDebtDialog(
+    if (trackingIou) RecordIouSheet(
         initialPersonName = tx.merchant,
         initialAmountPaise = tx.amountPaise,
         initialDirection = if (tx.type == TransactionType.INCOME.name) DebtDirection.BORROWED else DebtDirection.LENT,
+        initialDateMillis = tx.timestampMillis,
         linkedTransactionId = tx.id,
-        onSave = { person, dir, amt, due, linkedId, note ->
-            viewModel.savePersonDebt(person, dir, amt, due, linkedId, note)
+        onSave = { person, dir, amt, due, linkedId, note, date ->
+            viewModel.savePersonDebt(person, dir, amt, due, linkedId, note, date)
             trackingIou = false
         },
         onDismiss = { trackingIou = false }
