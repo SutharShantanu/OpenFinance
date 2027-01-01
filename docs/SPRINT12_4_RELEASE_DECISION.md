@@ -58,7 +58,7 @@ Deleted entries are still stored, with the time of deletion. There is an action 
 
 ### Evidence
 
-Nine tests, among them: the question on screen with cancel, restore and undo,: what counts as proof, what must not be listed, splits and receipt kept, balances in each case, an entry changed after the restore, loans. On the emulator with the **released v1.0.52**: two typed entries described as "Recurring payment", one deleted by hand, the other left to its sync, which deleted it. After the update both were listed as not certain; the chosen one came back, its bank-confirmed balance stayed right, and undo removed it again.
+Nine tests: the question on screen with cancel, restore and undo, what counts as proof, what must not be listed, splits and receipt kept, balances in each case, an entry changed after the restore, loans. On the emulator with the **released v1.0.52**: two typed entries described as "Recurring payment", one deleted by hand, the other left to its sync, which deleted it. After the update both were listed as not certain; the chosen one came back, its bank-confirmed balance stayed right, and undo removed it again.
 
 ## Candidate
 
