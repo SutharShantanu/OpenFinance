@@ -1,7 +1,6 @@
 package com.example.data.repository
 
 import androidx.room.withTransaction
-import com.example.BuildConfig
 import com.example.core.security.BackupCryptoManager
 import com.example.data.local.OpenFinanceDao
 import com.example.data.local.OpenFinanceDatabase
@@ -84,6 +83,9 @@ private fun transactionCategoryKeys(merchant: String, notes: String): Set<String
 
 /** Notes marker on a transaction already used to pay an EMI / bill / card. */
 const val LINKED_PAYMENT_PREFIX = "Paid: "
+
+/** Loans the message scan creates. Loans the user adds never have it, so only these can be replaced by a statement's plan. */
+private const val SMS_LOAN_PREFIX = "smsemi-"
 
 class FinanceRepository(
     private val dao: OpenFinanceDao,
@@ -1849,6 +1851,7 @@ class FinanceRepository(
                     if (existingLoans.any { it.id.startsWith("ccemi-") && kotlin.math.abs(it.originalPrincipalPaise - emi.principalPaise) <= 10_000 }) continue
                     val existing = existingLoans.firstOrNull { it.name == title && it.emiAmountPaise == emi.emiPaise }
                     val loan = existing ?: LoanEntity(
+                        id = SMS_LOAN_PREFIX + java.util.UUID.randomUUID(),
                         name = title,
                         lender = emi.lender,
                         loanType = if (emi.linkedCardLast4 != null) LoanType.CREDIT_CARD_EMI.name else LoanType.PERSONAL.name,
@@ -1889,16 +1892,8 @@ class FinanceRepository(
             }
         }
 
-        // Older builds' "Mark paid" invented a transaction instead of linking the real debit; drop those.
-        // Google Play never had such a build, and the rule also fits an entry someone typed with the same words.
-        val invented = dao.getTransactionsOnce().filter {
-            BuildConfig.DIRECT && !it.isDeleted && it.source == TransactionSource.MANUAL.name &&
-                (it.description == "Recurring payment" ||
-                    (it.paymentMethod == PaymentMethod.AUTO_DEBIT.name && Regex(""" EMI #\d+$""").containsMatchIn(it.description)))
-        }
-        if (invented.isNotEmpty()) applyScannedTransactions(invented.map {
-            it.copy(isDeleted = true, updatedAt = nowMillis, revision = it.revision + 1)
-        })
+        // Entries the user made are never removed here. Builds before 27 November 2026 invented one for "Mark paid", but nothing
+        // in the record tells it from a typed entry, so it stays. A bank debit that may be the same payment waits for review below.
 
         // Older builds booked card-bill payments as expenses and loan disbursals as income; fix unreviewed ones.
         val misbooked = dao.getTransactionsOnce().filter {
@@ -2009,8 +2004,10 @@ class FinanceRepository(
             )
             val record = parsedRecord.copy(suggestedCategoryId = learnedCategory ?: parsedRecord.suggestedCategoryId)
             if (record.matchedDuplicateTxId != null) continue
-            newDetections += record
-            knownDetections += record
+            val own = existingTx.filter { it.mayBeSamePayment(record) }
+            val checked = if (own.isEmpty()) record else record.copy(matchedDuplicateTxId = own.minBy { kotlin.math.abs(it.timestampMillis - record.timestampMillis) }.id)
+            newDetections += checked
+            knownDetections += checked
         }
         if (newDetections.isNotEmpty()) dao.upsertDetections(newDetections)
         detectionsAdded = newDetections.size
@@ -2018,6 +2015,7 @@ class FinanceRepository(
         val toPost = dao.getDetectionsOnce().filter {
             it.rawSource == TransactionSource.SMS_INBOX.name &&
                 it.status == DetectionStatus.PENDING.name &&
+                it.matchedDuplicateTxId == null &&
                 it.confidencePercent >= 70
         }
         runInTransaction {
@@ -2064,6 +2062,16 @@ class FinanceRepository(
         return SmsSyncResult(accountsTouched, cardsTouched, emisTouched, detectionsAdded, insights)
     }
 
+    /**
+     * An instalment or recurring payment the user entered, with the same amount near the same day as a bank debit. Too little
+     * to treat them as one and too much to count both, so the user decides in Review. Nothing is changed or removed.
+     */
+    private fun TransactionEntity.mayBeSamePayment(bank: DetectionRecordEntity): Boolean =
+        !isDeleted && source == TransactionSource.MANUAL.name && type == TransactionType.EXPENSE.name &&
+            bank.direction == DetectionDirection.DEBIT.name && amountPaise == bank.amountPaise &&
+            kotlin.math.abs(timestampMillis - bank.timestampMillis) <= 3 * 86_400_000L &&
+            (paymentMethod == PaymentMethod.AUTO_DEBIT.name || description == "Recurring payment")
+
     private suspend fun reconcileEmiReceipts(receipts: List<SmsEmi>) {
         if (receipts.isEmpty()) return
         runInTransaction {
@@ -2097,8 +2105,8 @@ class FinanceRepository(
     /**
      * Mirrors the EMI plans card statements list into loans (one per plan, id "ccemi-…"), so the
      * card and the EMI section both show paid / pending instalments. A rename by the user is kept.
-     * Plans gone from a card's latest statement are marked fully paid. SMS-made duplicates of a
-     * statement plan (same amount) are removed.
+     * Plans gone from a card's latest statement are marked fully paid. Duplicates of a statement plan
+     * (same amount) are removed when the message scan made them, never when the user did.
      */
     suspend fun syncCardEmis(emis: List<com.example.domain.engine.CardEmi>): Int {
         if (emis.isEmpty()) return 0
@@ -2138,8 +2146,12 @@ class FinanceRepository(
         loans.filter { it.id.startsWith("ccemi-") && it.id !in liveIds && it.id.removePrefix("ccemi-").substringBefore('-') in cardsWithStatements && it.paidInstallments < it.tenureMonths }
             .forEach { updates += it.copy(paidInstallments = it.tenureMonths, verifiedOutstandingPaise = 0, updatedAt = now, revision = it.revision + 1) }
         val principals = emis.map { it.principalPaise }
-        loans.filter { !it.id.startsWith("ccemi-") && it.loanType == LoanType.CREDIT_CARD_EMI.name && principals.any { p -> kotlin.math.abs(p - it.originalPrincipalPaise) <= 10_000 } }
-            .forEach { updates += it.copy(isDeleted = true, updatedAt = now, revision = it.revision + 1) }
+        // Only a loan the message scan made itself, and only while nobody changed it or linked a payment. A typed loan with the same amount stays.
+        val paid = dao.getTransactionsOnce().mapNotNull { it.paymentTarget }.toSet()
+        loans.filter {
+            it.id.startsWith(SMS_LOAN_PREFIX) && it.revision <= 2 && it.name == "${it.lender} EMI" && "loan:${it.id}" !in paid &&
+                it.loanType == LoanType.CREDIT_CARD_EMI.name && principals.any { p -> kotlin.math.abs(p - it.originalPrincipalPaise) <= 10_000 }
+        }.forEach { updates += it.copy(isDeleted = true, updatedAt = now, revision = it.revision + 1) }
         if (updates.isNotEmpty()) dao.upsertLoans(updates)
         return updates.size
     }
