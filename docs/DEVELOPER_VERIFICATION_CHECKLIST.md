@@ -28,7 +28,7 @@ A limited account, free and without identity papers, is not suitable: it allows 
 | Government photo ID and proof of address. Name and address must match the payments profile | Owner |
 | Private e-mail address and phone number, confirmed by a code | Owner |
 | Fee of 25 US dollars, once | Owner |
-| Confirm that the application ID `com.aistudio.openfinance.k7m9xp` is final. **It can never be changed or used again** | Owner |
+| Application ID `com.aistudio.openfinance.k7m9xp`: **confirmed by the owner on 2027-01-01.** It can never be changed or used again | Done |
 | Decide which name, address and e-mail address the store shows in public | Owner |
 
 Don't send documents, codes or passwords to the agent.
@@ -40,7 +40,7 @@ Don't send documents, codes or passwords to the agent.
 | 1 | Back up the present signing key and test the copy | Owner | Open |
 | 2 | Create the account and verify the identity | Owner | Open |
 | 3 | Register package name: enter the ID and the present certificate | Owner | Ready, value below |
-| 4 | Prove the key. Google shows a short text. It goes into `app/src/main/assets/adi-registration.properties` of a throwaway build, signed with the present key, and the APK is uploaded there | Agent builds from the text the owner gives; owner uploads | Ready |
+| 4 | Prove the key. Google shows a short text. `scripts/ownership-proof.sh snippet.txt proof.apk` builds the APK with it, signs it like every local build with the present key, checks it, and removes the text again. The APK is uploaded there | Agent builds from the text the owner gives; owner uploads | Ready |
 | 5 | Wait for "Registered" | Google | Open |
 | 6 | Add the new certificate when the production key exists | Owner | Waits for the key |
 | 7 | Create the Play app and check that its package name is linked | Owner | Waits, see [PLAY_STORE_DRAFT.md](PLAY_STORE_DRAFT.md) |

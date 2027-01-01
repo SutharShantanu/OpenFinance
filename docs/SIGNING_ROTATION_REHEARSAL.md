@@ -42,6 +42,32 @@ The last row ends with `INSTALL_FAILED_VERSION_DOWNGRADE` in every case.
 
 On Android 17 the step New → Rotated 13+ was interrupted by a restart of the emulator in the first run. It was repeated twice on a new emulator and passed both times, with data kept. On Android 7.0 two steps timed out in the first run and were repeated on a new emulator with the result shown.
 
+## Quantum-ready hybrid signing on Android 17
+
+Added later the same day. Google Play signs **new apps by default** with a hybrid pair for Android 17 and later: a classical key and an ML-DSA-65 key, joined in APK signature scheme v3.2, both separate from the key for older versions. Three throwaway builds of RC8 imitate what Play could deliver, made with `apksigner` 37 and disposable ML-DSA-65 keys.
+
+| Name here | Android 7 to 16 | Android 17 |
+|---|---|---|
+| **New + hybrid** | New key | Hybrid pair, with the new key as its ancestor |
+| **New + hybrid, way back open** | New key | The same, and the ancestor keeps the right to roll back |
+| **Foreign + hybrid** | Google's key | Hybrid pair without any link to ours. **This is Play's default** |
+
+| Installed → new build | 16 | 17 |
+|---|---|---|
+| v1.0.52 → New + hybrid | no | not completed |
+| v1.0.52 or rotated direct → Foreign + hybrid | no | no |
+| **Rotated 13+ → New + hybrid** (direct to Play) | OK | OK |
+| New → New + hybrid | OK | OK |
+| **New + hybrid → Rotated 13+** (Play to direct) | OK | **no** |
+| New + hybrid → New | OK | **no** |
+| New + hybrid, way back open → Rotated 13+, or New | OK | OK |
+| v1.0.52 → a direct APK with old key, new key and hybrid | OK | OK |
+| That direct APK → Rotated 13+ | OK | **no**, unless the way back is open |
+
+`apksigner` accepts every hybrid build for Android 7 to 17. Android 13 to 15 use the same code path as 16 and were not run. "Not completed": the old version could not be installed in time on the slow emulator. The result is expected to be *no*, because the hybrid lineage doesn't name the old key, but it is not a tested one.
+
+**Meaning.** Hybrid signing by itself does not break the plan, as long as its lineage starts at our new key. It makes the move to Play a one-way street on Android 17: such a phone can't go back to a direct APK without a reinstall, unless the lineage allows a rollback. Play's default with Google's own keys cuts off every direct user on every version.
+
 ## The updater inside the app
 
 The app compares certificates itself before it opens Android's installer. The same calls were run against the same files.

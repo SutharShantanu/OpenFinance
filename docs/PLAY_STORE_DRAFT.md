@@ -6,11 +6,11 @@
 
 Creating the app asks for the package name and for acceptance of the Play App Signing terms. Google calls package names "unique and permanent": they can't be deleted or used again. So confirm first:
 
-- [ ] The application ID `com.aistudio.openfinance.k7m9xp` is final. It works, but shows its origin in AI Studio, in the store link and in Android's settings. **Changing it is only possible now, and it costs:** every direct user would get a second, empty app and no updates, and sign-in and verification start over. Recommended: keep it
+- [x] The application ID `com.aistudio.openfinance.k7m9xp` is final. Confirmed by the owner on 2027-01-01
 - [ ] The name "OpenFinance" is free to use. Search the store and trademark registers; the name is also a common term
 - [ ] The present certificate is registered for developer verification ([checklist](DEVELOPER_VERIFICATION_CHECKLIST.md), step 3)
 
-Creating the app doesn't fix the signing key yet. **The key is settled with the first bundle and can be changed only until the first open test or production release.** Don't upload a bundle, and don't accept a Google-generated key, before the [signing plan](SIGNING_AND_MIGRATION_PLAN.md) is decided.
+Creating the app doesn't fix the signing key yet. **The key is settled with the first bundle and can be changed only until the first open test or production release.** Play's default is a Google-generated key with hybrid signing. Don't upload a bundle, and don't accept that default, before the [signing plan](SIGNING_AND_MIGRATION_PLAN.md) is decided.
 
 ## Fields
 

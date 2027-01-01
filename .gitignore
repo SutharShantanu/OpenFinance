@@ -28,3 +28,6 @@ my-upload-key.jks
 
 # Local device test scripts (contain device serial / paths)
 test_device_suite.py
+
+# Ownership text for Android developer verification
+adi-registration.properties
