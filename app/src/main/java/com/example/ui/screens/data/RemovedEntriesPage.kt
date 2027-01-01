@@ -3,6 +3,11 @@ package com.example.ui.screens.data
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -10,6 +15,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import com.example.core.util.DateUtils
 import com.example.core.util.MoneyFormatter
@@ -26,8 +32,31 @@ internal fun RemovedEntriesPage(
 ) {
     LaunchedEffect(Unit) { onSeen() }
     var picked by rememberSaveable { mutableStateOf(listOf<String>()) }
+    var asking by rememberSaveable { mutableStateOf(false) }
     val entries = found.orEmpty()
     val chosen = picked.filter { id -> entries.any { it.id == id } }.toSet()
+    if (asking && chosen.isNotEmpty()) {
+        val ticked = entries.filter { it.id in chosen }
+        val twice = ticked.count { it.twin != null }
+        val unsure = ticked.count { !it.certain }
+        AlertDialog(
+            onDismissRequest = { asking = false },
+            title = { Text("Restore ${plural(ticked.size, "entry", "entries")}?") },
+            text = {
+                Text(
+                    listOfNotNull(
+                        ticked.take(5).joinToString("\n") { "${it.title}, ${MoneyFormatter.formatPaise(it.amountPaise, masked)}" } + if (ticked.size > 5) "\nand ${ticked.size - 5} more" else "",
+                        "${plural(twice, "entry", "entries")} may be in your ledger already and would count twice.".takeIf { twice > 0 },
+                        "You may have deleted ${if (ticked.size == 1) "it" else if (unsure == 1) "one of them" else "$unsure of them"} yourself.".takeIf { unsure > 0 },
+                        "Your totals update, and a balance that wasn't set right since moves too. You can undo this here."
+                    ).joinToString("\n\n"),
+                    Modifier.verticalScroll(rememberScrollState())
+                )
+            },
+            confirmButton = { TextButton(onClick = { asking = false; onRestore(chosen); picked = emptyList() }, modifier = Modifier.testTag("removed_confirm")) { Text("Restore") } },
+            dismissButton = { TextButton(onClick = { asking = false }, modifier = Modifier.testTag("removed_cancel")) { Text("Cancel") } }
+        )
+    }
     fun LazyListScope.group(title: String, note: String, list: List<RemovedEntry>) {
         if (list.isEmpty()) return
         item { StitchSectionHeader(title, modifier = Modifier.padding(top = 20.dp)); Note(note, Modifier.padding(bottom = 8.dp)); StitchHairline() }
@@ -54,7 +83,7 @@ internal fun RemovedEntriesPage(
         group("Deleted by the fault", "The time of deletion proves it.", entries.filter { it.certain })
         group("Not certain", "These look the same as entries you deleted yourself, and OpenFinance can't tell which it was. Restore only what you miss.", entries.filter { !it.certain })
         item {
-            if (entries.isNotEmpty()) MainButton(if (chosen.isEmpty()) "Choose entries to restore" else "Restore ${plural(chosen.size, "entry", "entries")}", "removed_restore", enabled = chosen.isNotEmpty()) { onRestore(chosen); picked = emptyList() }
+            if (entries.isNotEmpty()) MainButton(if (chosen.isEmpty()) "Choose entries to restore" else "Restore ${plural(chosen.size, "entry", "entries")}", "removed_restore", enabled = chosen.isNotEmpty()) { asking = true }
             if (restored > 0) QuietButton("Undo the last restore (${plural(restored, "entry", "entries")})", "removed_undo", onUndo)
         }
     }

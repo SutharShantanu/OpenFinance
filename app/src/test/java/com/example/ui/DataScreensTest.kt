@@ -2,6 +2,7 @@ package com.example.ui
 
 import android.app.Application
 import android.content.Context
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasTestTag
@@ -12,6 +13,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
 import androidx.lifecycle.viewModelScope
@@ -112,6 +114,25 @@ class DataScreensTest {
         rule.onNodeWithTag("unlock_password").performTextReplacement("long enough")
         tap("unlock_go", "restore_unlock_page")
         waitFor("restore_preview_page")
+    }
+
+    @Test
+    fun `a removed entry comes back only after the question is answered, and can go again`(): Unit = runBlocking {
+        db.dao().upsertTransactions(listOf(tx("gone", 700).copy(merchant = "Gym", description = "Recurring payment", isDeleted = true)))
+        vm.refresh()
+        tap("data_personal", "backup_overview")
+        tap("personal_removed", "personal_page")
+        suspend fun deleted() = db.dao().getAllTransactionsIncludingDeleted().single { it.id == "gone" }.isDeleted
+        tap("removed_gone", "removed_page")
+        tap("removed_restore", "removed_page")
+        rule.onNodeWithTag("removed_cancel").performSemanticsAction(SemanticsActions.OnClick)
+        rule.waitUntil(20_000) { rule.onAllNodesWithTag("removed_confirm").fetchSemanticsNodes().isEmpty() }
+        assertTrue("cancelled", deleted())
+        tap("removed_restore", "removed_page")
+        rule.onNodeWithTag("removed_confirm").performSemanticsAction(SemanticsActions.OnClick)
+        rule.waitUntil(20_000) { rule.waitForIdle(); runBlocking { !deleted() } }
+        rule.waitUntil(20_000) { runCatching { tap("removed_undo", "removed_page") }.isSuccess }
+        rule.waitUntil(20_000) { rule.waitForIdle(); runBlocking { deleted() } }
     }
 
     @Test
