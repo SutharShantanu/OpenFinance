@@ -135,6 +135,7 @@ import com.example.ui.components.StitchTopBar
 import com.example.ui.components.StitchUnderlineTabs
 import com.example.ui.components.AmountText
 import com.example.ui.components.MoreActionsButton
+import com.example.ui.components.tabLeaves
 import com.example.ui.screens.accounts.AccountFormSheet
 import com.example.ui.screens.accounts.accountsOverview
 import com.example.ui.components.ConnectedChoiceGroup
@@ -1775,7 +1776,7 @@ private fun ParserTestBenchDialog(
                     label = { Text("Sample SMS / alert text") },
                     minLines = 3,
                     shape = ExpressiveShapes.CardCompact,
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier.fillMaxWidth().tabLeaves()
                 )
                 result?.let { r ->
                     Surface(

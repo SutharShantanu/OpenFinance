@@ -51,11 +51,19 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isShiftPressed
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -133,6 +141,17 @@ internal fun StitchFullScreen(onDismiss: () -> Unit, secure: Boolean = false, co
     }
 }
 
+/** Tab leaves the field. A field with several lines types the Tab instead, and a keyboard user can't get out of it. */
+@Composable
+fun Modifier.tabLeaves(): Modifier {
+    val focus = LocalFocusManager.current
+    return onPreviewKeyEvent { e ->
+        if (e.key != Key.Tab) return@onPreviewKeyEvent false
+        if (e.type == KeyEventType.KeyDown) focus.moveFocus(if (e.isShiftPressed) FocusDirection.Previous else FocusDirection.Next)
+        true
+    }
+}
+
 /** Label above a borderless text box, closed by a hairline. */
 @Composable
 fun StitchFormField(
@@ -157,7 +176,7 @@ fun StitchFormField(
             cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
             keyboardOptions = keyboardOptions,
             // Merged so screen readers announce the label with the field.
-            modifier = (if (testTag != null) Modifier.testTag(testTag) else Modifier).semantics(mergeDescendants = true) {}.fillMaxWidth(),
+            modifier = (if (testTag != null) Modifier.testTag(testTag) else Modifier).semantics(mergeDescendants = true) {}.fillMaxWidth().then(if (singleLine) Modifier else Modifier.tabLeaves()),
             decorationBox = { field ->
                 Column(modifier = Modifier.heightIn(min = 64.dp).padding(vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     StitchFieldLabel(label)

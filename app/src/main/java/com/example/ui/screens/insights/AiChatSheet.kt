@@ -113,6 +113,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.core.content.FileProvider
 import androidx.compose.ui.res.painterResource
 import com.example.ui.components.MarkdownText
+import com.example.ui.components.tabLeaves
 import com.example.ui.theme.ExpressiveHaptic
 import com.example.ui.theme.ExpressiveShapes
 import com.example.ui.theme.appButtonShapes
@@ -661,7 +662,7 @@ internal fun AiChatBottomSheet(
                             focusedBorderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.6f),
                             unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)
                         ),
-                        modifier = Modifier
+                        modifier = Modifier.tabLeaves()
                             .fillMaxWidth()
                             .testTag("ai_chat_input")
                     )

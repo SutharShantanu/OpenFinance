@@ -114,6 +114,7 @@ import com.example.ui.components.StitchListRow
 import com.example.ui.components.StitchChevron
 import com.example.ui.components.CategoryPickerSheet
 import com.example.ui.components.groupCategories
+import com.example.ui.components.tabLeaves
 import com.example.ui.components.typeOf
 import com.example.data.local.entity.TransactionStatus
 import androidx.compose.foundation.lazy.items
@@ -590,7 +591,7 @@ fun ActivityScreen(
                         shape = ExpressiveShapes.CardCompact,
                         minLines = 3,
                         maxLines = 6,
-                        modifier = Modifier.fillMaxWidth()
+                        modifier = Modifier.fillMaxWidth().tabLeaves()
                     )
                 }
             },

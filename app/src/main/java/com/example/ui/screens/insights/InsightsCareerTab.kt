@@ -15,6 +15,7 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -79,6 +80,7 @@ import com.example.ui.components.EmptyStateCard
 import com.example.ui.components.ExpressiveConnectedButtonGroup
 import com.example.ui.components.OdometerAmountText
 import com.example.ui.components.SectionHeader
+import com.example.ui.components.largeText
 import com.example.ui.theme.ExpressiveShapes
 import com.example.ui.theme.ExpressiveTextStyles
 import com.example.ui.theme.ListStyle
@@ -207,9 +209,11 @@ internal fun CareerGrowthTab(
                         }
                     }
 
-                    Row(
+                    FlowRow(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                        maxItemsInEachRow = if (largeText()) 1 else 2
                     ) {
                         CareerMiniStatTile(
                             label = if (report.monthsWithBankCredits > 0) "Avg Bank / mo" else "Expected In-Hand",
@@ -254,10 +258,10 @@ internal fun CareerGrowthTab(
                         modifier = Modifier.padding(18.dp),
                         verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        Row(
+                        FlowRow(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
+                            itemVerticalAlignment = Alignment.CenterVertically
                         ) {
                             Text("Where each ₹ of CTC goes", style = MaterialTheme.typography.titleMediumEmphasized)
                             if (report.epfo.monthlyTotalPfPaise > 0L && !masked) {

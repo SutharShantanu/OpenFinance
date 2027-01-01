@@ -1005,11 +1005,11 @@ fun ExpressiveSegmentedItem(
                 leadingContent = leading,
                 trailingContent = named,
                 overlineContent = overline?.let { { Text(it, style = ExpressiveTextStyles.eyebrow) } },
-                supportingContent = supporting?.let { { Text(it, maxLines = supportingMaxLines, overflow = TextOverflow.Ellipsis) } },
+                supportingContent = supporting?.let { { Text(it, maxLines = if (largeText()) Int.MAX_VALUE else supportingMaxLines, overflow = TextOverflow.Ellipsis) } },
                 onLongClick = onLongClick,
                 colors = colors
             ) {
-                Text(headline, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(headline, style = MaterialTheme.typography.titleMedium, maxLines = if (largeText()) Int.MAX_VALUE else 1, overflow = TextOverflow.Ellipsis)
             }
         }
         onClick != null -> {
@@ -1024,11 +1024,11 @@ fun ExpressiveSegmentedItem(
                 leadingContent = leading,
                 trailingContent = named,
                 overlineContent = overline?.let { { Text(it, style = ExpressiveTextStyles.eyebrow) } },
-                supportingContent = supporting?.let { { Text(it, maxLines = supportingMaxLines, overflow = TextOverflow.Ellipsis) } },
+                supportingContent = supporting?.let { { Text(it, maxLines = if (largeText()) Int.MAX_VALUE else supportingMaxLines, overflow = TextOverflow.Ellipsis) } },
                 onLongClick = onLongClick,
                 colors = colors
             ) {
-                Text(headline, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(headline, style = MaterialTheme.typography.titleMedium, maxLines = if (largeText()) Int.MAX_VALUE else 1, overflow = TextOverflow.Ellipsis)
             }
         }
         else -> {
@@ -1039,10 +1039,10 @@ fun ExpressiveSegmentedItem(
                 leadingContent = leading,
                 trailingContent = named,
                 overlineContent = overline?.let { { Text(it, style = ExpressiveTextStyles.eyebrow) } },
-                supportingContent = supporting?.let { { Text(it, maxLines = supportingMaxLines, overflow = TextOverflow.Ellipsis) } },
+                supportingContent = supporting?.let { { Text(it, maxLines = if (largeText()) Int.MAX_VALUE else supportingMaxLines, overflow = TextOverflow.Ellipsis) } },
                 colors = colors
             ) {
-                Text(headline, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(headline, style = MaterialTheme.typography.titleMedium, maxLines = if (largeText()) Int.MAX_VALUE else 1, overflow = TextOverflow.Ellipsis)
             }
         }
     }

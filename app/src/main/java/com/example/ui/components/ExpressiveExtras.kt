@@ -107,6 +107,7 @@ fun SummaryRow(
     badge: (@Composable () -> Unit)? = null
 ) {
     val fin = LocalFinancialColors.current
+    val stacked = largeText()
     if (total) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
     Layout(
         modifier = Modifier.fillMaxWidth(),
@@ -114,7 +115,7 @@ fun SummaryRow(
             Text(
                 label,
                 style = if (total) MaterialTheme.typography.titleSmall else MaterialTheme.typography.bodyMedium,
-                maxLines = 2,
+                maxLines = if (stacked) Int.MAX_VALUE else 2,
                 overflow = TextOverflow.Ellipsis
             )
             Row(
@@ -142,6 +143,15 @@ fun SummaryRow(
     ) { measurables, constraints ->
         val labelMeasurable = measurables[0]
         val valueMeasurable = measurables[1]
+        if (stacked && constraints.hasBoundedWidth) {
+            val loose = constraints.copy(minWidth = 0, minHeight = 0)
+            val top = labelMeasurable.measure(loose)
+            val below = valueMeasurable.measure(loose)
+            return@Layout layout(constraints.maxWidth, top.height + below.height) {
+                top.placeRelative(0, 0)
+                below.placeRelative(0, top.height)
+            }
+        }
         val gapPx = 12.dp.roundToPx()
         val maxW = if (constraints.hasBoundedWidth) constraints.maxWidth else {
             labelMeasurable.maxIntrinsicWidth(constraints.maxHeight) +

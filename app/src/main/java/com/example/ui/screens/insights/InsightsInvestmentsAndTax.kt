@@ -7,6 +7,7 @@ package com.example.ui.screens.insights
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -66,6 +67,7 @@ import com.example.ui.components.SectionHeader
 import com.example.ui.components.SummaryList
 import com.example.ui.components.SummaryRow
 import com.example.ui.components.SummaryTone
+import com.example.ui.components.largeText
 import com.example.ui.theme.ExpressiveShapes
 import com.example.ui.theme.ExpressiveTextStyles
 import com.example.ui.theme.LocalFinancialColors
@@ -285,7 +287,12 @@ internal fun TaxRegimeTab(
                             }
                         }
                     )
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FlowRow(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                        maxItemsInEachRow = if (largeText()) 1 else 2
+                    ) {
                         RegimeSummaryCard(
                             title = "New Regime",
                             taxPaise = report.newRegime.totalTaxPaise,

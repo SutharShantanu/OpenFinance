@@ -31,6 +31,7 @@ import androidx.compose.material.icons.filled.HealthAndSafety
 import androidx.compose.material.icons.filled.UploadFile
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilledTonalButton
@@ -62,6 +63,8 @@ import com.example.domain.engine.InsuranceEngine
 import com.example.domain.engine.InsurancePolicy
 import com.example.domain.engine.InsurancePolicyType
 import com.example.platform.files.DocumentText
+import com.example.ui.components.largeText
+import com.example.ui.components.tabLeaves
 import com.example.ui.theme.ExpressiveShapes
 import com.example.ui.theme.ExpressiveTextStyles
 import java.text.SimpleDateFormat
@@ -145,6 +148,7 @@ internal fun InsuranceVaultSection(
                     OutlinedButton(
                         onClick = { pdfLauncher.launch(arrayOf("application/pdf")) },
                         enabled = !importBusy,
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.onPrimaryContainer),
                         modifier = Modifier.weight(1f)
                     ) {
                         Icon(Icons.Filled.UploadFile, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -231,7 +235,10 @@ private fun PolicyCard(
                 }
             }
 
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp),
+                maxItemsInEachRow = if (largeText()) 1 else 3, modifier = Modifier.fillMaxWidth()
+            ) {
                 Surface(shape = ExpressiveShapes.CardCompact, color = MaterialTheme.colorScheme.secondaryContainer, modifier = Modifier.weight(1f)) {
                     Column(modifier = Modifier.padding(10.dp)) {
                         Text("Cover", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.75f))
@@ -335,7 +342,7 @@ private fun InsurancePolicyEditorDialog(
                 OutlinedTextField(value = renewalText, onValueChange = { renewalText = it }, label = { Text("Renewal date (DD/MM/YYYY)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                 OutlinedTextField(value = helpline, onValueChange = { helpline = it }, label = { Text("TPA / cashless helpline") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                 OutlinedTextField(value = members, onValueChange = { members = it }, label = { Text("Covered members") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(value = exclusions, onValueChange = { exclusions = it }, label = { Text("Key exclusions / waiting period") }, maxLines = 3, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(value = exclusions, onValueChange = { exclusions = it }, label = { Text("Key exclusions / waiting period") }, maxLines = 3, modifier = Modifier.fillMaxWidth().tabLeaves())
                 error?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
             }
         },
