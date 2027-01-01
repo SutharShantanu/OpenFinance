@@ -7,24 +7,25 @@
 
 ## Status on 2027-01-01: BLOCKED
 
-Checked with minified builds of Sprint 12. The full tracker with tests and builds is in [SPRINT12_PRODUCTION_HARDENING_REPORT.md](SPRINT12_PRODUCTION_HARDENING_REPORT.md). It replaces older results below where they differ.
+Checked on the minified build `1.0.53-rc4`. Tests and evidence are in [SPRINT12_1_RELEASE_BLOCKER_CLOSURE.md](SPRINT12_1_RELEASE_BLOCKER_CLOSURE.md) and [SPRINT12_PRODUCTION_HARDENING_REPORT.md](SPRINT12_PRODUCTION_HARDENING_REPORT.md). They replace older results below where they differ.
 
-- [x] Upgrade from the released v1.0.52, every field compared
-- [x] Damaged, truncated and unknown archives refused on a minified build
-- [x] Merge and undo on a minified build
-- [x] Encrypted backup, wiped app, restore on a minified build, every field compared
-- [x] Restore on a second device (another emulator)
-- [x] Backup folder access withdrawn in Android settings
-- [x] Lock while the app is open but not used
-- [x] Decoy session separated from the real one
-- [x] Unreadable database explained instead of a crash
-- [x] Weekly backup reminder at least a week apart
-- [x] `lintDebug` without errors (106 warnings, 14 hints)
-- [ ] **BLOCKED:** signing key. Releases use a key named "Android Debug"; the owner has to decide whether to keep or rotate it, and back it up
-- [ ] **BLOCKED:** Google Drive payslips, Drive backup and Gmail with a real account
-- [ ] **NOT TESTED:** restore on a second physical phone
-- [ ] **NOT TESTED:** TalkBack on the remaining screens (28 walked) and by a daily user
-- [ ] **NOT TESTED:** keyboard, tablet and large text on the screens not listed in the sprint reports
+| Gate | Status |
+|---|---|
+| Update from the released v1.0.52, every field compared | PASS |
+| Lock, decoy session, database encryption, unreadable database | PASS |
+| Backup, merge, replace, undo, wipe and restore, second emulator | PASS |
+| Wrong passphrase, damaged archives, full storage, withdrawn folder, forced stop | PASS |
+| 365 tests, lint without errors | PASS |
+| TalkBack | PASS for 61 screens, NOT TESTED for the rest |
+| Keyboard, tablet, 175% text | PASS for the pages listed in the reports, NOT TESTED for the rest |
+| Second physical phone | NOT TESTED, none available |
+| Signing identity | BLOCKED: a debug key, which Google Play does not accept. Plan written, decision open |
+| Google Drive and Gmail with a real account | BLOCKED: needs the owner's sign-in |
+| Google verification for restricted permissions | BLOCKED: to be started by the owner |
+| Payslip PDFs without encryption of their own | Waits for acceptance by the owner |
+| Google Play: in-app updater and SMS permissions | BLOCKED: needs a separate build variant and a declaration |
+
+**Do not merge into `master` before the release is accepted:** it publishes a release automatically.
 
 ## 1. Release-Gate Summary
 

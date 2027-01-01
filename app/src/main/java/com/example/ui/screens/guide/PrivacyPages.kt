@@ -3,6 +3,7 @@ package com.example.ui.screens.guide
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.CloudUpload
+import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
@@ -31,6 +32,7 @@ data class Access(
 internal fun StoragePage(onBackup: () -> Unit) = GuidePage("guide_storage") {
     item { Opening("Where your records live", null, "Accounts, entries and payslips are in OpenFinance's private app storage. Other apps can't read it."); StitchHairline() }
     item { FactRow("Private app storage", "The database is encrypted with a key kept by this phone. Uninstalling OpenFinance deletes it.", icon = Icons.Outlined.Lock) }
+    item { FactRow("Payslip PDFs", "Kept as plain PDF files in the same private storage, without encryption of their own. Your phone's screen lock protects them. Inside an .ofbak backup they are encrypted. Receipts are encrypted in both places.", icon = Icons.Outlined.Description) }
     item { FactRow("Separate .ofbak backups", "An encrypted backup is its own file in a folder you choose, so it survives an uninstall and opens on a new phone with your passphrase.", icon = Icons.Outlined.CloudUpload) }
     item { QuietButton("Open Backup & data", "storage_backup", onBackup) }
 }

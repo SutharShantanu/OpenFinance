@@ -104,7 +104,7 @@ Record comparisons read every field of a JSON export made before and after, exce
 
 ## Open gates
 
-1. **Signing key.** The release is signed with a key named "Android Debug", kept outside Git in `debug.keystore` and in a CI secret. v1.0.52 uses it too. Keeping it lets users update. Changing it means that Android refuses the update unless the key is rotated, and the Google sign-in registration has to change. Debug keys normally have a well-known password, so the file itself is the only protection. The owner should decide, and keep a copy of the key in a safe place either way: without it no installed app can be updated. No key was created or changed.
+1. **Signing key.** The release is signed with a key named "Android Debug", kept outside Git. (Corrected in Sprint 12.1: it is not in the project folder. See [the audit](SPRINT12_1_RELEASE_BLOCKER_CLOSURE.md#a-signing-audit).) v1.0.52 uses it too. Keeping it lets users update. Changing it means that Android refuses the update unless the key is rotated, and the Google sign-in registration has to change. Debug keys normally have a well-known password, so the file itself is the only protection. The owner should decide, and keep a copy of the key in a safe place either way: without it no installed app can be updated. No key was created or changed.
 2. **Google Drive and Gmail** with a real account.
 3. **A second physical phone** for the restore.
 4. **TalkBack, keyboard and tablet** on the remaining screens.
