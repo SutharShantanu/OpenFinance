@@ -65,6 +65,9 @@ jobs:
       - name: Setup signing keystore
         run: |
           if [ -n "${{ secrets.RELEASE_KEYSTORE_BASE64 }}" ]; then
+            # Signing with a new key alone would cut off every existing install. See docs/SIGNING_ROTATION_REHEARSAL.md.
+            echo "::error::A release key needs signing with the old key and the lineage first. Add that step, then remove this stop."
+            exit 1
             echo "${{ secrets.RELEASE_KEYSTORE_BASE64 }}" | base64 -d > my-upload-key.jks
             echo "KEYSTORE_PATH=${GITHUB_WORKSPACE}/my-upload-key.jks" >> $GITHUB_ENV
             echo "STORE_PASSWORD=${{ secrets.STORE_PASSWORD }}" >> $GITHUB_ENV
@@ -114,6 +117,8 @@ jobs:
             echo
             echo "### What's new"
             git log "$RANGE" --no-merges --pretty='- %s' | grep -vE '^- (Revert|Merge|chore\(ci\))' | head -40 || true
+            echo
+            cat docs/RELEASE_NOTES.md
             echo
             echo "### Download"
             echo "| Asset | Description |"
