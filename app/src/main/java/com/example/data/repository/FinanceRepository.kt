@@ -1,6 +1,7 @@
 package com.example.data.repository
 
 import androidx.room.withTransaction
+import com.example.BuildConfig
 import com.example.core.security.BackupCryptoManager
 import com.example.data.local.OpenFinanceDao
 import com.example.data.local.OpenFinanceDatabase
@@ -1889,8 +1890,9 @@ class FinanceRepository(
         }
 
         // Older builds' "Mark paid" invented a transaction instead of linking the real debit; drop those.
+        // Google Play never had such a build, and the rule also fits an entry someone typed with the same words.
         val invented = dao.getTransactionsOnce().filter {
-            !it.isDeleted && it.source == TransactionSource.MANUAL.name &&
+            BuildConfig.DIRECT && !it.isDeleted && it.source == TransactionSource.MANUAL.name &&
                 (it.description == "Recurring payment" ||
                     (it.paymentMethod == PaymentMethod.AUTO_DEBIT.name && Regex(""" EMI #\d+$""").containsMatchIn(it.description)))
         }
