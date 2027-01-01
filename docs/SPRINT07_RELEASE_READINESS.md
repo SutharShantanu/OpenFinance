@@ -7,23 +7,24 @@
 
 ## Status on 2027-01-01: BLOCKED
 
-Checked on the minified build `1.0.53-rc4`. Tests and evidence are in [SPRINT12_1_RELEASE_BLOCKER_CLOSURE.md](SPRINT12_1_RELEASE_BLOCKER_CLOSURE.md) and [SPRINT12_PRODUCTION_HARDENING_REPORT.md](SPRINT12_PRODUCTION_HARDENING_REPORT.md). They replace older results below where they differ.
+Checked on `1.0.53-rc7` and its Google Play build. Decision and evidence: [SPRINT12_2_RELEASE_DECISION.md](SPRINT12_2_RELEASE_DECISION.md). It replaces older results below where they differ.
 
 | Gate | Status |
 |---|---|
 | Update from the released v1.0.52, every field compared | PASS |
 | Lock, decoy session, database encryption, unreadable database | PASS |
-| Backup, merge, replace, undo, wipe and restore, second emulator | PASS |
-| Wrong passphrase, damaged archives, full storage, withdrawn folder, forced stop | PASS |
-| 365 tests, lint without errors | PASS |
-| TalkBack | PASS for 61 screens, NOT TESTED for the rest |
-| Keyboard, tablet, 175% text | PASS for the pages listed in the reports, NOT TESTED for the rest |
+| Backup, merge, replace, wipe and restore, damaged files, full storage, forced stop | PASS |
+| 366 tests, lint without errors | PASS |
+| Google Play build without SMS access and in-app updates | PASS |
+| Signing rotation rehearsal with throwaway keys | PASS, [matrix](SIGNING_ROTATION_REHEARSAL.md) |
+| Payslip storage for v1.0 | Accepted by the owner, disclosed in the app and the release notes |
+| TalkBack, keyboard, 175% text | PASS for the pages listed, NOT TESTED for the rest |
 | Second physical phone | NOT TESTED, none available |
-| Signing identity | BLOCKED: a debug key, which Google Play does not accept. Plan written, decision open |
-| Google Drive and Gmail with a real account | BLOCKED: needs the owner's sign-in |
-| Google verification for restricted permissions | BLOCKED: to be started by the owner |
-| Payslip PDFs without encryption of their own | Waits for acceptance by the owner |
-| Google Play: in-app updater and SMS permissions | BLOCKED: needs a separate build variant and a declaration |
+| Backup of the existing signing key | Open, done by the owner |
+| Production signing key | BLOCKED, not approved |
+| Google Drive and Gmail with a real account | BLOCKED, needs the owner's sign-in |
+| Google verification for restricted permissions | BLOCKED, [requirements](GOOGLE_OAUTH_VERIFICATION.md) |
+| Android developer verification | BLOCKED, to be registered by the owner |
 
 **Do not merge into `master` before the release is accepted:** it publishes a release automatically.
 
