@@ -421,7 +421,9 @@ class FinanceRepository(
         val chosen = removedEntries().filter { it.id in ids }
         if (chosen.isEmpty()) return 0
         val now = System.currentTimeMillis()
-        val done = mutableListOf<Triple<String, Int, Long>>()
+        val rows = (dao.getAllTransactionsIncludingDeleted().map { it.id to it.revision } + dao.getAllLoansIncludingDeleted().map { it.id to it.revision }).toMap()
+        // Written first, so a phone that dies right after the records are back can still undo. Without them it does nothing.
+        prefsRepo.setRestoredEntries(chosen.map { Triple(it.id, rows.getValue(it.id) + 1, it.removedAtMillis) })
         runInTransaction {
             for (e in chosen) {
                 val settled = setRightSince(e.removedAtMillis)
@@ -429,18 +431,15 @@ class FinanceRepository(
                     val loan = dao.getAllLoansIncludingDeleted().first { it.id == e.id }.let { it.copy(isDeleted = false, updatedAt = now, revision = it.revision + 1) }
                     dao.upsertLoan(loan)
                     recordOutbox("Loan", loan.id, "UPSERT", json.encodeToString(loan), loan.revision)
-                    done += Triple(loan.id, loan.revision, e.removedAtMillis)
                 } else {
                     val tx = dao.getAllTransactionsIncludingDeleted().first { it.id == e.id }.let { it.copy(isDeleted = false, updatedAt = now, revision = it.revision + 1) }
                     com.example.domain.engine.LedgerValidator.requireValidTransaction(tx)
                     writeTransaction(tx)
-                    done += Triple(tx.id, tx.revision, e.removedAtMillis)
                 }
                 keepSettled(settled)
             }
         }
-        prefsRepo.setRestoredEntries(done)
-        return done.size
+        return chosen.size
     }
 
     /**
