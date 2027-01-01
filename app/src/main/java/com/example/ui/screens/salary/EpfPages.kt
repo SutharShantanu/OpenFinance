@@ -14,6 +14,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
+import com.example.BuildConfig
 import com.example.core.util.DateUtils
 import com.example.core.util.MoneyFormatter
 import com.example.data.local.entity.EpfContributionEntity
@@ -83,7 +84,7 @@ internal fun EpfPage(d: SalaryData, go: (String) -> Unit, onEditAccount: () -> U
             LinkRow("Record a month", "Employee EPF, employer EPF and EPS separately", "epf_log", onLog)
             LinkRow("Contribution history", "${d.epf.size} month${if (d.epf.size == 1) "" else "s"} recorded", "epf_history") { go("epfHistory") }
             LinkRow("Annual PF summary", "By financial year", "epf_annual") { go("epfAnnual") }
-            LinkRow("EPF account details", "UAN digits, employer, EPFO SMS and withdrawals", "epf_account") { go("epfAccount") }
+            LinkRow("EPF account details", if (BuildConfig.DIRECT) "UAN digits, employer, EPFO SMS and withdrawals" else "UAN digits, employer and withdrawals", "epf_account") { go("epfAccount") }
         }
     }
 }
@@ -221,7 +222,7 @@ internal fun EpfAccountPage(d: SalaryData) {
         item {
             StitchSectionHeader("Balance from EPFO", Modifier.padding(top = 20.dp))
             StitchHairline()
-            StitchListRow(
+            if (BuildConfig.DIRECT) StitchListRow(
                 "Balance in the last EPFO SMS",
                 supporting = d.epfo.balanceAtMillis?.let { "SMS from ${DateUtils.formatShortDate(it)}" } ?: "No EPFO balance SMS found",
                 showBottomDivider = true, trailing = { d.epfo.balancePaise?.let { StitchAmount(it, m) } }

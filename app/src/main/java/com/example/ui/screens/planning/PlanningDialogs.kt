@@ -40,6 +40,7 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.example.BuildConfig
 import com.example.core.util.DateUtils
 import com.example.core.util.MoneyFormatter
 import com.example.data.local.entity.LoanEntity
@@ -143,7 +144,7 @@ fun PickPaymentTransactionSheet(
             SheetErrorText(error)
             if (sorted.isEmpty()) {
                 Text(
-                    "No transactions available yet. Sync bank SMS or import your statement first.",
+                    if (BuildConfig.DIRECT) "No transactions available yet. Sync bank SMS or import your statement first." else "No transactions available yet. Add one or import your statement first.",
                     style = MaterialTheme.typography.bodyMedium,
                     modifier = Modifier.padding(vertical = 24.dp)
                 )

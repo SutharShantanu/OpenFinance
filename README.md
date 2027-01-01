@@ -157,9 +157,22 @@ Release builds are shrunk with R8 and sign with `my-upload-key.jks` (`KEYSTORE_P
 
 ### Distribution note
 
-OpenFinance reads, receives and (for balance enquiries) sends bank SMS. Google Play only allows these
-permissions for default SMS apps, so the app is distributed as signed APKs on GitHub Releases rather than
-on Play. F-Droid-style sideloading works as usual.
+OpenFinance is built in two ways from the same code:
+
+| | Direct APK (`release`) | Google Play (`play`) |
+| :--- | :--- | :--- |
+| Bank SMS: read, receive, send a balance enquiry | With consent | Not included, no SMS permission |
+| Updates | In the app, from GitHub Releases | By Google Play |
+| Everything else | Same | Same |
+
+```bash
+./gradlew :app:bundlePlay          # app/build/outputs/bundle/play/app-play.aab
+./gradlew :app:assemblePlay && scripts/check-play-build.sh app/build/outputs/apk/play/app-play.apk
+```
+
+`BuildConfig.DIRECT` switches the features, `app/src/play/AndroidManifest.xml` removes the permissions.
+Both share the application ID and the backup format, so an encrypted backup moves between them. Only the
+direct APK is published so far.
 
 ## CI and releases
 

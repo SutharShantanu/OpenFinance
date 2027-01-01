@@ -2,6 +2,7 @@ package com.example
 
 import android.app.Application
 import android.content.Context
+import com.example.BuildConfig
 import com.example.core.security.ReceiptCryptoManager
 import com.example.data.ai.ByokAiService
 import com.example.data.local.OpenFinanceDatabase
@@ -97,7 +98,8 @@ class AppContainer(
      * triggers cannot interleave Room updates.
      */
     suspend fun syncSmsMessages(extraMessages: List<SmsMessage>): SmsSyncResult? = withContext(Dispatchers.IO) {
-        if (isDecoy || (!SmsInbox.hasPermission(appContext) && extraMessages.isEmpty())) return@withContext null
+        // Without SMS access the Google Play build still has Gmail statements to add.
+        if (isDecoy || (BuildConfig.DIRECT && !SmsInbox.hasPermission(appContext) && extraMessages.isEmpty())) return@withContext null
         smsMutex.withLock {
             _smsSyncStatus.value = _smsSyncStatus.value.copy(running = true, error = null)
             try {

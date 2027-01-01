@@ -81,6 +81,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.BuildConfig
 import com.example.core.util.DateUtils
 import com.example.data.local.entity.AccountEntity
 import com.example.data.local.entity.CategoryEntity
@@ -232,7 +233,7 @@ fun ActivityScreen(
                 } else {
                     StitchTopBar(
                         trailing = {
-                            StitchIconButton(
+                            if (BuildConfig.DIRECT) StitchIconButton(
                                 icon = Icons.Filled.Sync,
                                 contentDescription = "Sync bank SMS",
                                 onClick = { syncSpin++; viewModel.syncFromSms() }
@@ -896,7 +897,7 @@ private fun TransactionsLedgerTab(
                 EmptyStateCard(
                     icon = Icons.AutoMirrored.Filled.ReceiptLong,
                     title = "No matching entries",
-                    subtitle = "Adjust filters, sync bank SMS, or record a new expense.",
+                    subtitle = if (BuildConfig.DIRECT) "Adjust filters, sync bank SMS, or record a new expense." else "Adjust filters, or record a new expense.",
                     primaryActionLabel = "Record Expense",
                     onPrimaryAction = onCreateExpense
                 )
@@ -1014,7 +1015,7 @@ private fun ReviewQueueTab(
                 EmptyStateCard(
                     icon = Icons.Filled.MarkEmailUnread,
                     title = "Review queue is clear",
-                    subtitle = "Detected UPI, bank SMS, CSV rows, and any transactions needing your category appear here.",
+                    subtitle = if (!BuildConfig.DIRECT) "Payment alerts, pasted messages, CSV rows, and any transactions needing your category appear here." else "Detected UPI, bank SMS, CSV rows, and any transactions needing your category appear here.",
                     primaryActionLabel = "Paste Bank SMS",
                     onPrimaryAction = onPasteSms
                 )

@@ -23,6 +23,8 @@ android {
     // CI passes its run number; +2000 keeps CI builds above locally sideloaded test builds (those used up to ~1040).
     versionCode = System.getenv("VERSION_CODE")?.toIntOrNull()?.plus(2000) ?: 1
     versionName = System.getenv("VERSION_NAME") ?: baseVersion
+    // The app people install themselves: reads and sends bank SMS with consent, and updates itself from GitHub. Off in the "play" build.
+    buildConfigField("boolean", "DIRECT", "true")
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }
@@ -60,6 +62,12 @@ android {
       // over existing installs and keep the SHA-1 registered for Google sign-in.
       val hasReleaseKey = System.getenv("KEYSTORE_PATH") != null || file("${rootDir}/my-upload-key.jks").exists()
       signingConfig = signingConfigs.getByName(if (hasReleaseKey) "release" else "debugConfig")
+    }
+    // Google Play: the same app without SMS permissions and without the in-app updater. See src/play/AndroidManifest.xml.
+    create("play") {
+      initWith(getByName("release"))
+      matchingFallbacks += "release"
+      buildConfigField("boolean", "DIRECT", "false")
     }
     debug {
       // Installs beside the released app (own data, red icon from src/debug) instead of replacing it.

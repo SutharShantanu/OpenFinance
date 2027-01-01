@@ -23,6 +23,7 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import com.example.BuildConfig
 import com.example.core.util.DateUtils
 import com.example.core.util.MoneyFormatter
 import com.example.data.local.entity.AccountEntity
@@ -339,7 +340,7 @@ internal fun IncomeSourceForm(existing: IncomeSourceEntity?, accounts: List<Acco
         }
         StitchDropdownField("Paid into", accountChoices(accounts, accountId), accountId, { accountId = it })
         StitchFormField("Notes (optional)", notes, { notes = it }, singleLine = false)
-        if (kind == IncomeSourceKind.SALARY) Note("Salary credits read from bank SMS are already counted. When one arrives, link it instead of recording it again.")
+        if (kind == IncomeSourceKind.SALARY) Note(if (!BuildConfig.DIRECT) "Salary credits already in Activity are counted. When one arrives, link it instead of recording it again." else "Salary credits read from bank SMS are already counted. When one arrives, link it instead of recording it again.")
         FormError(error)
         FormButtons("Save source", {
             val paise = MoneyFormatter.parseNonNegativeRupeesToPaise(amount.ifBlank { "0" })

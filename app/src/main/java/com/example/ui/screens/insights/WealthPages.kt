@@ -17,6 +17,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
+import com.example.BuildConfig
 import com.example.core.util.DateUtils
 import com.example.core.util.MoneyFormatter
 import com.example.data.local.entity.AccountType
@@ -149,7 +150,7 @@ internal fun AssetsPage(s: InsightsUiState, go: (String) -> Unit, onAccount: (St
         if (s.pfPageCounts && s.investmentValuations.any { it.investment.kind == InvestmentKind.EPF.name }) item { LinkRow("Older EPF entries", "Kept, but not added again", "assets_old_epf") { go("holding:${InvestmentKind.EPF.name}") } }
         item {
             QuietButton("Add an EPF entry", "assets_add", onAdd)
-            if (s.investmentValuations.none { it.investment.kind == InvestmentKind.EPF.name }) QuietButton("Import EPF from salary or SMS", "assets_import", onImportEpf)
+            if (s.investmentValuations.none { it.investment.kind == InvestmentKind.EPF.name }) QuietButton(if (BuildConfig.DIRECT) "Import EPF from salary or SMS" else "Import EPF from salary", "assets_import", onImportEpf)
         }
         if (nw.lentReceivablesPaise > 0) { item { SumHeader("Money lent", nw.lentReceivablesPaise, masked) }; item { LinkRow("People who owe you", "Money lent and not yet returned", "assets_lent", onIous) } }
         item { SumHeader("Liabilities", nw.totalLiabilitiesPaise, masked, fin.credit) }

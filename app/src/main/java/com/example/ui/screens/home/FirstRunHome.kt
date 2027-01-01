@@ -6,6 +6,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
+import com.example.BuildConfig
 import com.example.core.util.MoneyFormatter
 import com.example.ui.components.StitchHairline
 import com.example.ui.components.StitchSectionHeader
@@ -23,7 +24,7 @@ internal fun FirstRunHome(notices: HomeNotices, masked: Boolean, onGuide: (Strin
     StitchSectionHeader("Getting started", modifier = Modifier.padding(top = 16.dp), actionLabel = "View checklist", onActionClick = { onGuide("checklist") })
     StitchHairline()
     listOf(SetupStep.ACCOUNT, SetupStep.ENTRY, SetupStep.BUDGET).forEach { step -> StepRow(step, false) { onGuide(step.page) } }
-    LinkRow("Find accounts in bank messages", "Reads bank SMS on this phone, if you allow it", "home_from_messages", onMessages)
+    if (BuildConfig.DIRECT) LinkRow("Find accounts in bank messages", "Reads bank SMS on this phone, if you allow it", "home_from_messages", onMessages)
     LinkRow("Explore sample data", "Look around with made-up records. Remove them later in Settings", "home_sample", onSample)
     MainButton("Finish optional setup", "home_setup") { onGuide("setup") }
     QuietButton("Import a backup or CSV", "home_import") { onGuide("start") }

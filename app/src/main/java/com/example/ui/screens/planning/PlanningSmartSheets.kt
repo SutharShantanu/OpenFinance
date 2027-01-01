@@ -42,6 +42,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import com.example.BuildConfig
 import com.example.ui.components.StitchFormSheet
 import com.example.core.util.MoneyFormatter
 import com.example.domain.engine.CreditCardSummary
@@ -231,7 +232,7 @@ internal fun SmartPayCardSheet(
         ) {
             Icon(Icons.Filled.Link, contentDescription = null, modifier = Modifier.size(18.dp))
             Spacer(Modifier.width(8.dp))
-            Text("Already paid? Link payment SMS")
+            Text(if (BuildConfig.DIRECT) "Already paid? Link payment SMS" else "Already paid? Link payment")
         }
     }
 }

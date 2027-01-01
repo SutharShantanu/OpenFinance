@@ -112,6 +112,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.app.NotificationManagerCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.BuildConfig
 import com.example.data.preferences.AccentPalette
 import com.example.data.preferences.ThemeMode
 import com.example.domain.engine.ParsedTransactionResult
@@ -177,7 +178,7 @@ private enum class SettingsSection(
     SECURITY("Security & Backups", "App lock, fingerprint & Google Drive backup", Icons.Filled.Security),
     ALERTS("Reminders", "Bill, EMI, budget and goal alerts", Icons.Filled.Notifications),
     BACKGROUND("Automatic sync", "Daily tasks, their times and last results", Icons.Filled.Schedule),
-    PERMISSIONS("Permissions", "SMS, notifications & Gmail access", Icons.Filled.Lock),
+    PERMISSIONS("Permissions", if (BuildConfig.DIRECT) "SMS, notifications & Gmail access" else "Notifications & Gmail access", Icons.Filled.Lock),
     ABOUT("About", "Version, privacy & where your data lives", Icons.Filled.Info)
 }
 
@@ -733,7 +734,7 @@ private fun SettingsOverviewPane(
     val query = searchQuery.trim()
 
     fun subtitle(section: SettingsSection): String = when (section) {
-        SettingsSection.ACCOUNTS -> "${activeAccounts.size} accounts · cards · from bank SMS"
+        SettingsSection.ACCOUNTS -> if (BuildConfig.DIRECT) "${activeAccounts.size} accounts · cards · from bank SMS" else "${activeAccounts.size} accounts · cards"
         SettingsSection.SALARY -> salaryRecords.firstOrNull()?.let {
             "In-hand ${com.example.core.util.MoneyFormatter.formatCompactPaise(it.actualInHandPaise, p.hideBalances)}/mo · CTC ${com.example.core.util.MoneyFormatter.formatCompactPaise(it.annualCtcPaise, p.hideBalances)}"
         } ?: "Add your CTC so Health uses salary, not all credits"
@@ -971,17 +972,17 @@ private fun SettingsDetailPane(
             onBack = if (showBack) onBack else null,
             actions = {
                 // Accounts & Cards: scan bank SMS and sync all cards as one connected button group (like Home's header).
-                if (section == SettingsSection.ACCOUNTS) com.example.ui.components.HeaderButtonGroup(
-                    actions = listOf(
-                        com.example.ui.components.MenuAction(
+                if (section == SettingsSection.ACCOUNTS && (BuildConfig.DIRECT || p.gmailConnected)) com.example.ui.components.HeaderButtonGroup(
+                    actions = listOfNotNull(
+                        if (BuildConfig.DIRECT) com.example.ui.components.MenuAction(
                             icon = Icons.Filled.Sms,
                             label = "Scan bank SMS",
                             testTag = "btn_link_bank_sim",
                             onClick = onOpenDiscovery
-                        ),
+                        ) else null,
                         com.example.ui.components.MenuAction(
                             icon = Icons.Filled.Sync,
-                            label = if (p.gmailConnected) "Sync all (SMS + statements)" else "Sync all from SMS",
+                            label = if (!BuildConfig.DIRECT) "Sync statements" else if (p.gmailConnected) "Sync all (SMS + statements)" else "Sync all from SMS",
                             onClick = { if (p.gmailConnected) viewModel.syncEmailStatements() else viewModel.syncFromSms() }
                         )
                     ),
@@ -1054,16 +1055,16 @@ private fun SettingsDetailPane(
                                     minDuePaise = cs.card.minimumDuePaise.takeIf { it >= 0L },
                                     dueDateMillis = cs.nextDueDateMillis,
                                     creditLimitPaise = cs.card.creditLimitPaise.takeIf { it > 0L },
-                                    sourceLabel = if (cs.card.lastStatementMillis != null) "Bank SMS / statement" else "Current bill"
+                                    sourceLabel = if (cs.card.lastStatementMillis != null) (if (BuildConfig.DIRECT) "Bank SMS / statement" else "Statement") else "Current bill"
                                 )
 
                             if (cards.isEmpty()) {
                                 EmptyStateCard(
                                     icon = Icons.Filled.CreditCard,
                                     title = "No credit cards yet",
-                                    subtitle = "Cards appear from card SMS (spends, payments, statements) and e-mailed card statements.",
-                                    primaryActionLabel = "Scan bank SMS",
-                                    onPrimaryAction = onOpenDiscovery
+                                    subtitle = if (BuildConfig.DIRECT) "Cards appear from card SMS (spends, payments, statements) and e-mailed card statements." else "Add cards in Planning, or connect Gmail to read e-mailed card statements.",
+                                    primaryActionLabel = if (BuildConfig.DIRECT) "Scan bank SMS" else "Connect Gmail",
+                                    onPrimaryAction = if (BuildConfig.DIRECT) onOpenDiscovery else onConnectGmail
                                 )
                             } else {
                                 val syncCards = { if (p.gmailConnected) viewModel.syncEmailStatements() else viewModel.syncFromSms() }
@@ -1255,7 +1256,7 @@ private fun SettingsDetailPane(
                                 index = 1,
                                 count = totalRows,
                                 headline = "Card spend alerts from Gmail",
-                                supporting = "Catch card spends missed by SMS (last 7 days, deduplicated)",
+                                supporting = if (BuildConfig.DIRECT) "Catch card spends missed by SMS (last 7 days, deduplicated)" else "Add card spends from alert e-mails (last 7 days, deduplicated)",
                                 trailing = {
                                     ExpressiveSwitch(
                                         checked = p.gmailCardAlertsEnabled,
@@ -1386,7 +1387,7 @@ private fun SettingsDetailPane(
                     item {
                         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                             Text(
-                                "Bank SMS and payment-app alerts are read automatically. Confident ones are added straight away; anything unclear waits in Activity → Review.",
+                                (if (BuildConfig.DIRECT) "Bank SMS and payment-app alerts" else "Payment-app alerts") + " are read automatically. Confident ones are added straight away; anything unclear waits in Activity → Review.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -1438,7 +1439,7 @@ private fun SettingsDetailPane(
                         }
                         fun granted(perm: String) = androidx.core.content.ContextCompat.checkSelfPermission(context, perm) ==
                             android.content.pm.PackageManager.PERMISSION_GRANTED
-                        val smsGranted = remember(resumeTick) { granted(android.Manifest.permission.READ_SMS) && granted(android.Manifest.permission.RECEIVE_SMS) }
+                        val smsGranted = BuildConfig.DIRECT && remember(resumeTick) { granted(android.Manifest.permission.READ_SMS) && granted(android.Manifest.permission.RECEIVE_SMS) }
                         val notifGranted = remember(resumeTick) {
                             Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU || granted(android.Manifest.permission.POST_NOTIFICATIONS)
                         }
@@ -1463,7 +1464,7 @@ private fun SettingsDetailPane(
                             )
                         }
                         val requestSmsWithConsent = {
-                            if (p.smsConsentGranted) {
+                            if (BuildConfig.DIRECT && p.smsConsentGranted) {
                                 smsLauncher.launch(arrayOf(android.Manifest.permission.READ_SMS, android.Manifest.permission.RECEIVE_SMS))
                             } else {
                                 showSmsConsent = true
@@ -1475,7 +1476,7 @@ private fun SettingsDetailPane(
                             smsPermissionError != null -> "Permission denied — manual entry & CSV/statement import remain available"
                             else -> "Optional: tap to review privacy & enable. Manual entry works without SMS."
                         }
-                        if (showSmsConsent) {
+                        if (BuildConfig.DIRECT && showSmsConsent) {
                             SmsConsentDialog(
                                 onGrantConsent = {
                                     showSmsConsent = false
@@ -1490,10 +1491,10 @@ private fun SettingsDetailPane(
                             )
                         }
                         data class PermRow(val icon: ImageVector, val title: String, val why: String, val ok: Boolean, val action: () -> Unit)
-                        val rows = listOf(
-                            PermRow(Icons.Filled.Sms, "SMS (Consent required)", smsStatusLabel, smsGranted && p.smsConsentGranted, requestSmsWithConsent),
+                        val rows = listOfNotNull(
+                            if (BuildConfig.DIRECT) PermRow(Icons.Filled.Sms, "SMS (Consent required)", smsStatusLabel, smsGranted && p.smsConsentGranted, requestSmsWithConsent) else null,
                             PermRow(Icons.Filled.Notifications, "Notifications", if (notifGranted) "Bill, EMI and budget reminders can show" else "Off: you won't get bill or EMI reminders", notifGranted, onRequestNotifPermission),
-                            PermRow(Icons.Filled.Notifications, "Payment-app notifications", if (listenerOn) "Reading payment alerts and bank WhatsApp balance replies" else "Optional: catches UPI payments without SMS and bank WhatsApp balances", listenerOn, onOpenNotificationListener),
+                            PermRow(Icons.Filled.Notifications, "Payment-app notifications", if (listenerOn) "Reading payment alerts and bank WhatsApp balance replies" else (if (BuildConfig.DIRECT) "Optional: catches UPI payments without SMS and bank WhatsApp balances" else "Optional: catches UPI payments and bank WhatsApp balances"), listenerOn, onOpenNotificationListener),
                             PermRow(Icons.Filled.Email, "Gmail (read-only)", if (p.gmailConnected) "Reading card and bank statement PDFs" else "Optional: exact card bills from e-mailed statements", p.gmailConnected, onConnectGmail)
                         )
                         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -1545,7 +1546,7 @@ private fun SettingsDetailPane(
                         val rows = listOf(
                             "Version" to version,
                             "Your data" to "Stored only on this phone, in app-private storage. There is no OpenFinance server.",
-                            "What is read" to "Bank SMS, allowed payment-app and bank WhatsApp notifications, and connected Gmail statements (read-only).",
+                            "What is read" to (if (BuildConfig.DIRECT) "Bank SMS, allowed" else "Allowed") + " payment-app and bank WhatsApp notifications, and connected Gmail statements (read-only).",
                             "AI (optional)" to "Only with your own API keys; you choose what is shared.",
                             "Backups" to "Encrypted Drive or .pwbackup backups you control (Security & Backups). Android's own backup is off.",
                             "Source" to "Open source under GPL-3.0 on GitHub"
@@ -1553,7 +1554,7 @@ private fun SettingsDetailPane(
                         var releases by remember { mutableStateOf<List<com.example.platform.update.Release>?>(null) }
                         var releaseError by remember { mutableStateOf<String?>(null) }
                         var checkTick by remember { mutableStateOf(0) }
-                        LaunchedEffect(checkTick) {
+                        if (BuildConfig.DIRECT) LaunchedEffect(checkTick) {
                             releaseError = null
                             runCatching { kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { com.example.platform.update.GitHubReleases.fetch() } }
                                 .onSuccess { releases = it }
@@ -1563,8 +1564,16 @@ private fun SettingsDetailPane(
                         val newest = fetchedReleases?.firstOrNull()
                         val hasUpdate = newest != null && com.example.platform.update.GitHubReleases.isNewer(newest.tag, version)
                         Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                            // Google Play updates its own installs; nothing is checked or downloaded here.
+                            if (!BuildConfig.DIRECT) ExpressiveSegmentedItem(
+                                index = 0, count = 1, headline = "Updates", supporting = "Installed by Google Play. Tap to open the app's page there.",
+                                onClick = {
+                                    runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse("market://details?id=${context.packageName}")).setPackage("com.android.vending")) }
+                                        .onFailure { viewModel.showStatusMessage("Google Play isn't available on this phone.") }
+                                }
+                            )
                             // Update status
-                            Surface(
+                            if (BuildConfig.DIRECT) Surface(
                                 shape = ExpressiveShapes.CardLarge,
                                 color = if (hasUpdate) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainer,
                                 modifier = Modifier.fillMaxWidth()

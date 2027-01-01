@@ -35,6 +35,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import com.example.BuildConfig
 import com.example.core.util.DateUtils
 import com.example.data.preferences.UserPreferences
 import com.example.platform.schedule.ScheduledTask
@@ -68,9 +69,10 @@ internal fun AutomaticSyncSection(
             )
         }
         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            ExpressiveSegmentedItem(index = 0, count = 3, headline = "Bank SMS", supporting = "Read as soon as each one arrives")
-            ExpressiveSegmentedItem(index = 1, count = 3, headline = "Gmail statements", supporting = "Also checked when you open the app, at most every 3 hours")
-            ExpressiveSegmentedItem(index = 2, count = 3, headline = "Splitup", supporting = "Checked when you open the app, at most every 10 minutes")
+            val sms = if (BuildConfig.DIRECT) 1 else 0
+            if (BuildConfig.DIRECT) ExpressiveSegmentedItem(index = 0, count = 3, headline = "Bank SMS", supporting = "Read as soon as each one arrives")
+            ExpressiveSegmentedItem(index = sms, count = sms + 2, headline = "Gmail statements", supporting = "Also checked when you open the app, at most every 3 hours")
+            ExpressiveSegmentedItem(index = sms + 1, count = sms + 2, headline = "Splitup", supporting = "Checked when you open the app, at most every 10 minutes")
         }
         Text(
             "Android may run these a little late to save battery, or when there is no internet.",

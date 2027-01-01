@@ -27,6 +27,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import com.example.BuildConfig
 import com.example.core.util.DateUtils
 import com.example.core.util.MoneyFormatter
 import com.example.data.local.entity.AccountType
@@ -65,7 +66,7 @@ internal fun HowPage(go: (String) -> Unit, onBack: () -> Unit) = GuidePage("guid
     item { Opening(null, "A calm ledger, not a bank or payment app", "OpenFinance helps you record, organise and understand your finances. It never moves money, starts UPI payments or asks for bank passwords.", step = 2); StitchHairline() }
     item { FactRow("Personal financial tracking", "Expenses, income, transfers, budgets, EMIs, payslips and EPF.", "Included") }
     item { FactRow("Banking and UPI payments", "OpenFinance doesn't hold funds or process payments.", "Not a bank", MaterialTheme.colorScheme.onSurfaceVariant) }
-    item { FactRow("Reading bank messages", "Off until you allow it. Read on this phone to fill in entries for you.", "Optional", MaterialTheme.colorScheme.onSurfaceVariant) }
+    if (BuildConfig.DIRECT) item { FactRow("Reading bank messages", "Off until you allow it. Read on this phone to fill in entries for you.", "Optional", MaterialTheme.colorScheme.onSurfaceVariant) }
 }
 
 @Composable
@@ -151,11 +152,11 @@ internal fun OfflinePage() = GuidePage("guide_offline") {
     item { Opening("Designed to work offline", null, "Recording, budgets, salary checks and local backups run without internet."); StitchHairline() }
     item { FactRow("Transactions, accounts and budgets", "Recording, editing and insights", "Offline") }
     item { FactRow("Backups and exports", "Written straight to the folder you choose", "Offline") }
-    item { FactRow("Bank messages", "Read and understood on this phone", "Offline") }
+    if (BuildConfig.DIRECT) item { FactRow("Bank messages", "Read and understood on this phone", "Offline") }
     val quiet = "Needs internet"
     item { FactRow("Google Drive and Gmail", "Only after you connect them", quiet, MaterialTheme.colorScheme.onSurfaceVariant) }
     item { FactRow("AI assistant and connected apps", "Only with your own key or sign-in", quiet, MaterialTheme.colorScheme.onSurfaceVariant) }
-    item { FactRow("Update check and fund prices", "Looks for new versions, and prices for funds you add", quiet, MaterialTheme.colorScheme.onSurfaceVariant) }
+    item { FactRow(if (BuildConfig.DIRECT) "Update check and fund prices" else "Fund prices", if (BuildConfig.DIRECT) "Looks for new versions, and prices for funds you add" else "Prices for funds you add", quiet, MaterialTheme.colorScheme.onSurfaceVariant) }
 }
 
 @Composable

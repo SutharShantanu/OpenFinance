@@ -14,6 +14,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
+import com.example.BuildConfig
 import com.example.data.local.entity.AccountEntity
 
 /** Returns the "check balance with the bank" action and hosts its confirmation. Banks without an enquiry channel just re-read SMS. */
@@ -25,14 +26,14 @@ internal fun rememberBalanceCheck(onMessage: (String) -> Unit, onSyncSms: () -> 
     val sendSmsPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         val sms = pendingBalanceSms
         pendingBalanceSms = null
-        if (sms != null) onMessage(
+        if (BuildConfig.DIRECT && sms != null) onMessage(
             if (granted) sendBalanceSms(context, sms) else "SMS permission is needed to ask the bank for your balance."
         )
     }
     balanceCheckFor?.let { account ->
         val bank = account.institution.ifBlank { account.name }
         val wa = balanceWhatsApp(bank)
-        val sms = balanceSms(bank)
+        val sms = if (BuildConfig.DIRECT) balanceSms(bank) else null
         val number = balanceEnquiryNumber(bank)
         val used = remember(account.id) { BalanceCheckLimit.recent(context, account.id) }
         val left = BalanceCheckLimit.MAX - used.size
@@ -56,7 +57,7 @@ internal fun rememberBalanceCheck(onMessage: (String) -> Unit, onSyncSms: () -> 
                         when {
                             wa != null -> "Opens WhatsApp with \"${wa.second}\" ready to send to +${wa.first}. Leave the chat after sending so OpenFinance auto-updates your balance from the reply."
                             sms != null -> "Sends \"${sms.second}\" by SMS to ${sms.first}. The bank replies with your balance by SMS."
-                            else -> "Opens the dialer for a missed call to $number. The bank replies with your balance by SMS."
+                            else -> "Opens the dialer for a missed call to $number. The bank replies with your balance by SMS." + if (BuildConfig.DIRECT) "" else " Then enter it here yourself."
                         } + "\n\n$left of ${BalanceCheckLimit.MAX} checks left in the next 24 hours, to keep your account from being flagged."
                     )
                 },
@@ -66,12 +67,12 @@ internal fun rememberBalanceCheck(onMessage: (String) -> Unit, onSyncSms: () -> 
                         BalanceCheckLimit.record(context, account.id)
                         when {
                             wa != null -> onMessage(openBalanceWhatsApp(context, wa))
-                            sms != null && androidx.core.content.ContextCompat.checkSelfPermission(context, android.Manifest.permission.SEND_SMS) ==
+                            BuildConfig.DIRECT && sms != null && androidx.core.content.ContextCompat.checkSelfPermission(context, android.Manifest.permission.SEND_SMS) ==
                                 android.content.pm.PackageManager.PERMISSION_GRANTED -> onMessage(sendBalanceSms(context, sms))
-                            sms != null -> { pendingBalanceSms = sms; sendSmsPermission.launch(android.Manifest.permission.SEND_SMS) }
+                            BuildConfig.DIRECT && sms != null -> { pendingBalanceSms = sms; sendSmsPermission.launch(android.Manifest.permission.SEND_SMS) }
                             number != null -> {
                                 context.startActivity(Intent(Intent.ACTION_DIAL, android.net.Uri.parse("tel:$number")))
-                                onMessage("Give the missed call; the bank's balance SMS updates this account automatically.")
+                                onMessage(if (BuildConfig.DIRECT) "Give the missed call; the bank's balance SMS updates this account automatically." else "Give the missed call, then enter the balance from the bank's SMS.")
                             }
                         }
                     }) { Text(if (wa != null) "Open WhatsApp" else "Check balance") }
@@ -83,8 +84,8 @@ internal fun rememberBalanceCheck(onMessage: (String) -> Unit, onSyncSms: () -> 
     return { account ->
         val bank = account.institution.ifBlank { account.name }
         if (balanceWhatsApp(bank) == null && balanceSms(bank) == null && balanceEnquiryNumber(bank) == null) {
-            onSyncSms()
-            onMessage("Reading your bank SMS for a newer balance.")
+            if (BuildConfig.DIRECT) onSyncSms()
+            onMessage(if (!BuildConfig.DIRECT) "This bank has no balance enquiry here. Enter the balance yourself." else "Reading your bank SMS for a newer balance.")
         } else {
             balanceCheckFor = account
         }

@@ -9,6 +9,7 @@ import android.net.Uri
 import android.provider.Telephony
 import androidx.core.content.ContextCompat
 import com.example.AppContainer
+import com.example.BuildConfig
 import com.example.OpenFinanceApp
 import com.example.data.repository.SmsSyncResult
 import com.example.domain.engine.SmsInsightEngine
@@ -19,8 +20,9 @@ import kotlinx.coroutines.launch
 
 object SmsInbox {
 
+    /** Always false in the Google Play build, which has no SMS access. */
     fun hasPermission(context: Context): Boolean =
-        ContextCompat.checkSelfPermission(context, Manifest.permission.READ_SMS) == PackageManager.PERMISSION_GRANTED
+        BuildConfig.DIRECT && ContextCompat.checkSelfPermission(context, Manifest.permission.READ_SMS) == PackageManager.PERMISSION_GRANTED
 
     /** Bank/lender SMS from the last [days] days. Empty without READ_SMS. */
     fun readBankMessages(context: Context, days: Int = 400): List<SmsMessage> {

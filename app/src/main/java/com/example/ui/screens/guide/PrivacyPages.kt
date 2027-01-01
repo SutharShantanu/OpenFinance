@@ -10,6 +10,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
+import com.example.BuildConfig
 import com.example.ui.components.StitchChevron
 import com.example.ui.components.StitchGroupLabel
 import com.example.ui.components.StitchHairline
@@ -32,7 +33,7 @@ data class Access(
 internal fun StoragePage(onBackup: () -> Unit) = GuidePage("guide_storage") {
     item { Opening("Where your records live", null, "Accounts, entries and payslips are in OpenFinance's private app storage. Other apps can't read it."); StitchHairline() }
     item { FactRow("Private app storage", "The database is encrypted with a key kept by this phone. Uninstalling OpenFinance deletes it.", icon = Icons.Outlined.Lock) }
-    item { FactRow("Payslip PDFs", "Kept as plain PDF files in the same private storage, without encryption of their own. Your phone's screen lock protects them. Inside an .ofbak backup they are encrypted. Receipts are encrypted in both places.", icon = Icons.Outlined.Description) }
+    item { FactRow("Payslip PDFs and Drive payslip list", "Plain files in the same private storage, without encryption of their own. The list holds file names, months, and net, gross and PF amounts of payslips found in Google Drive. Your phone's screen lock protects them. Payslips you imported are encrypted inside an .ofbak backup. Receipts are encrypted in both places.", icon = Icons.Outlined.Description) }
     item { FactRow("Separate .ofbak backups", "An encrypted backup is its own file in a folder you choose, so it survives an uninstall and opens on a new phone with your passphrase.", icon = Icons.Outlined.CloudUpload) }
     item { QuietButton("Open Backup & data", "storage_backup", onBackup) }
 }
@@ -89,7 +90,7 @@ internal fun PrivacyDesignPage(onExport: () -> Unit, onUsage: () -> Unit) = Guid
 @Composable
 internal fun PermissionsPage(go: (String) -> Unit, next: String, onNext: () -> Unit) = GuidePage("guide_permissions", { MainButton(next, "guide_next", onClick = onNext) }) {
     item { Opening("Asked only when needed", null, "OpenFinance works with no Android permissions at all. Each one below is optional and explained first."); StitchHairline() }
-    item { LinkRow("Bank messages", "Optional · Fills in entries and balances from SMS", "perm_messages") { go("messages") } }
+    if (BuildConfig.DIRECT) item { LinkRow("Bank messages", "Optional · Fills in entries and balances from SMS", "perm_messages") { go("messages") } }
     item { LinkRow("Notifications", "Optional · Bills, EMIs, budgets and backups", "perm_notifications") { go("notifications") } }
     item { LinkRow("Files and folders", "Optional · Backups, statements and payslips", "perm_files") { go("files") } }
     item { LinkRow("Fingerprint and other access", "Optional · Only for what you turn on", "perm_optional") { go("optional") } }
@@ -127,12 +128,12 @@ internal fun FilesPage(a: Access, onChoose: () -> Unit, onSkip: () -> Unit) = Gu
 
 @Composable
 internal fun OptionalAccessPage(onStatus: () -> Unit) = GuidePage("guide_optional") {
-    item { Opening("What OpenFinance never asks for", null, "Contacts, location, microphone and call history are never requested. The rest belongs to a feature you turn on."); StitchHairline() }
+    item { Opening("What OpenFinance never asks for", null, if (!BuildConfig.DIRECT) "Messages, contacts, location, microphone and call history are never requested. The rest belongs to a feature you turn on." else "Contacts, location, microphone and call history are never requested. The rest belongs to a feature you turn on."); StitchHairline() }
     item { FactRow("Fingerprint", "Unlocks the app next to your PIN.", "Optional", MaterialTheme.colorScheme.onSurfaceVariant) }
     item { FactRow("Photos and documents", "Android's own picker or camera, when you attach a receipt or payslip.", "On demand", MaterialTheme.colorScheme.onSurfaceVariant) }
     item { FactRow("Payment-app notifications", "Reads payment alerts and bank replies, if you turn it on in Android's settings.", "Optional", MaterialTheme.colorScheme.onSurfaceVariant) }
-    item { FactRow("Sending an SMS", "Only when you tap to ask your bank for a balance by message.", "On demand", MaterialTheme.colorScheme.onSurfaceVariant) }
-    item { FactRow("Installing updates", "Only when you install a new version from inside the app.", "On demand", MaterialTheme.colorScheme.onSurfaceVariant) }
+    if (BuildConfig.DIRECT) item { FactRow("Sending an SMS", "Only when you tap to ask your bank for a balance by message.", "On demand", MaterialTheme.colorScheme.onSurfaceVariant) }
+    if (BuildConfig.DIRECT) item { FactRow("Installing updates", "Only when you install a new version from inside the app.", "On demand", MaterialTheme.colorScheme.onSurfaceVariant) }
     item { QuietButton("Review permission status", "optional_status", onStatus) }
 }
 
@@ -142,7 +143,7 @@ internal fun AccessPage(a: Access, s: GuideState, go: (String) -> Unit, onListen
     @Composable fun row(title: String, detail: String, on: Boolean, onWord: String, offWord: String, tag: String, open: () -> Unit) = StitchListRow(title, supporting = detail, onClick = open, showBottomDivider = true, modifier = Modifier.testTag(tag),
         trailing = { StitchTag(if (on) onWord else offWord, if (on) good() else MaterialTheme.colorScheme.onSurfaceVariant); StitchChevron() })
     // Android's permission alone reads nothing: the in-app consent has to be there too.
-    item { row("Bank messages", "Entries and balances from SMS", a.messages && s.prefs.smsConsentGranted, "Allowed", if (a.messages) "Paused" else "Not allowed", "access_messages") { go("messages") } }
+    if (BuildConfig.DIRECT) item { row("Bank messages", "Entries and balances from SMS", a.messages && s.prefs.smsConsentGranted, "Allowed", if (a.messages) "Paused" else "Not allowed", "access_messages") { go("messages") } }
     item { row("Notifications", "Due dates, budgets and backups", a.notifications, "Allowed", "Not allowed", "access_notifications") { go("notifications") } }
     item { row("Payment-app notifications", "Payment alerts and bank replies", a.alertsReader, "Allowed", "Not allowed", "access_listener", onListener) }
     item { row("Backup folder", a.folder ?: "No folder chosen", a.folder != null, "Allowed", "Not set", "access_folder") { go("files") } }

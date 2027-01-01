@@ -36,6 +36,7 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
+import com.example.BuildConfig
 import com.example.data.local.entity.DetectionStatus
 import com.example.data.preferences.ThemeMode
 import com.example.data.preferences.UserPreferences
@@ -353,7 +354,7 @@ class MainActivity : ComponentActivity() {
                                 }
                             }
                         )
-                        com.example.ui.ReleaseSheetsHost(activeContainer.preferencesRepository)
+                        if (BuildConfig.DIRECT) com.example.ui.ReleaseSheetsHost(activeContainer.preferencesRepository)
                     }
                 } } }
             }

@@ -21,6 +21,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
+import com.example.BuildConfig
 import com.example.core.util.DateUtils
 import com.example.core.util.MoneyFormatter
 import com.example.data.local.entity.CreditCardEntity
@@ -94,7 +95,7 @@ internal fun CardsPage(
             EmptyStateCard(
                 icon = Icons.Filled.CreditCard,
                 title = "No credit cards added",
-                subtitle = "Track bills, minimum due, unbilled spending and credit used. Details can also come from bank SMS and e-statements.",
+                subtitle = if (BuildConfig.DIRECT) "Track bills, minimum due, unbilled spending and credit used. Details can also come from bank SMS and e-statements." else "Track bills, minimum due, unbilled spending and credit used. Details can also come from e-statements.",
                 primaryActionLabel = "Add credit card",
                 onPrimaryAction = onAdd
             )

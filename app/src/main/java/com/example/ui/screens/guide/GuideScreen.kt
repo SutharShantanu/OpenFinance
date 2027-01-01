@@ -33,6 +33,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.BuildConfig
 import com.example.platform.backup.BackupConfig
 import com.example.platform.notifications.AlertNotificationHelper
 import com.example.ui.components.StitchSubHeader
@@ -56,6 +57,7 @@ private val TITLES = mapOf(
 
 /** The order of the guided setup. Every page can be skipped. */
 internal val GUIDED = listOf("personal", "currency", "financial", "summary", "local", "start", "permissions", "messages", "notifications", "files", "lock", "account", "entry", "budget", "goal", "complete", "dashboard")
+    .filter { BuildConfig.DIRECT || it != "messages" }
 
 /** Pages of a first run that make sense to come back to after a restart. */
 internal fun canResume(page: String) = page in GUIDED || page in setOf("how", "visibility", "private", "ready", "setup")
@@ -166,7 +168,7 @@ fun GuideScreen(viewModel: GuideViewModel, backups: BackupConfig, onFolder: (Uri
                     "ownership" -> OwnershipPage({ out("export") }, { out("personal") })
                     "design" -> PrivacyDesignPage({ out("export") }, { out("usage") })
                     "permissions" -> PermissionsPage(go, forward, next)
-                    "messages" -> MessagesPage(access.copy(messages = access.messages && s.prefs.smsConsentGranted), { consent = true }, next)
+                    "messages" -> if (BuildConfig.DIRECT) MessagesPage(access.copy(messages = access.messages && s.prefs.smsConsentGranted), { consent = true }, next)
                     "notifications" -> NotificationsPage(access, refused, blocked, { if (Build.VERSION.SDK_INT >= 33) askNotifications.launch(Manifest.permission.POST_NOTIFICATIONS) else appSettings() }, appSettings, next)
                     "files" -> FilesPage(access, { folder.launch(null) }, next)
                     "optional" -> OptionalAccessPage { go("access") }
@@ -177,7 +179,7 @@ fun GuideScreen(viewModel: GuideViewModel, backups: BackupConfig, onFolder: (Uri
         SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).navigationBarsPadding())
     }
 
-    if (consent) SmsConsentDialog(
+    if (BuildConfig.DIRECT && consent) SmsConsentDialog(
         onGrantConsent = { consent = false; viewModel.setMessageConsent(true); askMessages.launch(arrayOf(Manifest.permission.READ_SMS, Manifest.permission.RECEIVE_SMS)) },
         onDecline = { consent = false; viewModel.setMessageConsent(false) }
     )
@@ -187,7 +189,7 @@ private fun readAccess(context: Context, backups: BackupConfig): Access {
     fun has(p: String) = ContextCompat.checkSelfPermission(context, p) == PackageManager.PERMISSION_GRANTED
     return Access(
         notifications = AlertNotificationHelper.canNotify(context) && androidx.core.app.NotificationManagerCompat.from(context).areNotificationsEnabled(),
-        messages = has(Manifest.permission.READ_SMS) && has(Manifest.permission.RECEIVE_SMS),
+        messages = BuildConfig.DIRECT && has(Manifest.permission.READ_SMS) && has(Manifest.permission.RECEIVE_SMS),
         alertsReader = androidx.core.app.NotificationManagerCompat.getEnabledListenerPackages(context).contains(context.packageName),
         folder = backups.folderName.takeIf { backups.folderUri != null && context.contentResolver.persistedUriPermissions.any { p -> p.uri.toString() == backups.folderUri && p.isWritePermission } },
         fingerprint = context.canUseFingerprint()

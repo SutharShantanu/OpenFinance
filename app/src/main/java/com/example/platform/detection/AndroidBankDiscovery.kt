@@ -7,6 +7,7 @@ import android.content.pm.PackageManager
 import android.telephony.SubscriptionManager
 import android.telephony.TelephonyManager
 import androidx.core.content.ContextCompat
+import com.example.BuildConfig
 import com.example.data.local.entity.AccountEntity
 import com.example.domain.engine.BankDiscoveryEngine
 import com.example.domain.engine.DetectedSim
@@ -20,7 +21,7 @@ class AndroidDeviceBankDataSource(private val context: Context) : DeviceBankData
     @SuppressLint("MissingPermission")
     override fun detectSimCards(): List<DetectedSim> {
         val detected = mutableListOf<DetectedSim>()
-        if (ContextCompat.checkSelfPermission(context, Manifest.permission.READ_PHONE_STATE) == PackageManager.PERMISSION_GRANTED) {
+        if (BuildConfig.DIRECT && ContextCompat.checkSelfPermission(context, Manifest.permission.READ_PHONE_STATE) == PackageManager.PERMISSION_GRANTED) {
             try {
                 val subscriptionManager = context.getSystemService(SubscriptionManager::class.java)
                 val subList = subscriptionManager?.activeSubscriptionInfoList

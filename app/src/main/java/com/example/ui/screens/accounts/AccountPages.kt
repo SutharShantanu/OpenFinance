@@ -38,6 +38,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.BuildConfig
 import com.example.core.util.DateUtils
 import com.example.core.util.MoneyFormatter
 import com.example.data.local.entity.AccountEntity
@@ -132,10 +133,10 @@ internal fun LazyListScope.accountsOverview(
         EmptyStateCard(
             icon = Icons.Filled.AccountBalance,
             title = "No accounts yet",
-            subtitle = "Scan your bank SMS to find accounts and balances, or add one yourself.",
-            primaryActionLabel = "Scan bank SMS",
-            onPrimaryAction = onScanSms,
-            secondaryActionLabel = "Add an account",
+            subtitle = if (BuildConfig.DIRECT) "Scan your bank SMS to find accounts and balances, or add one yourself." else "Add one yourself, or connect Gmail to read bank statements.",
+            primaryActionLabel = if (BuildConfig.DIRECT) "Scan bank SMS" else "Add an account",
+            onPrimaryAction = if (BuildConfig.DIRECT) onScanSms else onAdd,
+            secondaryActionLabel = if (BuildConfig.DIRECT) "Add an account" else null,
             onSecondaryAction = onAdd,
             modifier = Modifier.testTag("btn_empty_link_sim")
         )
@@ -351,7 +352,7 @@ fun AccountScreen(
                         )
                         StitchKeyValue("Balance updates", if (AccountMatcher.keepsManualBalance(account)) "Only by you" else "Newest bank message or your correction")
                         if (!account.isArchived) {
-                            StitchListRow("Check balance with bank", supporting = "Ask the bank by SMS, WhatsApp or missed call", onClick = { onCheckBalance(account) }, showBottomDivider = true, trailing = { StitchChevron() })
+                            StitchListRow("Check balance with bank", supporting = if (BuildConfig.DIRECT) "Ask the bank by SMS, WhatsApp or missed call" else "Ask the bank by WhatsApp or missed call", onClick = { onCheckBalance(account) }, showBottomDivider = true, trailing = { StitchChevron() })
                             StitchListRow("Check balance in UPI app", onClick = onOpenUpi, showBottomDivider = true, trailing = { StitchChevron() })
                             StitchListRow("Check balance with *99#", onClick = onDialUssd, showBottomDivider = true, trailing = { StitchChevron() })
                         }

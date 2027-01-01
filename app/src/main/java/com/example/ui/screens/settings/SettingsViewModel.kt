@@ -2,6 +2,7 @@ package com.example.ui.screens.settings
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.BuildConfig
 import com.example.data.local.entity.AccountEntity
 import com.example.data.local.entity.BalanceProvenance
 import com.example.data.local.entity.CategoryEntity
@@ -734,8 +735,8 @@ class SettingsViewModel(
         viewModelScope.launch {
             val r = syncSms()
             showStatusMessage(
-                if (r == null) "Allow SMS access to detect accounts, cards and EMIs"
-                else "SMS sync: ${r.insights.accounts.size} accounts, ${r.insights.cards.size} cards, " +
+                if (r == null && !BuildConfig.DIRECT) "Not available in this profile." else if (r == null) "Allow SMS access to detect accounts, cards and EMIs"
+                else "${if (BuildConfig.DIRECT) "SMS sync" else "Synced"}: ${r.insights.accounts.size} accounts, ${r.insights.cards.size} cards, " +
                     "${r.insights.emis.size} EMIs, ${r.transactionsDetected} new transactions"
             )
         }
