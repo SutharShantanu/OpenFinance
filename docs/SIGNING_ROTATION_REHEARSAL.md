@@ -31,7 +31,7 @@ Each step ran on a fresh emulator with `adb install -r`. A file placed in the ap
 | Rotated 9+ → Old | OK | OK | no | no | no | no | no | no |
 | **Rotated 13+ → New** (direct to Play) | no | no | no | no | no | OK | OK | OK |
 | **Rotated 9+ → New** (direct to Play) | no | no | OK | OK | OK | OK | OK | OK |
-| New → Rotated 13+ (Play to direct) | no | no | no | no | no | OK | OK | not completed |
+| New → Rotated 13+ (Play to direct) | no | no | no | no | no | OK | OK | OK |
 | New → Rotated 9+ (Play to direct) | no | no | OK | OK | OK | OK | OK | OK |
 | New → Old | no | no | no | no | no | no | no | no |
 | Rotated 13+ → Rotated 9+ | OK | OK | OK | OK | OK | OK | OK | OK |
@@ -40,7 +40,7 @@ Each step ran on a fresh emulator with `adb install -r`. A file placed in the ap
 
 The last row ends with `INSTALL_FAILED_VERSION_DOWNGRADE` in every case.
 
-"Not completed": the Android 17 emulator restarted itself in that step. It is not a pass. On Android 7.0 two steps timed out in the first run and were repeated on a new emulator with the result shown.
+On Android 17 the step New → Rotated 13+ was interrupted by a restart of the emulator in the first run. It was repeated twice on a new emulator and passed both times, with data kept. On Android 7.0 two steps timed out in the first run and were repeated on a new emulator with the result shown.
 
 ## The updater inside the app
 
