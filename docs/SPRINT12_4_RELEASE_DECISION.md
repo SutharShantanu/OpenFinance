@@ -53,43 +53,46 @@ Deleted entries are still stored, with the time of deletion. There is an action 
 - An entry that looks like one in the ledger, and a loan that a statement's plan covers, carry a warning that restoring counts both.
 - Restoring brings back the same record with its identifier, splits, receipt, tags and links. Nothing else is written or replaced.
 - The faulty version had moved the balance, so it moves back. A balance from a bank message, or one the user set after the deletion, is right already and stays.
+- Before restoring, a question names the entries and says if one may count twice or may have been deleted by the user.
 - The last restore can be undone. An entry changed since then stays.
 
 ### Evidence
 
-Eight tests, among them: what counts as proof, what must not be listed, splits and receipt kept, balances in each case, undo, an entry changed after the restore, loans. On the emulator with the **released v1.0.52**: two typed entries described as "Recurring payment", one deleted by hand, the other left to its sync, which deleted it. After the update both were listed as not certain; the chosen one came back, its bank-confirmed balance stayed right, and undo removed it again.
+Nine tests, among them: the question on screen with cancel, restore and undo,: what counts as proof, what must not be listed, splits and receipt kept, balances in each case, an entry changed after the restore, loans. On the emulator with the **released v1.0.52**: two typed entries described as "Recurring payment", one deleted by hand, the other left to its sync, which deleted it. After the update both were listed as not certain; the chosen one came back, its bank-confirmed balance stayed right, and undo removed it again.
 
 ## Candidate
 
 | | Direct APK | Google Play build |
 |---|---|---|
-| Version | `1.0.53-rc10`, code 2053, minified | The same |
-| Size, SHA-256 | 22,448,801 bytes, `8cfd2194ed64748e89f6a84aa6d053056241f1c7123cc146c36d977e0eabc9b0` | 22,415,829 bytes, `e998c5f8c0d2af52e7d428852cb24bb3bc41e18218c4d51cdd43c80900f51ca0` |
+| Version | `1.0.53-rc11`, code 2053, minified | The same |
+| Size, SHA-256 | 22,448,801 bytes, `6c4dc818ef37b876eabc117344d12911012c390a2fc8db9c5843a1dda4ad4bbc` | 22,415,829 bytes, `36742e7c2114532cc9277610323ead0cd2e35185940c4d049d1de5af69146f95` |
 | App bundle | Builds | Builds |
-| Code | `2a2f828` | `2a2f828` |
+| Code | `997a8f2` | `997a8f2` |
+
+RC11 differs from RC10 in one thing: a question before removed entries are restored, which the owner asked for. "PASS on RC10" below means the code concerned is the same.
 
 Development key, not published.
 
 ## Gates
 
-| Gate | Status | Result on RC10 |
+| Gate | Status | Result on RC11 |
 |---|---|---|
-| Tests | PASS | 380 of 380. The 372 earlier ones are unchanged |
+| Tests | PASS | 381 of 381. The 372 from before this sprint are unchanged |
 | Lint | PASS | 0 errors, 107 warnings, 14 hints |
 | Update from v1.0.52, with database migration | PASS | 512 fields equal, PIN and decoy PIN work |
 | Lock without use, decoy session | PASS | |
-| Encryption, unreadable key | PASS | File unchanged, opens again with the right key |
-| Restore: replace, merge | PASS | 1,113 fields equal, same PDF |
-| Wrong passphrase, six damaged files | PASS | All refused, records unchanged |
-| Restore stopped by force, storage full | PASS | All 72 old records, 1,113 fields equal |
-| Recovery: find, restore, undo | PASS | With data from the released v1.0.52, also with the app killed right after the restore |
-| Bank SMS live import | PASS | |
-| Play build: permissions and code; backup of the direct app restored | PASS | 1,113 fields equal |
+| Encryption, unreadable key | PASS on RC10 | File unchanged, opens again with the right key |
+| Restore: replace | PASS | 71 records, same PDF. Merge: PASS on RC10, 1,113 fields equal |
+| Wrong passphrase | PASS | Refused. Six damaged files: PASS on RC10 |
+| Restore stopped by force, storage full | PASS on RC10 | All 72 old records, 1,113 fields equal |
+| Recovery: find, ask, cancel, restore, undo | PASS | With data from the released v1.0.52. App killed right after the restore: PASS on RC10 |
+| Bank SMS live import | PASS on RC10 | |
+| Play build: permissions and code | PASS | Backup of the direct app restored: PASS on RC10, 1,113 fields equal |
 | Direct app to Play build with a different key | PASS on RC8 | Backup and signing code unchanged since |
 | Possible duplicates in Review | PASS on RC8 | Code unchanged since |
 | Wipe and own backup; withdrawn folder | PASS on RC7 | Code unchanged since |
 | Updater page, balance request by SMS | PASS on RC6 | Code unchanged since |
-| Fingerprint, missing file picker, screen off, rotation, weekly reminder | PASS on RC1 to RC3, NOT TESTED on RC10 | |
+| Fingerprint, missing file picker, screen off, rotation, weekly reminder | PASS on RC1 to RC3, NOT TESTED since | |
 | Signing rehearsal, classical | PASS | Android 7 to 17 |
 | Signing rehearsal, hybrid | PASS | Android 16 and 17; one Android 17 step not completed. 13 to 15 NOT TESTED |
 | Production key | BLOCKED | Not approved, not created |

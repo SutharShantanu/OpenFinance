@@ -7,14 +7,14 @@
 
 ## Status on 2027-01-02: BLOCKED
 
-Checked on `1.0.53-rc10` and its Google Play build. Decision and evidence: [SPRINT12_4_RELEASE_DECISION.md](SPRINT12_4_RELEASE_DECISION.md). It replaces older results below where they differ.
+Checked on `1.0.53-rc11` and its Google Play build. Decision and evidence: [SPRINT12_4_RELEASE_DECISION.md](SPRINT12_4_RELEASE_DECISION.md). It replaces older results below where they differ.
 
 | Gate | Status |
 |---|---|
 | Update from the released v1.0.52, every field compared | PASS |
 | Lock, decoy session, database encryption, unreadable database | PASS |
 | Backup, merge, replace, wipe and restore, damaged files, full storage, forced stop | PASS |
-| 380 tests, lint without errors | PASS |
+| 381 tests, lint without errors | PASS |
 | Sync never removes what the user entered | PASS, fixed |
 | Entries removed earlier can be found and restored by choice | PASS. Rarely provable, and the app says so |
 | Application ID | Confirmed by the owner as final |
