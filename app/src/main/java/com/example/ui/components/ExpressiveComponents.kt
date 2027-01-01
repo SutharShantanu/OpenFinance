@@ -104,6 +104,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
@@ -932,6 +933,9 @@ fun ExpressiveFloatingToolbar(
     }
 }
 
+/** Title of the list row around a control, so that a switch in it is announced with its name and not only as "On". */
+private val LocalRowTitle = androidx.compose.runtime.staticCompositionLocalOf<String?> { null }
+
 // ── 7. Official M3E Switch (Check / Close Icon Thumb) ─────────────────────────
 @Composable
 fun ExpressiveSwitch(
@@ -941,6 +945,7 @@ fun ExpressiveSwitch(
     enabled: Boolean = true
 ) {
     val haptic = rememberHaptics()
+    val title = LocalRowTitle.current
     Switch(
         checked = checked,
         onCheckedChange = {
@@ -948,7 +953,7 @@ fun ExpressiveSwitch(
             onCheckedChange(it)
         },
         enabled = enabled,
-        modifier = modifier,
+        modifier = title?.let { modifier.semantics { contentDescription = it } } ?: modifier,
         thumbContent = {
             Icon(
                 imageVector = if (checked) Icons.Rounded.Check else Icons.Rounded.Close,
@@ -977,6 +982,7 @@ fun ExpressiveSegmentedItem(
     leading: (@Composable () -> Unit)? = null,
     trailing: (@Composable () -> Unit)? = null
 ) {
+    val named: (@Composable () -> Unit)? = trailing?.let { content -> { androidx.compose.runtime.CompositionLocalProvider(LocalRowTitle provides headline) { content() } } }
     val shapes = ListItemDefaults.segmentedShapes(index = index, count = count)
     val colors: ListItemColors = ListItemDefaults.segmentedColors(
         containerColor = containerColor,
@@ -997,7 +1003,7 @@ fun ExpressiveSegmentedItem(
                 modifier = modifier,
                 enabled = enabled,
                 leadingContent = leading,
-                trailingContent = trailing,
+                trailingContent = named,
                 overlineContent = overline?.let { { Text(it, style = ExpressiveTextStyles.eyebrow) } },
                 supportingContent = supporting?.let { { Text(it, maxLines = supportingMaxLines, overflow = TextOverflow.Ellipsis) } },
                 onLongClick = onLongClick,
@@ -1016,7 +1022,7 @@ fun ExpressiveSegmentedItem(
                 modifier = modifier,
                 enabled = enabled,
                 leadingContent = leading,
-                trailingContent = trailing,
+                trailingContent = named,
                 overlineContent = overline?.let { { Text(it, style = ExpressiveTextStyles.eyebrow) } },
                 supportingContent = supporting?.let { { Text(it, maxLines = supportingMaxLines, overflow = TextOverflow.Ellipsis) } },
                 onLongClick = onLongClick,
@@ -1031,7 +1037,7 @@ fun ExpressiveSegmentedItem(
                 modifier = modifier,
                 enabled = enabled,
                 leadingContent = leading,
-                trailingContent = trailing,
+                trailingContent = named,
                 overlineContent = overline?.let { { Text(it, style = ExpressiveTextStyles.eyebrow) } },
                 supportingContent = supporting?.let { { Text(it, maxLines = supportingMaxLines, overflow = TextOverflow.Ellipsis) } },
                 colors = colors

@@ -86,6 +86,7 @@ fun DataScreen(viewModel: DataViewModel, reports: ReportsViewModel, onBack: (() 
     val name = here.substringBefore(':')
     val arg = here.substringAfter(':', "")
     val busy = name == "progress" && creating.stage != null || name == "restoring" && restore.restoring || name == "importDone" && import.busy || name == "deleteConfirm" && deleted == false
+    com.example.ui.components.KeepUnlocked(busy)
     val pop: () -> Unit = {
         when {
             busy -> actions.message(when (name) { "progress" -> "Cancel the backup first."; "importDone" -> "Wait until the import is done."; "deleteConfirm" -> "Wait until the deletion is done."; else -> "Wait until the restore is done." })

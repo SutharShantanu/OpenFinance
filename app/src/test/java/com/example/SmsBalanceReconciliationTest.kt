@@ -212,7 +212,8 @@ class SmsBalanceReconciliationTest {
         assertEquals(true, ok)
 
         // Year in Review topMerchants must exclude loan EMIs ("NACH trxn ...") and CC bill payments.
-        val cal = java.util.Calendar.getInstance()
+        // The year of the entries below, not of the day the test runs.
+        val cal = java.util.Calendar.getInstance().apply { timeInMillis = now }
         val year = cal.get(java.util.Calendar.YEAR)
         val emiTx = TransactionEntity(
             id = "tx-nach",

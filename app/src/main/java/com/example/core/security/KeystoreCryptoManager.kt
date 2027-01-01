@@ -38,6 +38,10 @@ object KeystoreCryptoManager {
         return keyGenerator.generateKey()
     }
 
+    internal fun deleteKey() {
+        runCatching { KeyStore.getInstance(KEYSTORE_PROVIDER).apply { load(null) }.deleteEntry(KEY_ALIAS) }
+    }
+
     fun encryptBytes(plainBytes: ByteArray): ByteArray {
         val cipher = Cipher.getInstance(TRANSFORMATION)
         cipher.init(Cipher.ENCRYPT_MODE, getOrCreateSecretKey())

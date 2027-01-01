@@ -159,8 +159,9 @@ internal fun statementPaid(statement: CachedCardStatement, nextStatementMillis: 
 internal fun CardBillingPage(cs: CreditCardSummary, transactions: List<TransactionEntity>, masked: Boolean, onPayments: () -> Unit) {
     val card = cs.card
     val context = LocalContext.current.applicationContext
+    val decoy = com.example.ui.components.LocalDecoySession.current
     val history by produceState<List<CachedCardStatement>?>(null, card.lastFourDigits) {
-        value = withContext(Dispatchers.IO) { runCatching { GmailStatements.cardStatements(context, card.lastFourDigits) }.getOrDefault(emptyList()) }
+        value = if (decoy) emptyList() else withContext(Dispatchers.IO) { runCatching { GmailStatements.cardStatements(context, card.lastFourDigits) }.getOrDefault(emptyList()) }
     }
     val payments = remember(transactions, card.id) { cardPayments(card, transactions) }
     val billed = card.lastStatementMillis ?: 0L

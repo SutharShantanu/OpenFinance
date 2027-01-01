@@ -247,6 +247,7 @@ class InsightsViewModel(
     }
 
     fun loadCachedSlips(context: android.content.Context) {
+        if (prefsRepo.isDecoy) return // these files belong to the real session
         if (salarySlipsFlow.value.isEmpty()) {
             viewModelScope.launch {
                 salarySlipsFlow.value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
@@ -266,6 +267,7 @@ class InsightsViewModel(
     }
 
     fun importEpfoPassbook(context: android.content.Context, uri: android.net.Uri) {
+        if (prefsRepo.isDecoy) return // it would replace the real passbook
         viewModelScope.launch {
             val appCtx = context.applicationContext
             val parsed = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {

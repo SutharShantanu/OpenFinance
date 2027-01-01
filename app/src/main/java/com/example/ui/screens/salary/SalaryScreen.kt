@@ -117,8 +117,9 @@ fun SalaryScreen(viewModel: SettingsViewModel, onBack: (() -> Unit)?, modifier: 
     val needConsent by viewModel.slipsNeedConsent.collectAsStateWithLifecycle()
     var epfo by remember { mutableStateOf(PfSnapshot(null, null, emptyList())) }
     // Read again on every return: EPFO's reply lands a minute after the missed call.
+    val decoy = com.example.ui.components.LocalDecoySession.current
     LifecycleResumeEffect(Unit) {
-        val job = scope.launch(Dispatchers.IO) { epfo = EpfoSms.read(context) }
+        val job = scope.launch(Dispatchers.IO) { if (!decoy) epfo = EpfoSms.read(context) }
         onPauseOrDispose { job.cancel() }
     }
     LaunchedEffect(Unit) {

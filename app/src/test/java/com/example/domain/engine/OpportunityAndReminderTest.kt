@@ -92,6 +92,18 @@ class OpportunityAndReminderTest {
     }
 
     @Test
+    fun `backup reminders are a week apart, whatever day it is`() {
+        val day = 86_400_000L; val hour = day / 24
+        var last = 0L; val shown = mutableListOf<Long>()
+        // A check at about 9:00 on each of 60 days, a few minutes early or late.
+        for (d in 0 until 60L) { val now = at("2026-12-30") + d * day + (d % 5 - 2) * hour / 6; if (BackupReminder.mayRemindAgain(last, 0L, now)) { shown += d; last = now } }
+        assertEquals((0L until 60L step 7).toList(), shown)
+        val now = at("2026-12-31")
+        assertTrue("a backup was made since, so this is a new reason", BackupReminder.mayRemindAgain(now - 2 * day, now - day, now))
+        assertTrue("the clock was set back", BackupReminder.mayRemindAgain(now + day, 0L, now))
+    }
+
+    @Test
     fun `hidden notifications keep the words and lose every amount`() {
         val out = AlertNotificationHelper.withoutAmounts("Spent ₹1,24,500.50 of ₹2.00L, ₹12.3K or -₹40 due on 5 Jan (75%).")
         assertEquals("Spent ₹••• of ₹•••, ₹••• or ₹••• due on 5 Jan (75%).", out)

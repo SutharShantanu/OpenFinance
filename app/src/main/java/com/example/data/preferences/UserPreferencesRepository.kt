@@ -258,6 +258,7 @@ class UserPreferencesRepository(
         val DISMISSED_RECURRING_KEYS = stringSetPreferencesKey("dismissed_recurring_keys")
         val DISMISSED_PRICE_ALERT_KEYS = stringSetPreferencesKey("dismissed_price_alert_keys")
         val NOTIFY_WARRANTY = booleanPreferencesKey("notify_warranty")
+        val BACKUP_REMINDED_AT = longPreferencesKey("backup_reminded_at")
         val SHOWN_ALERT_KEYS = stringSetPreferencesKey("shown_alert_keys")
         val NOTIFY_PRICE_ALERTS = booleanPreferencesKey("notify_price_alerts")
         val WHATSAPP_BALANCE_IMPORT = booleanPreferencesKey("whatsapp_balance_import")
@@ -419,6 +420,16 @@ class UserPreferencesRepository(
             prefs[Keys.SHOWN_ALERT_KEYS] = active
         }
         return fresh
+    }
+
+    /** Remembers [now] as the time of the backup reminder if [due] says so for the last one. In one step, so two checks can't both remind. */
+    suspend fun claimBackupReminder(now: Long, due: (lastRemindedAt: Long) -> Boolean): Boolean {
+        var claimed = false
+        dataStore.edit { prefs ->
+            claimed = due(prefs[Keys.BACKUP_REMINDED_AT] ?: 0L)
+            if (claimed) prefs[Keys.BACKUP_REMINDED_AT] = now
+        }
+        return claimed
     }
 
     suspend fun dismissPriceAlert(key: String) {

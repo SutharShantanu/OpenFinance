@@ -412,7 +412,7 @@ class SettingsViewModel(
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     fun loadCachedSlips(context: android.content.Context) {
-        if (slipsFlow.value.isNotEmpty()) return
+        if (isDecoy || slipsFlow.value.isNotEmpty()) return
         viewModelScope.launch {
             slipsFlow.value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
                 com.example.platform.drive.SalarySlips.cached(context.applicationContext)
@@ -422,6 +422,7 @@ class SettingsViewModel(
 
     /** Pulls new payslips without asking, when Drive access was granted before. */
     fun autoSyncSlips(context: android.content.Context) {
+        if (isDecoy) return
         viewModelScope.launch {
             val token = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
                 com.example.platform.drive.SalarySlips.silentToken(context.applicationContext)

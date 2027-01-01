@@ -662,7 +662,8 @@ fun StitchSearchField(
                         style = StitchTextStyles.bodyMd,
                         color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f),
                         maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.clearAndSetSemantics { }
                     )
                 }
                 BasicTextField(
@@ -671,7 +672,7 @@ fun StitchSearchField(
                     singleLine = true,
                     textStyle = StitchTextStyles.bodyMd.copy(color = MaterialTheme.colorScheme.onSurface),
                     cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier.fillMaxWidth().semantics { contentDescription = placeholder }
                 )
             }
             if (value.isNotEmpty()) {
@@ -944,7 +945,7 @@ fun StitchTag(text: String, color: Color, modifier: Modifier = Modifier) =
 
 @Composable
 fun StitchFigure(label: String, value: String, modifier: Modifier = Modifier) {
-    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+    Column(modifier = modifier.semantics(mergeDescendants = true) { }, verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Text(label, style = StitchTextStyles.bodySm, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Text(value, style = StitchTextStyles.titleMd, color = MaterialTheme.colorScheme.onSurface)
     }

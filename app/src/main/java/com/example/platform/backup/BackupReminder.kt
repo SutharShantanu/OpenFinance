@@ -18,6 +18,13 @@ object BackupReminder {
         runCatching { SimpleDateFormat("yyyy-MM-dd'T'HH:mm", Locale.ROOT).apply { timeZone = TimeZone.getTimeZone("UTC") }.parse(lastDriveBackup.take(16))!!.time }.getOrDefault(0L)
     )
 
+    /**
+     * Whether a week has passed since the reminder of [remindedAt], or a backup was made since. Half a day early
+     * is fine, so that a daily check at a fixed time doesn't slip to the eighth day.
+     */
+    fun mayRemindAgain(remindedAt: Long, lastGood: Long, now: Long): Boolean =
+        remindedAt == 0L || remindedAt > now || lastGood > remindedAt || now - remindedAt >= 7 * DAY - DAY / 2
+
     /** Why a backup is due, in words, or null. */
     fun reason(config: BackupConfig, lastDriveBackup: String, transactions: List<TransactionEntity>, payslips: List<PayslipRecordEntity>, now: Long = System.currentTimeMillis()): String? {
         if (transactions.isEmpty() && payslips.isEmpty()) return null

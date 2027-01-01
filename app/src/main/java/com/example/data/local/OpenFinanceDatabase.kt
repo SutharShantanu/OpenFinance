@@ -194,6 +194,8 @@ abstract class OpenFinanceDatabase : RoomDatabase() {
             MIGRATION_10_11
         )
 
+        internal const val FILE_NAME = DB_NAME
+
         fun getInstance(context: Context): OpenFinanceDatabase {
             return INSTANCE ?: synchronized(this) {
                 INSTANCE ?: buildEncrypted(context.applicationContext).also { INSTANCE = it }
@@ -205,19 +207,20 @@ abstract class OpenFinanceDatabase : RoomDatabase() {
             Room.inMemoryDatabaseBuilder(context.applicationContext, OpenFinanceDatabase::class.java)
                 .build()
 
-        private fun buildEncrypted(context: Context): OpenFinanceDatabase {
-            System.loadLibrary("sqlcipher")
-            val passphrase = DatabaseKeyManager.getPassphrase(context)
-            if (!DatabaseKeyManager.isEncrypted(context)) {
-                DatabaseEncryptionMigrator.migrateIfNeeded(context, passphrase)
-                DatabaseKeyManager.markEncrypted(context)
-            } else {
-                DatabaseEncryptionMigrator.cleanupAfterSuccess(context)
-            }
-            return Room.databaseBuilder(context, OpenFinanceDatabase::class.java, DB_NAME)
-                .openHelperFactory(SupportOpenHelperFactory(passphrase))
+        private fun buildEncrypted(context: Context): OpenFinanceDatabase =
+            Room.databaseBuilder(context, OpenFinanceDatabase::class.java, DB_NAME)
+                .openHelperFactory(LazyOpenHelperFactory { configuration ->
+                    System.loadLibrary("sqlcipher")
+                    val passphrase = DatabaseKeyManager.getPassphrase(context)
+                    if (!DatabaseKeyManager.isEncrypted(context)) {
+                        DatabaseEncryptionMigrator.migrateIfNeeded(context, passphrase)
+                        DatabaseKeyManager.markEncrypted(context)
+                    } else {
+                        DatabaseEncryptionMigrator.cleanupAfterSuccess(context)
+                    }
+                    SupportOpenHelperFactory(passphrase).create(configuration)
+                })
                 .addMigrations(*ALL_MIGRATIONS)
                 .build()
-        }
     }
 }

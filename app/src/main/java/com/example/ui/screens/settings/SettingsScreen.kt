@@ -1043,6 +1043,7 @@ private fun SettingsDetailPane(
                             var detailTarget by remember { mutableStateOf<Triple<com.example.domain.engine.CreditCardSummary, com.example.platform.email.CachedCardStatement, Pair<Int, Long>>?>(null) }
                             var historyTarget by remember { mutableStateOf<Triple<com.example.domain.engine.CreditCardSummary, List<com.example.platform.email.CachedCardStatement>, Pair<Int, Long>>?>(null) }
                             val statementScope = rememberCoroutineScope()
+                            val decoy = com.example.ui.components.LocalDecoySession.current
 
                             fun fallbackStatement(cs: com.example.domain.engine.CreditCardSummary): com.example.platform.email.CachedCardStatement =
                                 com.example.platform.email.CachedCardStatement(
@@ -1124,7 +1125,7 @@ private fun SettingsDetailPane(
                                         val openLatest = {
                                             statementScope.launch {
                                                 val cached = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                                                    GmailStatements.cardStatements(context, cs.card.lastFourDigits)
+                                                    (if (decoy) emptyList() else GmailStatements.cardStatements(context, cs.card.lastFourDigits))
                                                 }
                                                 detailTarget = Triple(cs, cached.firstOrNull() ?: fallbackStatement(cs), emiStats)
                                             }
@@ -1133,7 +1134,7 @@ private fun SettingsDetailPane(
                                         val openHistory = {
                                             statementScope.launch {
                                                 val cached = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                                                    GmailStatements.cardStatements(context, cs.card.lastFourDigits)
+                                                    (if (decoy) emptyList() else GmailStatements.cardStatements(context, cs.card.lastFourDigits))
                                                 }
                                                 historyTarget = Triple(cs, cached.ifEmpty { listOf(fallbackStatement(cs)) }, emiStats)
                                             }
@@ -1165,7 +1166,7 @@ private fun SettingsDetailPane(
                                         detailTarget = null
                                         statementScope.launch {
                                             val cached = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                                                GmailStatements.cardStatements(context, cs.card.lastFourDigits)
+                                                (if (decoy) emptyList() else GmailStatements.cardStatements(context, cs.card.lastFourDigits))
                                             }
                                             historyTarget = Triple(cs, cached.ifEmpty { listOf(fallbackStatement(cs)) }, emiStats)
                                         }

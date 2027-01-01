@@ -307,9 +307,9 @@ class AlertWorker(
 
         val backups = container.preferencesRepository.backupConfig.first()
         BackupReminder.reason(backups, prefs.lastDriveBackup, transactions, repo.payslipRecords.first(), now)?.let { why ->
-            // Once a week at most, until a backup is made.
-            val last = BackupReminder.lastGood(backups, prefs.lastDriveBackup)
-            alerts += Alert("backup", "${last}_${now / (7 * 86_400_000L)}", "Time for a backup", "$why Open Backup & data to make one.", openRoute = "backup")
+            if (container.preferencesRepository.claimBackupReminder(now) { BackupReminder.mayRemindAgain(it, BackupReminder.lastGood(backups, prefs.lastDriveBackup), now) }) {
+                alerts += Alert("backup", "$now", "Time for a backup", "$why Open Backup & data to make one.", openRoute = "backup")
+            }
         }
 
         val byKey = alerts.associateBy { "${it.subject}|${it.stage}" }

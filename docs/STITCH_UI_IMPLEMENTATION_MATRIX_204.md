@@ -1,6 +1,6 @@
 # OpenFinance: Stitch implementation matrix, 204 screens
 
-**Updated:** 2026-12-31, Sprint 11, debug build on an Android emulator 1080×2400, sample data only
+**Updated:** 2027-01-01, screens as of Sprint 11, two decisions added in Sprint 12, debug build on an Android emulator 1080×2400, sample data only
 **Stitch archive:** `stitch_openfinance_android_redesign.zip`, 204 screen directories, 203 with a reference image
 **Audit before the redesign:** [STITCH_UI_IMPLEMENTATION_AUDIT.md](STITCH_UI_IMPLEMENTATION_AUDIT.md)
 
@@ -10,9 +10,9 @@
 |---|---|---:|
 | Implemented and visually verified | Built in the Stitch design and compared with the reference using a screenshot of the running app. Same structure, type and colours, with the differences listed; not pixel parity | 197 |
 | Implemented but not visually verified | Built, but not seen running on the emulator | 0 |
-| Partially implemented | The function exists in the older layout, or only part of it exists | 2 |
+| Partially implemented | The function exists in the older layout, or only part of it exists | 1 |
 | Missing | Nothing in the app | 0 |
-| Not applicable | Not a page for users, or the same as another screen. The row says why | 5 |
+| Not applicable | Not a page for users, or the same as another screen. The row says why | 6 |
 | **Total** | | **204** |
 
 "Visually verified" does not always include both themes; the notes say which were seen. Evidence is in [stitch_audit](stitch_audit/).
@@ -30,7 +30,7 @@
 | EPF / EPS | 6 | 0 | 0 | 0 | 0 | 6 |
 | Education | 8 | 0 | 0 | 0 | 0 | 8 |
 | Home | 2 | 0 | 0 | 0 | 0 | 2 |
-| Import / Export | 16 | 0 | 1 | 0 | 0 | 17 |
+| Import / Export | 16 | 0 | 0 | 0 | 1 | 17 |
 | Income | 3 | 0 | 0 | 0 | 0 | 3 |
 | Insights | 2 | 0 | 0 | 0 | 0 | 2 |
 | Insights / Cash Flow | 3 | 0 | 0 | 0 | 0 | 3 |
@@ -79,7 +79,7 @@
 | 10 | `add_edit_loan_openfinance` | Loans | Implemented and visually verified | PlanningForms.kt | Planning → Loans → Edit | Sprint 11. Light: Yes. Dark: Yes. Compared: sprint11_parity/add_edit_loan.png. Differences: Keeps all earlier fields: type, rate type, EMIs paid, lender balance, account |
 | 11 | `add_edit_pf_information_openfinance` | EPF / EPS | Implemented and visually verified | SalaryForms.kt (PfAccountForm) | Provident fund → Edit | Salary & EPF. Light: Yes. Dark: No. Screenshots: pf_form.png. Differences: Balance date added; saved digits are never shown again |
 | 12 | `add_edit_recurring_payment_openfinance` | Planning / Bills | Implemented and visually verified | PlanningForms.kt | Planning → Bills → Add Bill | Sprint 11. Light: Yes. Dark: Yes. Compared: sprint11_parity/add_edit_recurring_payment.png. Differences: none found |
-| 13 | `add_edit_reminder_openfinance` | Planning / Bills | Partially implemented | SettingsScreen.kt › Reminders | Settings → Reminders | Bills have a reminder in their form, and other reminders are switches. A free one-off reminder needs a new kind of record in the database and in backups, which needs approval first |
+| 13 | `add_edit_reminder_openfinance` | Planning / Bills | Partially implemented | SettingsScreen.kt › Reminders | Settings → Reminders | Deferred beyond v1.0 by decision of 2026-12-31. Missing: a reminder with its own title, date and amount. It needs a new kind of record, a migration, backup support and scheduling. Bills have a reminder in their form, backups have weekly to monthly reminders, and the rest are switches. The Stitch reference stays |
 | 14 | `add_your_first_account_openfinance` | Onboarding | Implemented and visually verified | IntroPages.kt (FirstAccountPage) | Checklist → Add your first account | Sprint 10. Light: Yes. Dark: Yes. Compared: sprint10_onboarding/add_your_first_account.png. Differences: Underlined fields of the design system instead of boxes |
 | 15 | `additional_income_details_openfinance` | Income | Implemented and visually verified | IncomePages.kt (IncomeSourcePage) | Income sources → source | Salary & EPF. Light: Yes. Dark: Yes. Screenshots: source_light.png, source_dark.png. Differences: No TDS line: not stored, and tax is out of scope |
 | 16 | `annual_financial_summary_openfinance` | Annual Summary | Implemented and visually verified | IncomePages.kt (AnnualPage) | Salary → Annual summary | Salary & EPF. Light: Yes. Dark: Yes. Screenshots: annual_light.png, annual_dark.png. Differences: Month list added; employee EPF, employer EPF and EPS listed separately |
@@ -252,7 +252,7 @@
 | 183 | `savings_goals_openfinance` | Planning / Goals | Implemented and visually verified | GoalPages.kt (GoalsPage) | Planning → Goals | Phase 2. Layout follows Stitch |
 | 184 | `search_filters_openfinance` | Transactions | Implemented and visually verified | ActivityPages.kt (SearchFiltersPage) | Activity → Filters | Accounts & Transactions. Differences: Source, amount range and tags added |
 | 185 | `select_backup_to_restore_openfinance` | Backup & Restore | Implemented and visually verified | RestorePages.kt (SelectBackupPage) | Restore → Choose a backup | Backup & data. Light: Yes. Dark: No. Screenshots: select_backup_to_restore_light.png. Differences: none found |
-| 186 | `select_import_file_openfinance` | Import / Export | Partially implemented | SAF system picker | System file picker | The import page opens Android's file picker. A list of files found in Downloads needs access to all files, which the app does not ask for; that needs approval first |
+| 186 | `select_import_file_openfinance` | Import / Export | Not applicable | SAF system picker | System file picker | By decision of 2026-12-31 there is no page of our own. Android's file picker does this job, and the user chooses each file. A list of files found in Downloads would need access to all files, which the app does not ask for |
 | 187 | `sensitive_content_protection_openfinance` | Privacy / Security | Implemented and visually verified | PrivacyPages.kt (SensitivePage) | Settings → Privacy & data ownership → Privacy preferences → Sensitive content | Sprint 10. Light: Yes. Dark: Yes. Compared: sprint10_onboarding/sensitive_content_protection.png. Differences: No claim about copied text: the app does not mark it as sensitive |
 | 188 | `settings_openfinance` | Settings | Implemented and visually verified | SettingsScreen.kt (SettingsOverviewPane) | Settings | Phase 1. Row style and groups follow Stitch. Differences: search, Google account and extra app sections; no vault size or storage row |
 | 189 | `setup_progress_openfinance` | Onboarding | Implemented and visually verified | IntroPages.kt (ProgressPage) | Help → Setup progress | Sprint 10. Light: Yes. Dark: No. Compared: sprint10_onboarding/setup_progress.png. Differences: Budget and goal rows added |

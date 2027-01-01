@@ -28,6 +28,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavDestination.Companion.hasRoute
 import androidx.navigation.NavGraph.Companion.findStartDestination
@@ -67,6 +68,7 @@ import com.example.ui.theme.ExpressiveMotion
 import com.example.ui.theme.OpenFinanceTheme
 import com.example.ui.theme.rememberHaptics
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -85,13 +87,28 @@ class MainActivity : ComponentActivity() {
         private val lockSession = com.example.core.security.AppLockSession()
         @android.annotation.SuppressLint("StaticFieldLeak") // holds the application context only
         private var decoyContainer: AppContainer? = null
+        // View models of the two sessions must never meet. Kept in one store they would share instances by class name,
+        // and a decoy session would show the figures of the real one opened before it.
+        private val decoyOwner = object : androidx.lifecycle.ViewModelStoreOwner {
+            override val viewModelStore = androidx.lifecycle.ViewModelStore()
+        }
+    }
+
+    override fun onUserInteraction() {
+        super.onUserInteraction()
+        lockSession.touched(android.os.SystemClock.elapsedRealtime())
     }
 
     @Deprecated("Called by the activity result API for every picker, permission page and sign-in")
     override fun startActivityForResult(intent: android.content.Intent, requestCode: Int, options: Bundle?) {
         lockSession.openedForResult()
-        @Suppress("DEPRECATION")
-        super.startActivityForResult(intent, requestCode, options)
+        try {
+            @Suppress("DEPRECATION")
+            super.startActivityForResult(intent, requestCode, options)
+        } catch (_: android.content.ActivityNotFoundException) {
+            // For example a phone whose Files app is turned off. Every picker starts here.
+            android.widget.Toast.makeText(this, "No app on this phone can do this. Turn on the Files app in Android's settings.", android.widget.Toast.LENGTH_LONG).show()
+        }
     }
 
     @Deprecated("Called by the activity result API for sign-in")
@@ -104,11 +121,14 @@ class MainActivity : ComponentActivity() {
     override fun onStart() {
         super.onStart()
         lockSession.returned(android.os.SystemClock.elapsedRealtime())
-        val container = (application as OpenFinanceApp).container
-        lifecycleScope.launch { container.refreshSplitup(minAgeMillis = 10 * 60_000L) }
-        lifecycleScope.launch { container.refreshGmail(minAgeMillis = 3 * 3_600_000L) }
-        if (com.example.platform.detection.SmsInbox.hasPermission(this)) {
-            lifecycleScope.launch { container.syncSmsNow() }
+        val app = application as OpenFinanceApp
+        val container = app.container
+        lifecycleScope.launch {
+            // Nothing is fetched into records that can't be opened.
+            app.databaseState.first { it == com.example.data.local.DatabaseState.Ready }
+            launch { container.refreshSplitup(minAgeMillis = 10 * 60_000L) }
+            launch { container.refreshGmail(minAgeMillis = 3 * 3_600_000L) }
+            if (com.example.platform.detection.SmsInbox.hasPermission(this@MainActivity)) launch { container.syncSmsNow() }
         }
     }
 
@@ -153,6 +173,8 @@ class MainActivity : ComponentActivity() {
             val round by lockSession.round.collectAsStateWithLifecycle()
             var unlockedRound by rememberSaveable { mutableStateOf<Int?>(null) }
             var decoySession by rememberSaveable { mutableStateOf(false) }
+            // A fingerprint is no touch on the screen, so the time without use starts here.
+            val unlock = { lockSession.touched(android.os.SystemClock.elapsedRealtime()); unlockedRound = round }
             // A decoy session without its profile must never fall back to the real one.
             val isLocked = prefs.appLockEnabled && prefs.hasAppPin && (unlockedRound != round || decoySession && decoyContainer == null)
             val activeContainer = decoyContainer.takeIf { decoySession && !isLocked } ?: container
@@ -161,7 +183,9 @@ class MainActivity : ComponentActivity() {
             }
             val activePrefs by activeContainer.preferencesRepository.preferences
                 .collectAsStateWithLifecycle(initialValue = UserPreferences())
-            val detections by activeContainer.financeRepository.detections
+            val databaseState by (application as OpenFinanceApp).databaseState.collectAsStateWithLifecycle()
+            val readable = activeContainer.isDecoy || databaseState == com.example.data.local.DatabaseState.Ready
+            val detections by remember(activeContainer, readable) { if (readable) activeContainer.financeRepository.detections else kotlinx.coroutines.flow.flowOf(emptyList()) }
                 .collectAsStateWithLifecycle(initialValue = emptyList())
             val pendingCount = remember(detections) {
                 detections.count { it.status == DetectionStatus.PENDING.name }
@@ -187,6 +211,15 @@ class MainActivity : ComponentActivity() {
                     }
                 }
             }
+            // An app left open without a touch locks too. The message shows over any dialog, and any touch keeps it open.
+            if (!isLocked && prefs.appLockEnabled && prefs.hasAppPin) LaunchedEffect(round) {
+                lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.STARTED) {
+                    com.example.core.security.IdleWatcher(this@MainActivity, lockSession) { seconds ->
+                        android.widget.Toast.makeText(this@MainActivity, "OpenFinance locks in $seconds seconds. Touch the screen to stay.", android.widget.Toast.LENGTH_LONG).show()
+                    }.run()
+                }
+            }
+            val sessions = androidx.compose.runtime.saveable.rememberSaveableStateHolder()
             val uiPrefs = if (isLocked) prefs else activePrefs
             val darkTheme = when (uiPrefs.themeMode) {
                 ThemeMode.SYSTEM -> androidx.compose.foundation.isSystemInDarkTheme()
@@ -219,7 +252,7 @@ class MainActivity : ComponentActivity() {
                                     object : android.hardware.biometrics.BiometricPrompt.AuthenticationCallback() {
                                         override fun onAuthenticationSucceeded(result: android.hardware.biometrics.BiometricPrompt.AuthenticationResult?) {
                                             decoySession = false
-                                            unlockedRound = round
+                                            unlock()
                                         }
                                         override fun onAuthenticationError(errorCode: Int, errString: CharSequence?) {
                                             // Keep PIN fallback visible without crashing or auto-unlocking.
@@ -278,7 +311,7 @@ class MainActivity : ComponentActivity() {
                                         } else {
                                             decoySession = false
                                         }
-                                        unlockedRound = round
+                                        unlock()
                                         onResult(true, null)
                                     }
                                     is com.example.core.security.PinVerification.Failure -> {
@@ -288,7 +321,23 @@ class MainActivity : ComponentActivity() {
                             }
                         }
                     )
-                } else {
+                } else if (!readable) {
+                    var problem by remember { mutableStateOf<String?>(null) }
+                    when (val state = databaseState) {
+                        is com.example.data.local.DatabaseState.Broken -> com.example.ui.screens.security.DatabaseProblemPage(
+                            state, problem, onTryAgain = { problem = null; (application as OpenFinanceApp).openDatabase() },
+                            onSetAside = {
+                                runCatching { com.example.data.local.DatabaseRecovery.setAside(applicationContext) }
+                                    .onSuccess { restartApp() }.onFailure { problem = "The file could not be moved. Nothing was changed." }
+                            }
+                        )
+                        else -> androidx.compose.material3.Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {}
+                    }
+                } else sessions.SaveableStateProvider(if (decoySession) "decoy" else "real") { CompositionLocalProvider(
+                    androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner provides (if (decoySession) decoyOwner else this@MainActivity),
+                    com.example.ui.components.LocalDecoySession provides decoySession,
+                    com.example.ui.components.LocalAppLockSession provides lockSession
+                ) { Typing {
                     val pendingRoute by pendingRouteFlow.collectAsStateWithLifecycle()
                     androidx.compose.runtime.key(decoySession) {
                         OpenFinanceMainShell(
@@ -297,7 +346,7 @@ class MainActivity : ComponentActivity() {
                             pendingRoute = pendingRoute,
                             onConsumedRoute = { pendingRouteFlow.value = null },
                             // Whoever just chose the PIN is holding the unlocked app; it locks when they leave.
-                            onPinChosen = { unlockedRound = round },
+                            onPinChosen = { unlock() },
                             onToggleTheme = {
                                 (application as? OpenFinanceApp)?.appScope?.launch {
                                     activeContainer.preferencesRepository.setThemeMode(if (darkTheme) ThemeMode.LIGHT else ThemeMode.DARK)
@@ -306,9 +355,29 @@ class MainActivity : ComponentActivity() {
                         )
                         com.example.ui.ReleaseSheetsHost(activeContainer.preferencesRepository)
                     }
-                }
+                } } }
             }
         }
+    }
+
+    /** Tells the lock about typing in any field below, dialogs included. */
+    @OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
+    @Composable
+    private fun Typing(content: @Composable () -> Unit) = androidx.compose.ui.platform.InterceptPlatformTextInput(
+        interceptor = remember {
+            androidx.compose.ui.platform.PlatformTextInputInterceptor { request, next ->
+                next.startInputMethod { attributes ->
+                    com.example.core.security.IdleWatcher.listeningTo(request.createInputConnection(attributes)) { lockSession.touched(android.os.SystemClock.elapsedRealtime()) }
+                }
+            }
+        },
+        content = content
+    )
+
+    /** A new process, so that nothing keeps the old database open. */
+    private fun restartApp() {
+        startActivity(android.content.Intent.makeRestartActivityTask(android.content.ComponentName(this, MainActivity::class.java)))
+        Runtime.getRuntime().exit(0)
     }
 
     override fun onDestroy() {

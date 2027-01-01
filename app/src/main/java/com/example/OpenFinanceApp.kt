@@ -20,6 +20,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import com.example.data.local.DatabaseState
 import com.example.platform.notifications.AlertNotificationHelper
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -197,10 +198,30 @@ class OpenFinanceApp : Application() {
             runCatching { com.example.platform.schedule.TaskScheduler(this@OpenFinanceApp, container.preferencesRepository).ensureAll() }
                 .onFailure { android.util.Log.w("OpenFinance", "Could not schedule background tasks", it) }
         }
+        appScope.launch { ReceiptCryptoManager.clearPreviewCache(this@OpenFinanceApp) }
+        openDatabase()
+    }
+
+    private val _databaseState = MutableStateFlow<DatabaseState>(DatabaseState.Opening)
+    /** The shell waits for [DatabaseState.Ready]; otherwise the user is told what is wrong instead of a crash at every start. */
+    val databaseState: StateFlow<DatabaseState> = _databaseState
+
+    /** Opens the records, off the main thread. Also the "Try again" of the page that says it failed. */
+    fun openDatabase() {
+        _databaseState.value = DatabaseState.Opening
         appScope.launch {
-            ReceiptCryptoManager.clearPreviewCache(this@OpenFinanceApp)
-            container.financeRepository.ensureDefaultCategories()
-            container.syncSmsNow()
+            try {
+                container.database.openHelper.writableDatabase
+                container.financeRepository.ensureDefaultCategories()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                android.util.Log.e("OpenFinance", "Could not open the database: ${e.javaClass.simpleName}")
+                _databaseState.value = DatabaseState.of(e)
+                return@launch
+            }
+            _databaseState.value = DatabaseState.Ready
+            runCatching { container.syncSmsNow() }.onFailure { if (it is CancellationException) throw it; android.util.Log.w("OpenFinance", "SMS sync at start failed: ${it.javaClass.simpleName}") }
         }
     }
 }

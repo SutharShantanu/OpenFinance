@@ -5,33 +5,26 @@
 **Recommended Target:** **Internal Testing / GitHub Pre-Release APK** (NOT public Google Play submission yet)
 
 
-## Outstanding before release (2026-12-31)
+## Status on 2027-01-01: BLOCKED
 
-These are separate from the Stitch UI milestones. None of them is covered by UI work, and earlier results came from a build made before the redesign.
+Checked with minified builds of Sprint 12. The full tracker with tests and builds is in [SPRINT12_PRODUCTION_HARDENING_REPORT.md](SPRINT12_PRODUCTION_HARDENING_REPORT.md). It replaces older results below where they differ.
 
-Checked on 2026-12-31 with a minified build of commit `6a428aa`, locally signed, on the emulator with sample data:
-
-| Check | Result |
-|---|---|
-| Minified release build | PASS |
-| Upgrade over 1.0.53-rc, database v9 to v11, data kept | PASS |
-| Encrypted backup, wrong password refused, Replace restore: 52 of 52 records and all balances equal | PASS |
-| PDF report saved | PASS |
-
-Still open. The checks above have to be repeated on the final build:
-
-- [ ] Upgrade test from the released v1.0.52. The step tested here started from 1.0.53-rc. An unencrypted export made by v1.0.52 does restore completely in the debug build
-- [ ] Corrupted archive on a minified build (passes in unit tests)
-- [ ] Merge restore and undo on a minified build (pass on a debug build)
-- [ ] Encrypted backup, wiped app, restore on a minified build (passes on a debug build: 80 of 80 records, 1 document)
-- [ ] Restore of a backup made on another phone
-- [ ] Google Drive payslip import with a real account
-- [ ] TalkBack on every screen. 14 screens were walked with speech in Sprint 11; the rest, and a trial by a daily user, are open
-- [ ] Backup folder access withdrawn in Android settings on a device (simulated in tests)
-- [ ] Repeat the checks above on a minified build that includes Sprint 10
-- [x] `lintDebug` has no errors since Sprint 11 (105 warnings, 14 hints)
-- [ ] On-screen keyboard on every form, tablet layout and large text for the screens not listed as checked in the sprint reports. Bottom navigation labels are fixed at 175% text
-- [ ] Release signing key
+- [x] Upgrade from the released v1.0.52, every field compared
+- [x] Damaged, truncated and unknown archives refused on a minified build
+- [x] Merge and undo on a minified build
+- [x] Encrypted backup, wiped app, restore on a minified build, every field compared
+- [x] Restore on a second device (another emulator)
+- [x] Backup folder access withdrawn in Android settings
+- [x] Lock while the app is open but not used
+- [x] Decoy session separated from the real one
+- [x] Unreadable database explained instead of a crash
+- [x] Weekly backup reminder at least a week apart
+- [x] `lintDebug` without errors (106 warnings, 14 hints)
+- [ ] **BLOCKED:** signing key. Releases use a key named "Android Debug"; the owner has to decide whether to keep or rotate it, and back it up
+- [ ] **BLOCKED:** Google Drive payslips, Drive backup and Gmail with a real account
+- [ ] **NOT TESTED:** restore on a second physical phone
+- [ ] **NOT TESTED:** TalkBack on the remaining screens (28 walked) and by a daily user
+- [ ] **NOT TESTED:** keyboard, tablet and large text on the screens not listed in the sprint reports
 
 ## 1. Release-Gate Summary
 

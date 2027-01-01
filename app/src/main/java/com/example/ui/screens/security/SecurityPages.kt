@@ -168,9 +168,9 @@ internal fun LockPreferencesPage(p: UserPreferences, fingerprint: Boolean, go: (
 
 @Composable
 internal fun LockTimingPage(seconds: Int, onChoose: (Int) -> Unit) = GuidePage("lock_timing_page") {
-    item { Opening("Time away from the app", null, "Choose how soon OpenFinance asks for the PIN after you switch to another app or turn the screen off. It always asks after the app was closed."); StitchHairline() }
+    item { Opening("Time without use", null, "Choose how soon OpenFinance asks for the PIN after you stop using it: when you switch to another app, turn the screen off, or leave it open without touching it. It always asks after the app was closed."); StitchHairline() }
     items(AppLockSession.CHOICES) { s -> ChoiceRow(AppLockSession.label(s), when (s) { 0 -> "Most private"; AppLockSession.DEFAULT_SECONDS -> "Recommended. Long enough to copy a code from another app"; else -> "" }, seconds == s, "timing_$s") { onChoose(s) } }
-    item { Note("File pickers and sign-ins that OpenFinance opens get 30 seconds even with \"Immediately\", or their result would be lost.", Modifier.padding(top = 12.dp)) }
+    item { Note("File pickers and sign-ins that OpenFinance opens get 30 seconds even with \"Immediately\", or their result would be lost. While the app stays open on screen, the shortest time is 30 seconds. A message comes 10 seconds before.", Modifier.padding(top = 12.dp)) }
 }
 
 @Composable

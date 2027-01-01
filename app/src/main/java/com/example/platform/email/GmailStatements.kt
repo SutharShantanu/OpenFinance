@@ -250,7 +250,7 @@ object GmailStatements {
                     ?: parsedAccount?.let { StatementTextParser.toSms(it, from) }
                 if (sms == null) {
                     val diag = StatementTextParser.diagnose(text)
-                    Log.i(TAG, "Statement $id PDF unreadable: file=$filename chars=${text.length} isCard=$isCardEmail $diag")
+                    Log.i(TAG, "Statement $id PDF unreadable: chars=${text.length} isCard=$isCardEmail $diag")
                     outcome = "unreadable"
                     continue
                 }

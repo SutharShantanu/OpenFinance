@@ -43,15 +43,17 @@ class AppStorage(private val context: Context, private val repo: FinanceReposito
         // Deleted records are included, since they can still come back through a restore or an undo.
         val used = all.payslipRecords.mapNotNull { it.localFilePath?.let(::File)?.name }.toSet() + all.transactions.mapNotNull { it.receiptUri?.let(ReceiptCryptoManager::extractAttachmentId)?.plus(".enc") }
         val backupBytes = files.listFiles().orEmpty().filter { it.name.startsWith("backups") || it.name.startsWith("before_restore") }.sumOf(::size)
-        val documents = listOf(payslipDir, receiptDir, driveDir).sumOf(::size)
+        // In a decoy session only its own documents count. The sizes would give away that there is another profile.
+        val own = payslips.sumOf { it.second.length() } + receipts.sumOf { it.second.length() }
+        val documents = if (isDecoy) own else listOf(payslipDir, receiptDir, driveDir).sumOf(::size)
         val settings = size(File(files, "datastore")) + size(File(context.dataDir(), "shared_prefs"))
         StorageUsage(
-            database = context.getDatabasePath("x").parentFile?.let(::size) ?: 0L, documents = documents, backups = backupBytes,
-            mail = (size(files) - backupBytes - documents - size(File(files, "datastore"))).coerceAtLeast(0), settings = settings,
+            database = if (isDecoy) 0L else context.getDatabasePath("x").parentFile?.let(::size) ?: 0L, documents = documents, backups = if (isDecoy) size(File(files, "backups_2")) else backupBytes,
+            mail = if (isDecoy) 0L else (size(files) - backupBytes - documents - size(File(files, "datastore"))).coerceAtLeast(0), settings = settings,
             cache = size(context.cacheDir) + (context.externalCacheDir?.let(::size) ?: 0L), free = backups.appFreeBytes(),
             payslips = payslips.map { (r, f) -> StoredDocument(r.monthKey, r.employerName, f.length()) },
             receipts = receipts.map { (tx, f) -> StoredDocument(tx.merchant.ifBlank { "Receipt" }, com.example.core.util.DateUtils.formatShortDate(tx.timestampMillis), f.length()) },
-            driveSlips = driveDir.listFiles().orEmpty().size,
+            driveSlips = if (isDecoy) 0 else driveDir.listFiles().orEmpty().size,
             // The other profile's records aren't visible from the decoy one, so nothing may look unused there.
             leftovers = if (isDecoy) emptyList() else (payslipDir.listFiles().orEmpty().toList() + receiptDir.listFiles().orEmpty()).filter { it.isFile && it.name !in used && now - it.lastModified() > DAY }
         )
