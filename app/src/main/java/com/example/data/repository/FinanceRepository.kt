@@ -407,6 +407,75 @@ class FinanceRepository(
         recordOutbox("Transaction", deleted.id, "DELETE", "{}", deleted.revision)
     }
 
+    /** What the sync faults of older versions may have deleted. Changes nothing. */
+    suspend fun removedEntries(): List<com.example.domain.engine.RemovedEntry> = com.example.domain.engine.RemovedEntries.find(
+        dao.getAllTransactionsIncludingDeleted(), dao.getAllLoansIncludingDeleted(),
+        syncOutbox.first().filter { it.operation == "DELETE" }.map { it.entityId }.toSet(), prefsRepo.syncFixedAt()
+    )
+
+    /**
+     * Brings back the chosen [ids], and only ones [removedEntries] lists. Each keeps its id, so splits, receipt and links fit again.
+     * The fault moved the balance when it deleted the entry, so it moves back. A balance set right since then stays, see [setRightSince].
+     */
+    suspend fun restoreRemoved(ids: Set<String>): Int {
+        val chosen = removedEntries().filter { it.id in ids }
+        if (chosen.isEmpty()) return 0
+        val now = System.currentTimeMillis()
+        val done = mutableListOf<Triple<String, Int, Long>>()
+        runInTransaction {
+            for (e in chosen) {
+                val settled = setRightSince(e.removedAtMillis)
+                if (e.isLoan) {
+                    val loan = dao.getAllLoansIncludingDeleted().first { it.id == e.id }.let { it.copy(isDeleted = false, updatedAt = now, revision = it.revision + 1) }
+                    dao.upsertLoan(loan)
+                    recordOutbox("Loan", loan.id, "UPSERT", json.encodeToString(loan), loan.revision)
+                    done += Triple(loan.id, loan.revision, e.removedAtMillis)
+                } else {
+                    val tx = dao.getAllTransactionsIncludingDeleted().first { it.id == e.id }.let { it.copy(isDeleted = false, updatedAt = now, revision = it.revision + 1) }
+                    com.example.domain.engine.LedgerValidator.requireValidTransaction(tx)
+                    writeTransaction(tx)
+                    done += Triple(tx.id, tx.revision, e.removedAtMillis)
+                }
+                keepSettled(settled)
+            }
+        }
+        prefsRepo.setRestoredEntries(done)
+        return done.size
+    }
+
+    /**
+     * Balances that were right after an entry was deleted at [removedAt]: read from a bank message, which every sync applies again,
+     * or typed or corrected by the user later than that. Older entries don't move them.
+     */
+    private suspend fun setRightSince(removedAt: Long): Map<String, Pair<Long, Long>> {
+        val stored = dao.getTransactionsOnce()
+        val messageAt = prefsRepo.preferences.first().whatsappBalanceTimestamps
+        return dao.getAccountsOnce().associate { account ->
+            val own = AccountMatcher.balanceKnownAtMillis(account, stored, null).takeIf { it > removedAt } ?: 0L
+            val at = maxOf(own, messageAt[account.id] ?: 0L)
+            account.id to (at to AccountEngine.balanceAsOfMillis(account, stored, at))
+        }.filterValues { it.first > 0L }
+    }
+
+    /** Takes back the last [restoreRemoved]. An entry changed since then stays. Returns how many were removed and how many stayed. */
+    suspend fun undoRestoreRemoved(): Pair<Int, Int> {
+        val last = prefsRepo.restoredEntries.first()
+        var gone = 0
+        runInTransaction {
+            val transactions = dao.getTransactionsOnce().associateBy { it.id }
+            val loans = dao.getAllLoansIncludingDeleted().filter { !it.isDeleted }.associateBy { it.id }
+            for ((id, revision, at) in last) {
+                val settled = setRightSince(at)
+                // The old time goes back in, since it is the proof the list is built on.
+                transactions[id]?.takeIf { it.revision == revision }?.let { writeTransaction(it.copy(isDeleted = true, updatedAt = at, revision = it.revision + 1)); gone++ }
+                loans[id]?.takeIf { it.revision == revision }?.let { dao.upsertLoan(it.copy(isDeleted = true, updatedAt = at, revision = it.revision + 1)); gone++ }
+                keepSettled(settled)
+            }
+        }
+        prefsRepo.setRestoredEntries(emptyList())
+        return gone to last.size - gone
+    }
+
     suspend fun recordCreditCardPayment(
         cardId: String,
         fromAccountId: String,

@@ -237,6 +237,9 @@ class UserPreferencesRepository(
         val BIOMETRIC = booleanPreferencesKey("biometric_unlock")
         val IGNORE_MESSAGES_UNTIL = longPreferencesKey("ignore_messages_until")
         val IMPORT_HISTORY = stringPreferencesKey("import_history")
+        val SYNC_FIXED_AT = longPreferencesKey("sync_fixed_at")
+        val REMOVED_SEEN = booleanPreferencesKey("removed_entries_seen")
+        val REMOVED_RESTORED = stringPreferencesKey("removed_entries_restored")
         val BACKUP_CONFIG = stringPreferencesKey("local_backup_config")
         val DRIVE_BACKUP = booleanPreferencesKey("drive_backup_enabled")
         val DRIVE_BACKUP_PASSPHRASE_ENC = stringPreferencesKey("drive_backup_passphrase_enc")
@@ -1016,6 +1019,20 @@ class UserPreferencesRepository(
     }
 
     suspend fun setIgnoreMessagesUntil(millis: Long) { dataStore.edit { it[Keys.IGNORE_MESSAGES_UNTIL] = millis } }
+
+    /** When this phone first ran a version whose sync no longer deletes typed entries. Later deletions are the user's own. */
+    suspend fun markSyncFixed(now: Long = System.currentTimeMillis()) { dataStore.edit { if (it[Keys.SYNC_FIXED_AT] == null) it[Keys.SYNC_FIXED_AT] = now } }
+    suspend fun syncFixedAt(): Long = dataStore.data.first()[Keys.SYNC_FIXED_AT] ?: 0L
+
+    /** The user has opened the list of removed entries, so Home doesn't point to it any more. */
+    val removedEntriesSeen: Flow<Boolean> = dataStore.data.map { it[Keys.REMOVED_SEEN] ?: false }
+    suspend fun setRemovedEntriesSeen() { dataStore.edit { it[Keys.REMOVED_SEEN] = true } }
+
+    /** What the last recovery brought back: id, revision after it, and the time it had been deleted. */
+    val restoredEntries: Flow<List<Triple<String, Int, Long>>> = dataStore.data.map { p ->
+        p[Keys.REMOVED_RESTORED].orEmpty().lines().mapNotNull { l -> l.split(' ').takeIf { it.size == 3 }?.let { Triple(it[0], it[1].toInt(), it[2].toLong()) } }
+    }
+    suspend fun setRestoredEntries(list: List<Triple<String, Int, Long>>) { dataStore.edit { it[Keys.REMOVED_RESTORED] = list.joinToString("\n") { (id, rev, at) -> "$id $rev $at" } } }
 
     val importHistory: Flow<List<com.example.data.local.entity.ImportRecord>> = dataStore.data.map { com.example.data.local.entity.ImportRecord.decode(it[Keys.IMPORT_HISTORY]) }
     suspend fun updateImportHistory(change: (List<com.example.data.local.entity.ImportRecord>) -> List<com.example.data.local.entity.ImportRecord>) {

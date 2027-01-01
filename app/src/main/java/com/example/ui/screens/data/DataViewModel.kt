@@ -124,6 +124,9 @@ class DataViewModel(
     val restoring = MutableStateFlow(RestoreState())
     val checking = MutableStateFlow<String?>(null)
     val message = MutableStateFlow<String?>(null)
+    /** Entries an old sync fault may have deleted; null until read. */
+    val removed = MutableStateFlow<List<com.example.domain.engine.RemovedEntry>?>(null)
+    val restoredEntries: StateFlow<Int> = prefs.restoredEntries.map { it.size }.stateIn(viewModelScope, SharingStarted.Eagerly, 0)
     private var createJob: Job? = null
     private var openJob: Job? = null
 
@@ -133,6 +136,7 @@ class DataViewModel(
 
     fun refresh() {
         measure()
+        viewModelScope.launch(Dispatchers.IO) { removed.value = repo.removedEntries() }
         viewModelScope.launch(Dispatchers.IO) {
             val all = repo.backupPayload()
             val total = all.recordCount
@@ -416,6 +420,21 @@ class DataViewModel(
             }
             refresh()
         }
+    }
+
+    fun removedSeen() { viewModelScope.launch { prefs.setRemovedEntriesSeen() } }
+    fun restoreRemoved(ids: Set<String>) { viewModelScope.launch { change("restored") { val n = withContext(NonCancellable) { repo.restoreRemoved(ids) }; "Restored ${plural(n, "entry", "entries")}. Balances are recalculated." } } }
+    fun undoRestoreRemoved() {
+        viewModelScope.launch {
+            change("undone") {
+                val (gone, kept) = withContext(NonCancellable) { repo.undoRestoreRemoved() }
+                "${plural(gone, "entry", "entries")} removed again." + if (kept > 0) " ${plural(kept, "entry", "entries")} changed since then and ${if (kept == 1) "stays" else "stay"}." else ""
+            }
+        }
+    }
+    private suspend fun change(what: String, action: suspend () -> String) {
+        message.value = try { action().also { runCatching { refreshWidgets() } } } catch (e: Exception) { if (e is kotlinx.coroutines.CancellationException) throw e; "Not $what. ${LocalBackups.explain(e).message}" }
+        refresh()
     }
 
     fun closeDeleted() { if (deleted.value == true) deleted.value = null }

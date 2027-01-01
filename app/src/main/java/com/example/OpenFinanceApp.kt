@@ -223,6 +223,7 @@ class OpenFinanceApp : Application() {
                 return@launch
             }
             _databaseState.value = DatabaseState.Ready
+            runCatching { container.preferencesRepository.markSyncFixed() }
             runCatching { container.syncSmsNow() }.onFailure { if (it is CancellationException) throw it; android.util.Log.w("OpenFinance", "SMS sync at start failed: ${it.javaClass.simpleName}") }
         }
     }

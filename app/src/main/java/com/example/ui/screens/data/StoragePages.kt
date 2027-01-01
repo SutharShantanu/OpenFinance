@@ -41,7 +41,7 @@ import com.example.ui.screens.salary.Note
 import com.example.ui.screens.salary.PageList
 
 @Composable
-internal fun PersonalDataPage(u: StorageUsage?, prefs: UserPreferences, go: (String) -> Unit, onReadAgain: () -> Unit) = PageList("personal_page") {
+internal fun PersonalDataPage(u: StorageUsage?, prefs: UserPreferences, go: (String) -> Unit, removed: Int, onReadAgain: () -> Unit) = PageList("personal_page") {
     item {
         Lead("Kept on this phone", "Inspect, export or erase your records", "Every entry, document and setting is in OpenFinance's own storage. Backup files you saved elsewhere are never touched here.") {
             if (u != null) { StitchKeyValue("In total", size(u.total)); StitchKeyValue("Encrypted database", size(u.database)); StitchKeyValue("Temporary files", size(u.cache)) }
@@ -54,6 +54,7 @@ internal fun PersonalDataPage(u: StorageUsage?, prefs: UserPreferences, go: (Str
     item { LinkRow("Data & diagnostics", "Database check and what is collected", "personal_diagnostics") { go("diagnostics") } }
     item { LinkRow("Clear temporary files", u?.let { "Frees ${size(it.cache)} without deleting records" }, "personal_cache") { go("cache") } }
     item { LinkRow("Export or back up first", "Encrypted backup or readable files", "personal_export") { go("export") } }
+    if (removed > 0) item { LinkRow("Removed entries", "Entries an old fault may have deleted", "personal_removed") { go("removed") } }
     if (prefs.ignoreMessagesUntilMillis > 0) item {
         StitchListRow("Older bank messages are skipped", supporting = "Up to ${stamp(prefs.ignoreMessagesUntilMillis)}, when you deleted what came from them.", onClick = onReadAgain, showBottomDivider = true, modifier = Modifier.testTag("read_again"),
             trailing = { StitchTag("Read again", MaterialTheme.colorScheme.primary) })

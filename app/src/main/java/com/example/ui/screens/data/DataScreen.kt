@@ -37,7 +37,7 @@ private val TITLES = mapOf(
     "importConfirm" to "Confirm import", "importDone" to "Importing records", "importHistory" to "Import history", "importRecord" to "Import details",
     "reports" to "Financial reports", "export" to "Data export", "exportFormat" to "Export options", "exportScope" to "Export scope", "exportFile" to "Export preview",
     "personal" to "Personal data", "usage" to "Storage & data usage", "documents" to "Document vault", "cache" to "Clear temporary files", "cleanup" to "Storage cleanup", "diagnostics" to "Data & diagnostics",
-    "delete" to "Delete financial records", "deleteConfirm" to "Confirm deletion", "reset" to "Reset OpenFinance", "resetConfirm" to "Confirm reset"
+    "delete" to "Delete financial records", "deleteConfirm" to "Confirm deletion", "reset" to "Reset OpenFinance", "resetConfirm" to "Confirm reset", "removed" to "Removed entries"
 )
 
 /** Things the settings screen still owns. */
@@ -64,6 +64,8 @@ fun DataScreen(viewModel: DataViewModel, reports: ReportsViewModel, onBack: (() 
     val usage by viewModel.usage.collectAsStateWithLifecycle()
     val health by viewModel.health.collectAsStateWithLifecycle()
     val deleted by viewModel.deleted.collectAsStateWithLifecycle()
+    val removed by viewModel.removed.collectAsStateWithLifecycle()
+    val restored by viewModel.restoredEntries.collectAsStateWithLifecycle()
     val saved by viewModel.savedPassphrase.collectAsStateWithLifecycle()
     val checking by viewModel.checking.collectAsStateWithLifecycle()
     val message by viewModel.message.collectAsStateWithLifecycle()
@@ -191,7 +193,8 @@ fun DataScreen(viewModel: DataViewModel, reports: ReportsViewModel, onBack: (() 
                 "confirm" -> ConfirmRestorePage(restore, prefs.hideBalances, viewModel::previewBalances, { viewModel.restore(); replace("restoring") }) { viewModel.closeRestore(); home() }
                 "reminders" -> RemindersPage(config, viewModel::setReminder)
                 "inventory" -> InventoryPage(reportData?.records, usage, prefs, { go("export") }, pop)
-                "personal" -> PersonalDataPage(usage, prefs, go, viewModel::readMessagesAgain)
+                "personal" -> PersonalDataPage(usage, prefs, go, (removed?.size ?: 0) + restored, viewModel::readMessagesAgain)
+                "removed" -> RemovedEntriesPage(removed, restored, targets, prefs.hideBalances, viewModel::removedSeen, viewModel::restoreRemoved, viewModel::undoRestoreRemoved)
                 "usage" -> StorageUsagePage(usage, config, contents, go)
                 "documents" -> DocumentsPage(usage, go)
                 "cache" -> ClearCachePage(usage, { viewModel.clearCache(); pop() }, pop)

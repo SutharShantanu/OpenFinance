@@ -221,9 +221,10 @@ fun HomeScreen(
                         FirstRunHome(notices, state.prefs.hideBalances, onOpenGuide, onOpenData, viewModel::loadDemoData, viewModel::syncFromSms)
                     }
                 } else {
-                    if (notices.resumeSetup || notices.backup != null) item {
+                    if (notices.resumeSetup || notices.backup != null || notices.removed > 0) item {
                         Column {
                             StitchHairline()
+                            if (notices.removed > 0) StitchListRow("Check for missing entries", supporting = "An old fault may have deleted ${notices.removed} of yours. Look at them and choose what to restore.", onClick = { onOpenData("removed") }, showBottomDivider = true, trailing = { StitchChevron() }, modifier = Modifier.testTag("home_removed"))
                             if (notices.resumeSetup) StitchListRow("Finish setting up", supporting = "${notices.stepsDone} of ${notices.stepsDone + notices.stepsLeft} steps done. The rest is optional.", onClick = { onOpenGuide("resume") }, showBottomDivider = true, trailing = { StitchChevron() }, modifier = Modifier.testTag("home_resume_setup"))
                             notices.backup?.let { StitchListRow("Time for a backup", supporting = it, onClick = { onOpenData("create") }, showBottomDivider = true, trailing = { StitchChevron() }, modifier = Modifier.testTag("home_backup_reminder")) }
                         }
