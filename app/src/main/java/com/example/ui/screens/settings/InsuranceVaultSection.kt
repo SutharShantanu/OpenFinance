@@ -226,8 +226,8 @@ private fun PolicyCard(
                     )
                 }
                 Row {
-                    IconButton(onClick = onEdit) { Icon(Icons.Filled.Edit, contentDescription = "Edit policy") }
-                    IconButton(onClick = onDelete) { Icon(Icons.Filled.Delete, contentDescription = "Delete policy") }
+                    IconButton(onClick = onEdit) { Icon(Icons.Filled.Edit, contentDescription = "Edit ${policy.policyName.ifBlank { policy.insurerName }}") }
+                    IconButton(onClick = onDelete) { Icon(Icons.Filled.Delete, contentDescription = "Delete ${policy.policyName.ifBlank { policy.insurerName }}") }
                 }
             }
 

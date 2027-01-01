@@ -152,10 +152,10 @@ internal fun LearnedRulesSection(
                         }
                         Row {
                             IconButton(onClick = { editingRule = rule }) {
-                                Icon(Icons.Filled.Edit, contentDescription = "Edit rule", modifier = Modifier.size(18.dp))
+                                Icon(Icons.Filled.Edit, contentDescription = "Edit rule for ${rule.displayName?.takeIf { it.isNotBlank() } ?: rule.displayKey()}", modifier = Modifier.size(18.dp))
                             }
                             IconButton(onClick = { onDeleteRule(rule.key) }) {
-                                Icon(Icons.Filled.Delete, contentDescription = "Delete rule", modifier = Modifier.size(18.dp))
+                                Icon(Icons.Filled.Delete, contentDescription = "Delete rule for ${rule.displayName?.takeIf { it.isNotBlank() } ?: rule.displayKey()}", modifier = Modifier.size(18.dp))
                             }
                         }
                     }

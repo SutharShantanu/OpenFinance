@@ -232,7 +232,7 @@ internal fun CreditScoreDetailSheet(
                         supporting = "${DateUtils.formatShortDate(e.recordedAtMillis)} · ${if (e.source == "pdf") "PDF report" else "Manual"}",
                         trailing = {
                             IconButton(onClick = { onDeleteEntry(e.id) }) {
-                                Icon(Icons.Filled.DeleteOutline, contentDescription = "Delete score")
+                                Icon(Icons.Filled.DeleteOutline, contentDescription = "Delete score ${e.score} of ${DateUtils.formatShortDate(e.recordedAtMillis)}")
                             }
                         }
                     )
