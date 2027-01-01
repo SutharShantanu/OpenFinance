@@ -7,24 +7,27 @@
 
 ## Status on 2027-01-01: BLOCKED
 
-Checked on `1.0.53-rc7` and its Google Play build. Decision and evidence: [SPRINT12_2_RELEASE_DECISION.md](SPRINT12_2_RELEASE_DECISION.md). It replaces older results below where they differ.
+Checked on `1.0.53-rc8` and its Google Play build. Decision and evidence: [SPRINT12_3_FINAL_REPORT.md](SPRINT12_3_FINAL_REPORT.md). It replaces older results below where they differ.
 
 | Gate | Status |
 |---|---|
 | Update from the released v1.0.52, every field compared | PASS |
 | Lock, decoy session, database encryption, unreadable database | PASS |
 | Backup, merge, replace, wipe and restore, damaged files, full storage, forced stop | PASS |
-| 366 tests, lint without errors | PASS |
+| 372 tests, lint without errors | PASS |
+| Sync never removes what the user entered | PASS, fixed |
+| Move from the direct app to the Play build by backup | PASS |
 | Google Play build without SMS access and in-app updates | PASS |
 | Signing rotation rehearsal with throwaway keys | PASS, [matrix](SIGNING_ROTATION_REHEARSAL.md) |
 | Payslip storage for v1.0 | Accepted by the owner, disclosed in the app and the release notes |
 | TalkBack, keyboard, 175% text | PASS for the pages listed, NOT TESTED for the rest |
 | Second physical phone | NOT TESTED, none available |
 | Backup of the existing signing key | Open, done by the owner |
-| Production signing key | BLOCKED, not approved |
+| Production signing key | BLOCKED, not approved. [Plan](SIGNING_AND_MIGRATION_PLAN.md) waits for a decision |
+| Play store entry | BLOCKED, [draft](PLAY_STORE_DRAFT.md) ready |
 | Google Drive and Gmail with a real account | BLOCKED, needs the owner's sign-in |
 | Google verification for restricted permissions | BLOCKED, [requirements](GOOGLE_OAUTH_VERIFICATION.md) |
-| Android developer verification | BLOCKED, to be registered by the owner |
+| Android developer verification | BLOCKED, [checklist](DEVELOPER_VERIFICATION_CHECKLIST.md) ready, to be registered by the owner |
 
 **Do not merge into `master` before the release is accepted:** it publishes a release automatically.
 
