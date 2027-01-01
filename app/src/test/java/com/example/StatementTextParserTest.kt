@@ -232,4 +232,23 @@ class StatementTextParserTest {
         assertNotNull(parsed)
         assertEquals(2_063_574L, parsed!!.totalDuePaise)
     }
+
+    @Test
+    fun readsACreditLimitBesideItsLabel() {
+        val text = """
+            Credit Card Statement
+            Card number XXXX-XXXX-XXXX-0042
+            Payment due date 15 December 2026
+            Credit limit INR 150,000.00
+            Previous balance 8,450.00
+            Total amount due 12,375.50
+            Minimum amount due 1,000.00
+        """.trimIndent()
+        val st = StatementTextParser.parse(text)!!
+        assertEquals(150_000_00L, st.creditLimitPaise)
+        assertEquals(12_375_50L, st.totalDuePaise)
+        // A row of labels keeps taking the first value of the row below.
+        val table = text.replace("Credit limit INR 150,000.00", "Credit Limit Available Credit Limit\n90,000.00 40,000.00")
+        assertEquals(90_000_00L, StatementTextParser.parse(table)!!.creditLimitPaise)
+    }
 }

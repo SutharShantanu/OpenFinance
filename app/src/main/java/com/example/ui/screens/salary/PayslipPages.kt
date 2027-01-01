@@ -240,7 +240,7 @@ internal fun PayslipDiscoveryPage(d: SalaryData, onImport: () -> Unit, onSyncDri
         com.example.ui.components.StitchTonalBand {
             Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 androidx.compose.material3.Text("You choose what is read", style = com.example.ui.components.StitchTextStyles.titleMd)
-                Note("Drive access is read-only and limited to folders named like “salary” or “payslip”. PDFs are read on this phone.")
+                Note("Google's permission lets OpenFinance see every file in your Drive, but not change any. It only looks for PDFs in folders named like “salary” or “payslip”, and reads them on this phone.")
             }
         }
         StitchSectionHeader("Sources", Modifier.padding(top = 20.dp))

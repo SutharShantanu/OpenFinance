@@ -61,6 +61,7 @@ object StatementTextParser {
     private val dueDateLabel = Regex("""(?i)payment\s*due\s*date|due\s*date|pay(?:able)?\s*by""")
     private val creditLimitLabel = Regex("""(?i)credit\s*limit""")
     private val hdfcLimitRow = Regex("""(?:C|₹|Rs\.?)\s*([0-9][0-9,]*(?:\.[0-9]{2})?)\s+(?:C|₹|Rs\.?)\s*[0-9][0-9,]*(?:\.[0-9]{2})?\s+(?:C|₹|Rs\.?)\s*[0-9][0-9,]*(?:\.[0-9]{2})?""")
+    private val valueBesideLabel = Regex("""(?i)^[\s:]*(?:inr|rs\.?|₹)\s*([0-9][0-9,]*\.[0-9]{2})\s*$""")
     private val stmtDateLabel = Regex("""(?i)statement\s*(?:date|generation date|generated on)""")
     private val maskedCardRegex = Regex(
         """(?i)\b[1-9][0-9]{3,5}(?:[ -]?[0-9]{2})?[ -]?(?:[xX*]{2,}[ -]?){1,4}[xX*0-9]{0,4}[ -]?([0-9]{4})\b|(?:[xX*]{4}\s){3}[xX*]{0,2}([0-9]{2,4})\b|card\s*(?:no|number)\.?\s*:?\s*[0-9xX* -]{4,}([0-9]{4})"""
@@ -101,6 +102,8 @@ object StatementTextParser {
         for ((i, line) in lines.withIndex()) {
             val m = label.find(line) ?: continue
             if (line.substring(0, m.range.first).any(Char::isLetter)) continue
+            // "Credit limit INR 1,50,000.00": the amount is right there, and the next row belongs to another label.
+            valueBesideLabel.find(line.substring(m.range.last + 1))?.let { return paise(it.groupValues[1]) }
             if (line.substring(m.range.last + 1).none(Char::isLetter)) continue
             for (row in lines.drop(i + 1).take(5)) {
                 val match = amountToken.find(row) ?: continue
