@@ -7,14 +7,15 @@
 
 ## Status on 2027-01-02: BLOCKED
 
-Current candidate: `1.0.53-rc13`, checked on the [emulator](RC13_EMULATOR_REPORT.md). Checks below that it does not repeat are from `1.0.53-rc11` and its Google Play build. Decision and evidence: [SPRINT12_4_RELEASE_DECISION.md](SPRINT12_4_RELEASE_DECISION.md). It replaces older results below where they differ.
+Current candidate: `1.0.53-rc14`, checked on the [emulator](RC14_REPORT.md); RC13 is [the one before](RC13_EMULATOR_REPORT.md). Checks below that it does not repeat are from `1.0.53-rc11` and its Google Play build. Decision and evidence: [SPRINT12_4_RELEASE_DECISION.md](SPRINT12_4_RELEASE_DECISION.md). It replaces older results below where they differ.
 
 | Gate | Status |
 |---|---|
 | Update from the released v1.0.52, every field compared | PASS |
 | Lock, decoy session, database encryption, unreadable database | PASS |
 | Backup, merge, replace, wipe and restore, damaged files, full storage, forced stop | PASS |
-| 400 tests, lint without errors | PASS on RC13 |
+| 405 tests, lint without errors | PASS on RC14 |
+| Power cut seconds after a restore | FAIL, [known problem](RC14_REPORT.md) |
 | Sync never removes what the user entered | PASS, fixed |
 | Entries removed earlier can be found and restored by choice | PASS. Rarely provable, and the app says so |
 | Application ID | Confirmed by the owner as final |
