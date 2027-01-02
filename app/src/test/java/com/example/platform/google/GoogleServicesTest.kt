@@ -510,6 +510,18 @@ class GoogleServicesTest {
     }
 
     @Test
+    fun `a Drive backup made with an older, shorter passphrase still opens`(): Unit = runBlocking {
+        account("a1", "Savings", 500L)
+        val json = io { repo.exportJsonBackupString() }
+        io { DriveBackup.uploadEncrypted(FakeGoogle.TOKEN, json, "sixsix") }
+        io { db.clearAllTables() }
+        prefs.saveDriveBackupPassphrase("another passphrase")
+        assertEquals("Enter the passphrase for this Google Drive backup.", message { vm.restoreFromDrive(FakeGoogle.TOKEN) })
+        assertTrue(message { vm.unlockAndRestoreDriveBackup("sixsix") }.startsWith("Decrypted and merged"))
+        assertEquals("Savings" to 500L, db.dao().getAccountsOnce().single().let { it.name to it.openingBalancePaise })
+    }
+
+    @Test
     fun `a failed Drive backup or restore leaves both copies as they were`(): Unit = runBlocking {
         account("a1", "Savings", 500L)
         assertEquals("No OpenFinance backup in this Google account yet.", message { vm.restoreFromDrive(FakeGoogle.TOKEN) })
