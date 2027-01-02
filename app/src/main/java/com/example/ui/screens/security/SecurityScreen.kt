@@ -101,7 +101,8 @@ private fun DrivePage(viewModel: SettingsViewModel) {
     val context = LocalContext.current
     val ui by viewModel.uiState.collectAsStateWithLifecycle()
     val p = ui.prefs
-    var pendingDrive by remember { mutableStateOf<String?>(null) } // "backup" | "restore"
+    // "backup" | "restore". Saved, because Android may rebuild this page while Google's permission page is open.
+    var pendingDrive by rememberSaveable { mutableStateOf<String?>(null) }
     var showDrivePassphrasePrompt by remember { mutableStateOf<Boolean?>(null) } // true=backup, false=update only
     val pendingDriveRestoreEnvelope by viewModel.pendingDriveRestoreEnvelope.collectAsStateWithLifecycle()
     val driveResult = rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { res ->
@@ -111,7 +112,12 @@ private fun DrivePage(viewModel: SettingsViewModel) {
         }.getOrNull() else null
         val action = pendingDrive
         pendingDrive = null
-        if (action == "restore") viewModel.restoreFromDrive(token) else viewModel.backupToDrive(token)
+        when (action) {
+            "restore" -> viewModel.restoreFromDrive(token)
+            "backup" -> viewModel.backupToDrive(token)
+            // A backup replaces the one in Drive, so it never runs on a guess.
+            else -> viewModel.showStatusMessage("Google Drive was interrupted. Please try again.")
+        }
     }
     fun withDrive(action: String) {
         pendingDrive = action
