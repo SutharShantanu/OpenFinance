@@ -55,18 +55,24 @@ The other 40 undesigned entries are sheets, dialogs, pickers and widgets. They a
 1. **AI, insurance, tax, connected apps and Gmail statements** have no design and keep the older look throughout.
 2. **Settings looks mixed.** Its overview is new, but 11 of its 17 screens are still old.
 3. **The review queue** is used daily, but the archive draws only the banner that leads to it.
-4. **Home lost three figures** in the redesign: how much of the debt savings cover, net after debt, and the "Includes Splitup" note. The first two remain only in the balance widget. Money lent, loans and card debt moved to their own pages.
+4. **Home lost three figures** in the redesign: how much of the debt savings cover, net after debt, and the "Includes Splitup" note. The balance widget kept the first two, and Insights, Financial health kept the percentage. Money lent, loans and card debt moved to their own pages.
 5. **One text is now wrong.** Connected apps still says Splitup balances are added to "Lent out" on Home, which Home no longer shows. They are still counted in net worth.
 6. **Google Drive backup** still opens the old passphrase dialog, while offline backups use the new pages.
 7. **Deleting an insurance policy, a payee rule or a credit score asks nothing.** This was already so in the original app.
 
-Items 4 to 7 are findings only. Nothing was changed.
+The audit itself changed nothing.
+
+**Update, 2027-01-02:** items 4, 5 and 6 are fixed in the code. Item 7 is open.
+
+- Home has a "Savings and debt" section with all three figures, in the present design.
+- The original figures left out money lent and borrowed that was recorded per person, so they could disagree with net worth. They now include it, once. The widget and the health score use the same figure.
+- The Drive passphrase form follows the design. It now asks for 8 characters for a new passphrase: it accepted 6, which automatic backups on the phone then refused. Older, shorter passphrases still open their backups.
+- A wrong passphrase keeps the form open instead of starting the restore again.
 
 ## Next steps
 
-1. Decide whether the Home figures in item 4 should return.
-2. Give `MISSING_STITCH_DESIGN_REQUIREMENTS.md` and the coverage matrix to ChatGPT to write the Stitch prompts. Work by package, in the order given.
-3. Compare the new designs with the matrix before any of them is built.
+1. Give `MISSING_STITCH_DESIGN_REQUIREMENTS.md` and the coverage matrix to ChatGPT to write the Stitch prompts. Work by package, in the order given.
+2. Compare the new designs with the matrix before any of them is built.
 
 These gaps are about appearance. By themselves they don't block a release; whether v1.0 waits for them is the owner's decision.
 

@@ -48,7 +48,7 @@ Stitch names are folder names without `_openfinance`.
 
 | ID | Original screen | Stitch design | Design status | What is covered or missing | App status | Current source | Functions today |
 |---|---|---|---|---|---|---|---|
-| HOM-01 | Home dashboard | `home`, `home_dark`, `first_run_home_dashboard` | PARTIAL | Stitch has net worth, cash flow, commitments and recent activity. It has no month change, alerts or sync action, safe to spend, budgets, goals, or debt, loan and lent figures | IMPLEMENTED AND VERIFIED | `home/HomeScreen.kt:87` | REDUCED: "savings cover X% of debt", net after debt and the "Includes Splitup" note are no longer shown anywhere inside the app (the balance widget still shows the first two). Safe to spend, budgets and goals moved to Planning; accounts moved to Accounts |
+| HOM-01 | Home dashboard | `home`, `home_dark`, `first_run_home_dashboard` | PARTIAL | Stitch has net worth, cash flow, commitments and recent activity. It has no month change, alerts or sync action, safe to spend, budgets, goals, or debt, loan and lent figures | IMPLEMENTED AND VERIFIED | `home/HomeScreen.kt:87` | REDUCED at `9ecb450`, restored afterwards: Home had lost "savings cover X% of debt", net after debt and the "Includes Splitup" note. The balance widget kept the first two, and Insights, Financial health kept the percentage. Safe to spend, budgets and goals moved to Planning; accounts moved to Accounts |
 | HOM-02 | Financial alerts | None | MISSING | No alert centre in the archive; budget_alerts covers budgets only | IMPLEMENTED, NOT VISUALLY VERIFIED | `home/HomeScreen.kt:509` | Same functions |
 
 ### Security

@@ -1,6 +1,9 @@
 package com.example.domain.engine
 
 import com.example.core.util.DateUtils
+import com.example.data.local.entity.PersonDebtEntity
+import com.example.data.local.entity.remainingPaise
+import com.example.data.local.entity.DebtDirection
 import com.example.data.local.entity.AccountEntity
 import com.example.data.local.entity.BudgetEntity
 import com.example.data.local.entity.CreditCardEntity
@@ -271,10 +274,11 @@ object AccountingEngine {
      * coming back; a credit in Money Borrowed is borrowed, a debit in Money Borrowed or Settlement
      * repays it.
      * Splitup balances are added on top: the user confirmed Money Lent entries are separate from Splitup.
+     * Repayments recorded on a person's IOU are left out: the IOU keeps its own remaining amount.
      * ponytail: Settlement credits reduce lent first; per-person matching needs a counterparty field.
      */
     fun lendingPositions(transactions: List<TransactionEntity>, splitup: SplitupTotals = SplitupTotals()): Pair<Long, Long> {
-        val live = transactions.filter { !it.isDeleted && it.status != TransactionStatus.REVERSED.name }
+        val live = transactions.filter { !it.isDeleted && it.status != TransactionStatus.REVERSED.name && it.paymentTarget?.startsWith("iou:") != true }
         fun sum(cats: Set<String>, income: Boolean) = live.filter {
             it.categoryId in cats && (it.type == TransactionType.INCOME.name) == income
         }.sumOf { it.amountPaise }
@@ -283,18 +287,28 @@ object AccountingEngine {
         return (lent + splitup.owedPaise) to (borrowed + splitup.owePaise)
     }
 
+    /** [lendingPositions] plus what is left on each person's IOU. An entry an IOU was made from counts once, in the IOU. */
+    fun lendingPositions(transactions: List<TransactionEntity>, personDebts: List<PersonDebtEntity>, splitup: SplitupTotals): Pair<Long, Long> {
+        val open = personDebts.filter { !it.isDeleted }
+        val linked = open.mapNotNull { it.linkedTransactionId }.toSet()
+        val (lent, borrowed) = lendingPositions(transactions.filter { it.id !in linked }, splitup)
+        fun left(d: DebtDirection) = open.filter { it.direction == d.name }.sumOf { it.remainingPaise }
+        return (lent + left(DebtDirection.LENT)) to (borrowed + left(DebtDirection.BORROWED))
+    }
+
     /** What you have (bank + cash, plus money lent out) against what you owe (cards, loans, money borrowed). */
     fun debtPosition(
         accounts: List<AccountEntity>,
         cards: List<CreditCardEntity>,
         loans: List<LoanEntity>,
         transactions: List<TransactionEntity>,
-        splitup: SplitupTotals = SplitupTotals()
+        splitup: SplitupTotals = SplitupTotals(),
+        personDebts: List<PersonDebtEntity> = emptyList()
     ): DebtPosition {
         val cash = accounts.filter { !it.isDeleted && !it.isArchived }.sumOf { computeAccountBalancePaise(it, transactions) }.coerceAtLeast(0L)
         val card = cards.filter { !it.isDeleted }.sumOf { computeCreditCardSummary(it, transactions).currentOutstandingPaise }
         val loanLeft = loans.filter { !it.isDeleted && it.paidInstallments < it.tenureMonths }.sumOf { LoanEmiCalculator.effectiveOutstandingPaise(it) }
-        val (lent, borrowed) = lendingPositions(transactions, splitup)
+        val (lent, borrowed) = lendingPositions(transactions, personDebts, splitup)
         return DebtPosition(cash, lent, card, loanLeft, borrowed)
     }
 

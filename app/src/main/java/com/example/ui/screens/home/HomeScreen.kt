@@ -61,6 +61,12 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.core.util.DateUtils
 import com.example.data.local.entity.TransactionType
 import com.example.ui.components.StitchAmount
+import androidx.compose.ui.semantics.semantics
+import com.example.core.util.MoneyFormatter
+import com.example.domain.engine.SplitupTotals
+import com.example.domain.engine.DebtPosition
+import com.example.ui.components.StitchProgressTrack
+import com.example.ui.components.StitchKeyValue
 import com.example.ui.components.StitchDot
 import com.example.ui.components.StitchHairline
 import com.example.ui.components.StitchIconButton
@@ -313,6 +319,15 @@ fun HomeScreen(
                         }
                     }
 
+                    item {
+                        SavingsAndDebt(
+                            position = state.debtPosition,
+                            splitup = state.prefs.splitup,
+                            hasAccounts = state.accountSummaries.isNotEmpty(),
+                            masked = state.prefs.hideBalances
+                        )
+                    }
+
                     // ── Cash flow ──────────────────────────────────────────────
                     item {
                         val monthName = DateUtils.formatMonthLabel(state.selectedMonthKey).substringBefore(' ')
@@ -561,6 +576,51 @@ fun HomeScreen(
             },
             hideBalances = state.prefs.hideBalances,
             onDismiss = { editorInitialType = null }
+        )
+    }
+}
+
+/** What accounts and money lent could pay off today. Investments and PF are left out, so it isn't net worth. */
+@Composable
+internal fun SavingsAndDebt(position: DebtPosition, splitup: SplitupTotals, hasAccounts: Boolean, masked: Boolean, nowMillis: Long = System.currentTimeMillis()) {
+    fun money(paise: Long) = MoneyFormatter.formatCompactPaise(paise)
+    val known = hasAccounts || position.savingsPaise > 0L
+    val percent = position.coveragePercent
+    Column(Modifier.fillMaxWidth().testTag("home_debt_cover")) {
+        StitchSectionHeader(title = "Savings and debt")
+        StitchHairline()
+        Column(Modifier.fillMaxWidth().padding(vertical = 12.dp).semantics(mergeDescendants = true) {}, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(
+                when {
+                    !known -> "Savings not known yet"
+                    position.debtPaise <= 0L -> "No debt recorded"
+                    masked -> "Savings cover •• of your debt"
+                    percent < 1 && position.savingsPaise > 0L -> "Savings cover less than 1% of your debt"
+                    percent >= 100 -> "Savings cover all of your debt"
+                    else -> "Savings cover $percent% of your debt"
+                },
+                style = StitchTextStyles.titleMd, color = MaterialTheme.colorScheme.onSurface
+            )
+            if (known && !masked && position.debtPaise > 0L) StitchProgressTrack((percent / 100f).coerceIn(0f, 1f))
+            Text(
+                when {
+                    !known -> "Add a bank account to compare it with what you owe."
+                    masked -> "Accounts and money lent, against cards, loans and money borrowed."
+                    position.debtPaise <= 0L -> "${money(position.savingsPaise)} in accounts and money lent."
+                    else -> "${money(position.savingsPaise)} in accounts and money lent, against ${money(position.debtPaise)} owed on cards, loans and to people."
+                },
+                style = StitchTextStyles.bodyMd, color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+        StitchHairline()
+        if (known) {
+            StitchKeyValue("Left after all debt", position.netPaise, masked)
+            Text("Without investments and PF, which net worth includes.", style = StitchTextStyles.bodySm, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 8.dp))
+        }
+        if (splitup.owedPaise > 0L || splitup.owePaise > 0L) Text(
+            (if (masked) "Includes Splitup" else "Includes Splitup: ${money(splitup.owedPaise)} owed to you, ${money(splitup.owePaise)} you owe") +
+                (if (nowMillis - splitup.updatedMillis > 86_400_000L) " (${DateUtils.formatShortDate(splitup.updatedMillis)})" else ""),
+            style = StitchTextStyles.bodySm, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp).testTag("home_splitup")
         )
     }
 }

@@ -554,7 +554,8 @@ class InsightsViewModel(
                 budgets = budgets,
                 salaryRecords = salaryRecords,
                 recurringPayments = recurring,
-                splitup = prefs.splitup
+                splitup = prefs.splitup,
+                personDebts = personDebts
             ),
             intelligence = intelligence,
             opportunities = com.example.domain.engine.OpportunityEngine.find(monthKey, accounts, cards, loans, txs, splits, budgets, salaryRecords, payslips, intelligence.unusualSpendingAlerts, now),

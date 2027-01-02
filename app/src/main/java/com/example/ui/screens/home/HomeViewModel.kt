@@ -346,7 +346,7 @@ class HomeViewModel(
             monthlyTrend = monthlyTrend,
             monthlyCashFlow = cashFlow,
             totalCardDebtPaise = totalCardDebt,
-            debtPosition = AccountingEngine.debtPosition(accounts, cards, loans, transactions, prefs.splitup),
+            debtPosition = AccountingEngine.debtPosition(accounts, cards, loans, transactions, prefs.splitup, personDebts),
             upcomingEmiTotalPaise = upcomingEmiTotal,
             accountSummaries = accountSummaries,
             creditCards = cards,

@@ -1,6 +1,7 @@
 package com.example.domain.engine
 
 import com.example.core.util.DateUtils
+import com.example.data.local.entity.PersonDebtEntity
 import com.example.data.local.entity.AccountEntity
 import com.example.data.local.entity.BudgetEntity
 import com.example.data.local.entity.CategoryEntity
@@ -287,7 +288,8 @@ object AnalyticsEngine {
         budgets: List<BudgetEntity>,
         salaryRecords: List<SalaryRecordEntity> = emptyList(),
         recurringPayments: List<RecurringPaymentEntity> = emptyList(),
-        splitup: SplitupTotals = SplitupTotals()
+        splitup: SplitupTotals = SplitupTotals(),
+        personDebts: List<PersonDebtEntity> = emptyList()
     ): FinancialHealthReport {
         val hasAnyRealData = accounts.any { !it.isDeleted && !it.isArchived } ||
             transactions.any { !it.isDeleted } ||
@@ -453,7 +455,7 @@ object AnalyticsEngine {
         }
 
         // 6. Savings vs Debt: bank + cash + money lent out, against card debt, loans left and money borrowed.
-        val position = AccountingEngine.debtPosition(accounts, cards, loans, transactions, splitup)
+        val position = AccountingEngine.debtPosition(accounts, cards, loans, transactions, splitup, personDebts)
         val coverage = position.coveragePercent
         val savingsVsDebtScore = when {
             position.debtPaise == 0L -> 100

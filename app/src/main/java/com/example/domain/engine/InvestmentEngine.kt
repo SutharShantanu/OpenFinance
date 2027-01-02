@@ -3,7 +3,6 @@ package com.example.domain.engine
 import com.example.data.local.entity.AccountEntity
 import com.example.data.local.entity.AccountType
 import com.example.data.local.entity.CompoundingFrequency
-import com.example.data.local.entity.DebtDirection
 import com.example.data.local.entity.FdPayoutMode
 import com.example.data.local.entity.InvestmentEntity
 import com.example.data.local.entity.InvestmentKind
@@ -12,7 +11,6 @@ import com.example.data.local.entity.PersonDebtEntity
 import com.example.data.local.entity.CreditCardEntity
 import com.example.data.local.entity.SalaryRecordEntity
 import com.example.data.local.entity.TransactionEntity
-import com.example.data.local.entity.remainingPaise
 import com.example.platform.detection.PfSnapshot
 import java.util.Locale
 import kotlin.math.max
@@ -327,16 +325,7 @@ object InvestmentEngine {
         val totalFds = accountFds + invFds
         val totalMarket = accountInvestments + npsMarket
 
-        // Avoid double-counting if PersonDebt records point to transactions already in cat_lent/cat_borrowed.
-        val linkedIds = personDebts.filter { !it.isDeleted }.mapNotNull { it.linkedTransactionId }.toSet()
-        val unlinkedTxs = transactions.filter { it.id !in linkedIds }
-        val (txLent, txBorrowed) = AccountingEngine.lendingPositions(unlinkedTxs, splitup)
-        val personLent = personDebts.filter { !it.isDeleted && it.direction == DebtDirection.LENT.name }
-            .sumOf { it.remainingPaise }
-        val personBorrowed = personDebts.filter { !it.isDeleted && it.direction == DebtDirection.BORROWED.name }
-            .sumOf { it.remainingPaise }
-        val totalLent = txLent + personLent
-        val totalBorrowed = txBorrowed + personBorrowed
+        val (totalLent, totalBorrowed) = AccountingEngine.lendingPositions(transactions, personDebts, splitup)
 
         val cardDebt = cards.filter { !it.isDeleted }
             .sumOf { AccountingEngine.computeCreditCardSummary(it, transactions, nowMillis).currentOutstandingPaise }

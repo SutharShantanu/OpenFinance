@@ -334,7 +334,7 @@ internal fun SplitupCard(
             state.data?.let { SplitupBalances(it, hideBalances) }
         }
         Text(
-            "Read only. Rupee balances are added to Lent out and what you owe on Home, so don't also mark the same payments as Money Lent.",
+            "Read only. Rupee balances count in your net worth, and in Savings and debt on Home, so don't also mark the same payments as Money Lent.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
