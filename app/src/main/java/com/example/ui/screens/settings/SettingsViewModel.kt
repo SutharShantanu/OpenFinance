@@ -447,9 +447,15 @@ class SettingsViewModel(
                 kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
                     com.example.platform.drive.SalarySlips.fetch(context.applicationContext, token, passwords)
                 }
-            }.onSuccess {
-                slipsFlow.value = it
-                if (!quiet) showStatusMessage(if (it.isEmpty()) "No payslips found in a Drive folder named like \"Salary Slips\"." else "Payslips up to date (${it.size}).")
+            }.onSuccess { (slips, failed) ->
+                slipsFlow.value = slips
+                if (!quiet) showStatusMessage(
+                    when {
+                        failed > 0 -> "$failed payslip${if (failed == 1) "" else "s"} couldn't be downloaded, ${slips.size} available. Sync again to retry."
+                        slips.isEmpty() -> "No payslips found in a Drive folder named like \"Salary Slips\"."
+                        else -> "Payslips up to date (${slips.size})."
+                    }
+                )
             }.onFailure { if (!quiet) showStatusMessage("Couldn't read payslips: ${it.message}") }
             slipsLoading.value = false
         }

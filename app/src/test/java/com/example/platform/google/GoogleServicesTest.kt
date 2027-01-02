@@ -392,7 +392,7 @@ class GoogleServicesTest {
         FakeGoogle.drive += FakeGoogle.DriveFile("old", "Payslip Aug 2026.pdf", "application/pdf", "f1", october(), trashed = true)
         FakeGoogle.drive += FakeGoogle.DriveFile("note", "Payslip Jul 2026.txt", "text/plain", "f1")
         FakeGoogle.pageSize = 1
-        val slips = io { SalarySlips.fetch(context, FakeGoogle.TOKEN, emptyList()) }
+        val slips = io { SalarySlips.fetch(context, FakeGoogle.TOKEN, emptyList()) }.slips
         assertEquals(
             listOf(listOf<Any?>("2026-11", 67_520_00L, 73_000_00L, 5_280_00L), listOf<Any?>("2026-10", 64_760_00L, 70_000_00L, 5_040_00L)),
             slips.map { listOf(it.monthKey, it.netPaise, it.grossPaise, it.pfPaise) }
@@ -400,7 +400,7 @@ class GoogleServicesTest {
         assertTrue("only reads", FakeGoogle.calls.all { it.startsWith("GET ") })
         assertFalse(FakeGoogle.calls.any { "trip" in it || "old" in it || "note" in it })
         FakeGoogle.calls.clear()
-        assertEquals(slips, io { SalarySlips.fetch(context, FakeGoogle.TOKEN, emptyList()) })
+        assertEquals(slips, io { SalarySlips.fetch(context, FakeGoogle.TOKEN, emptyList()) }.slips)
         assertFalse("a slip already read isn't downloaded again", FakeGoogle.calls.any { it.endsWith("/oct") || it.endsWith("/nov") })
     }
 
@@ -440,9 +440,29 @@ class GoogleServicesTest {
     fun `a locked payslip opens once its password is known`(): Unit = runBlocking {
         FakeGoogle.folder("f1", "Salary Slips")
         FakeGoogle.pdf("nov", "Payslip Nov 2026.pdf", "f1", pdf("Salary Slip - November 2026", "Net pay 67,520.00", password = "secret1"))
-        val locked = io { SalarySlips.fetch(context, FakeGoogle.TOKEN, listOf("wrong")) }.single()
+        val locked = io { SalarySlips.fetch(context, FakeGoogle.TOKEN, listOf("wrong")) }.slips.single()
         assertTrue(locked.locked && locked.netPaise == null)
-        assertEquals(67_520_00L, io { SalarySlips.fetch(context, FakeGoogle.TOKEN, listOf("secret1")) }.single().netPaise)
+        assertEquals(67_520_00L, io { SalarySlips.fetch(context, FakeGoogle.TOKEN, listOf("secret1")) }.slips.single().netPaise)
+    }
+
+    @Test
+    fun `a sync says how many payslips failed, keeps the others and tries again`(): Unit = runBlocking {
+        twoPayslips()
+        fun fetch(): String { wait("the last fetch") { !vm.slipsLoading.value }; return message { vm.fetchSalarySlips(context, FakeGoogle.TOKEN) } }
+        fun months() = SalarySlips.cached(context).map { it.monthKey }
+        FakeGoogle.failures["/files/"] = 500
+        assertEquals("2 payslips couldn't be downloaded, 0 available. Sync again to retry.", fetch())
+        FakeGoogle.failures.clear(); FakeGoogle.failures["/files/nov"] = 500
+        assertEquals("1 payslip couldn't be downloaded, 1 available. Sync again to retry.", fetch())
+        assertEquals(listOf("2026-10"), months())
+        FakeGoogle.failures.clear()
+        assertEquals("Payslips up to date (2).", fetch())
+        // A locked slip is downloaded again at each sync. It stays in the list when that fails.
+        FakeGoogle.pdf("dec", "Payslip Dec 2026.pdf", "f1", pdf("Net pay 1.00", password = "secret1"))
+        assertEquals("Payslips up to date (3).", fetch())
+        FakeGoogle.failures["/files/dec"] = 500
+        assertEquals("1 payslip couldn't be downloaded, 3 available. Sync again to retry.", fetch())
+        assertEquals(listOf("2026-12", "2026-11", "2026-10"), months())
     }
 
     // Backup to Drive
@@ -589,6 +609,19 @@ class GoogleServicesTest {
         assertFalse("already read", FakeGoogle.calls.any { "/messages/m1" in it })
         assertTrue("only reads", FakeGoogle.calls.all { it.startsWith("GET ") })
         assertFalse("the cache isn't readable", File(context.filesDir, "email_statements_v9.enc").readBytes().toString(Charsets.ISO_8859_1).contains("0042"))
+    }
+
+    @Test
+    fun `without SMS access the status says the statements were not added`(): Unit = runBlocking {
+        suspend fun status() = io { app.syncEmailStatementsNow(context) }.substringBefore(" · ")
+        suspend fun cards() = db.dao().getCreditCardsOnce().count { !it.isDeleted }
+        assertEquals("0 of 0 statements read", status())
+        mail("m1", statement())
+        assertEquals("1 of 1 statements read, but not added to your records. Allow SMS access to add them", status())
+        assertEquals(0, cards())
+        shadowOf(context as Application).grantPermissions(Manifest.permission.READ_SMS)
+        assertEquals("the saved statement is added once access is there", "1 of 1 statements read", status())
+        assertEquals(1, cards())
     }
 
     @Test

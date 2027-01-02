@@ -26,6 +26,9 @@ data class SalarySlip(
     val locked: Boolean = false
 )
 
+/** What a sync ended with: every payslip now on the phone, and how many PDFs could not be downloaded this time. */
+data class SlipSync(val slips: List<SalarySlip>, val failed: Int)
+
 /**
  * Payslip PDFs from Google Drive, including folders other accounts shared with this one
  * ("Shared with me" > Salary Slips > 2026). Read-only scope.
@@ -76,7 +79,7 @@ object SalarySlips {
     }
 
     /** Blocking. Every payslip PDF under folders named like "salary"/"payslip", newest month first. */
-    fun fetch(context: Context, token: String, passwords: List<String>): List<SalarySlip> {
+    fun fetch(context: Context, token: String, passwords: List<String>): SlipSync {
         PDFBoxResourceLoader.init(context.applicationContext)
         val roots = list(token, "mimeType='$FOLDER' and trashed=false and (name contains 'salary' or name contains 'Salary' or name contains 'payslip' or name contains 'Payslip' or name contains 'pay slip')")
         val pdfs = mutableListOf<JSONObject>()
@@ -94,19 +97,20 @@ object SalarySlips {
         }
         val dir = dir(context)
         val known = cached(context).associateBy { it.fileId }
+        var failed = 0
         val slips = pdfs.distinctBy { it.getString("id") }.mapNotNull { f ->
             val id = f.getString("id")
             val name = f.getString("name")
             // Already read and saved: skip the download.
             known[id]?.takeIf { !it.locked && pdfFile(context, id) != null }?.let { return@mapNotNull it }
-            val bytes = runCatching { download(token, id) }.getOrNull() ?: return@mapNotNull null
+            val bytes = runCatching { download(token, id) }.getOrNull() ?: run { failed++; return@mapNotNull known[id] } // tried again next time
             File(dir, "$id.pdf").writeBytes(bytes) // kept on the phone so slips open offline
             val text = runCatching { unlock(bytes, passwords) }.getOrNull()
             if (text == null) monthKeyFromName(name)?.let { SalarySlip(id, name, it, null, null, null, locked = true) }
             else parse(id, name, text)
         }.sortedByDescending { it.monthKey }
         File(dir, "index.json").writeText(JSONArray(slips.map { it.toJson() }).toString())
-        return slips
+        return SlipSync(slips, failed)
     }
 
     private fun dir(context: Context) = File(context.filesDir, "salary_slips").apply { mkdirs() }

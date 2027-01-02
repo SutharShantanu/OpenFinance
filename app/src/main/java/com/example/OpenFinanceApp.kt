@@ -165,11 +165,16 @@ suspend fun AppContainer.syncEmailStatementsNow(context: Context): String = with
                 }
                 prefs.setLockedStatementBanks(r.lockedBanks)
                 prefs.setStatementBanksSeen(r.seenBanks)
-                syncSmsNow()
+                val added = syncSmsNow() != null
                 buildString {
                     append("${r.parsed} of ${r.found} statements read")
                     if (r.locked > 0) append(", ${r.locked} locked (${if (identity == null) "add name/DOB" else "check name/DOB"})")
                     if (r.unreadable > 0) append(", ${r.unreadable} unreadable")
+                    // Statements reach the records through the message sync, which the direct app runs only with SMS access.
+                    if (!added && r.parsed > 0) append(
+                        if (BuildConfig.DIRECT && !SmsInbox.hasPermission(appContext)) ", but not added to your records. Allow SMS access to add them"
+                        else ", but not added to your records. Try again"
+                    )
                 }
             }
         }
