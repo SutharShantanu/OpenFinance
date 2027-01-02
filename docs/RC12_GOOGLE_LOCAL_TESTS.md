@@ -1,4 +1,4 @@
-# RC12: Google features without a Google account
+# RC12 and RC13: Google features without a Google account
 
 2027-01-02. Code `f841c69` (RC12), plus one fix made because of these tests. Live tests with Gmail and Drive are **deferred** until a dedicated test account exists.
 
@@ -27,7 +27,7 @@ It shows how the app reacts to those answers. It **doesn't** show that Google gi
 | Decoy profile | Never contacts Google | PASS | N/A |
 | Permission page interrupted by rotation | Restore stays restore | **FAIL on RC12**, PASS after the fix | NOT TESTED |
 
-All 398 tests pass (382 before, unchanged), and lint has no errors.
+All 400 tests pass (382 before, unchanged), and lint has no errors.
 
 The three synthetic documents prepared for the live test were also read along the same way, with the expected amounts.
 
@@ -37,13 +37,25 @@ Android may rebuild the page while Google's permission page is open, for example
 
 The choice is now kept, and if it is ever missing nothing is uploaded. A test rebuilds the page during the permission step. It failed before the fix.
 
-**The RC12 files don't contain this fix.** A new candidate is needed.
+**The RC12 files don't contain this fix.** RC12 is superseded by RC13 and must not be used for release validation.
 
-## Found, not changed
+## Fixed after the first run
 
-| What | Effect |
-|---|---|
-| Direct app without SMS permission: Gmail statements are read, but not added | The page says "1 of 1 statements read", and no card appears. The Google Play build has its own path for this, NOT TESTED here |
-| One payslip fails to download | It is left out, and the message still says "Payslips up to date". The next sync gets it |
-| One e-mail can't be read because of a server error | The whole check stops and nothing from it is saved. The next check starts again |
-| Gmail is disconnected while offline | The statements are removed, but Google keeps the access until the user removes it in their Google account. The message doesn't say so |
+| What | Before | Now |
+|---|---|---|
+| Direct app without SMS access | "1 of 1 statements read", and no card appeared | The status adds that the statements were not added to the records, and to allow SMS access. Once it is allowed, the saved statement is added |
+| A payslip fails to download | "Payslips up to date" | Says how many failed and how many are available. The others are kept, and the next sync tries again. A locked payslip no longer leaves the list |
+
+Both have regression tests, and all three fixes are in RC13. The Google Play build's own way of adding statements without SMS access is NOT TESTED by these tests, which run the direct app's code.
+
+## Known issue: disconnecting Gmail while offline
+
+**Open, not fixed.** Disconnecting removes the statements from the phone and asks Google to end the access. Offline, that request fails, and the app doesn't say so or repeat it. OpenFinance stops reading Gmail, but the permission stays listed in the Google account.
+
+- **Effect:** no data is lost or sent. Connecting again may not show the permission page.
+- **For users:** remove OpenFinance under the Google account's third-party connections, or connect and disconnect again while online.
+- **Possible fix:** say so when the request fails. Needs the owner's decision.
+
+## Also open
+
+One e-mail that can't be read because of a server error stops the whole Gmail check, and nothing from that check is saved. The status shows the error, and the next check starts again.

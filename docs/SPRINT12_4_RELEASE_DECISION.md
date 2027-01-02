@@ -2,7 +2,30 @@
 
 2027-01-02. Branch `stitch_revamp`, starting from `4b41584`. Replaces [SPRINT12_3_FINAL_REPORT.md](SPRINT12_3_FINAL_REPORT.md) where they differ.
 
-**Later:** RC12 adds a correction for card limits in statements. Its Google features were tested locally, which found and fixed a fault that RC12 itself still has: [RC12_GOOGLE_LOCAL_TESTS.md](RC12_GOOGLE_LOCAL_TESTS.md). The tables below describe RC11.
+**Later:** RC13 replaces RC11 and RC12. The tables further down describe RC11.
+
+## RC13
+
+Code `bba80bb`. Adds to RC11 a correction for card limits in statements and three fixes from the [local Google tests](RC12_GOOGLE_LOCAL_TESTS.md), one of them serious: "Restore" could replace the backup in Drive. RC12 has that fault and is superseded.
+
+| | Direct APK | Google Play build |
+|---|---|---|
+| Version | `1.0.53-rc13`, code 2053, minified | The same |
+| Size | 22,448,801 bytes | 22,432,213 bytes |
+| SHA-256 | `93cec93cb5431538a7accc4d2672bd0b325ab6928707eff436b3323f367db083` | `5767c8a0f2f18ac936c3270553295ab9b30a356e3c05edf77d8d0ab971bb8ef6` |
+| App bundle | Builds | Builds |
+
+| Gate | Status |
+|---|---|
+| Tests | PASS, 400 of 400 |
+| Lint | PASS, 0 errors, 107 warnings, 14 hints |
+| Restore stays a restore during Google's permission page | PASS, imitated Google |
+| Failed payslip downloads, Gmail without SMS access: honest messages | PASS, imitated Google |
+| Certificate | PASS, `27089c67…dcbeaf9`, as in v1.0.52 |
+| Keystore file | PASS, size, rights and time unchanged |
+| Play build without SMS access and updater | PASS |
+| RC13 installed and run on a device or emulator | **NOT TESTED** |
+| Live Gmail and Drive | DEFERRED |
 
 ## Decision: BLOCKED
 

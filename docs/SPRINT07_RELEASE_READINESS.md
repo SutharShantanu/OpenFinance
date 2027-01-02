@@ -7,14 +7,14 @@
 
 ## Status on 2027-01-02: BLOCKED
 
-Checked on `1.0.53-rc11` and its Google Play build. Decision and evidence: [SPRINT12_4_RELEASE_DECISION.md](SPRINT12_4_RELEASE_DECISION.md). It replaces older results below where they differ.
+Current candidate: `1.0.53-rc13`, built and not yet run on a device. Device checks below are from `1.0.53-rc11` and its Google Play build. Decision and evidence: [SPRINT12_4_RELEASE_DECISION.md](SPRINT12_4_RELEASE_DECISION.md). It replaces older results below where they differ.
 
 | Gate | Status |
 |---|---|
 | Update from the released v1.0.52, every field compared | PASS |
 | Lock, decoy session, database encryption, unreadable database | PASS |
 | Backup, merge, replace, wipe and restore, damaged files, full storage, forced stop | PASS |
-| 381 tests, lint without errors | PASS |
+| 400 tests, lint without errors | PASS on RC13 |
 | Sync never removes what the user entered | PASS, fixed |
 | Entries removed earlier can be found and restored by choice | PASS. Rarely provable, and the app says so |
 | Application ID | Confirmed by the owner as final |
@@ -27,7 +27,7 @@ Checked on `1.0.53-rc11` and its Google Play build. Decision and evidence: [SPRI
 | Backup of the existing signing key | Open, done by the owner |
 | Production signing key | BLOCKED. [Strategy](SIGNING_AND_MIGRATION_PLAN.md) conditionally approved, key not yet |
 | Play store entry | BLOCKED, [draft](PLAY_STORE_DRAFT.md) ready |
-| Google Drive and Gmail against imitated answers | PASS after one fix that RC12 doesn't have yet, [results](RC12_GOOGLE_LOCAL_TESTS.md) |
+| Google Drive and Gmail against imitated answers | PASS on RC13's code, [results](RC12_GOOGLE_LOCAL_TESTS.md) |
 | Google Drive and Gmail with a real account | DEFERRED, needs a dedicated test account |
 | Google verification for restricted permissions | BLOCKED, [requirements](GOOGLE_OAUTH_VERIFICATION.md) |
 | Android developer verification | BLOCKED, [checklist](DEVELOPER_VERIFICATION_CHECKLIST.md) ready, to be registered by the owner |
