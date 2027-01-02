@@ -2,6 +2,8 @@
 
 2027-01-02. Branch `stitch_revamp`, starting from `4b41584`. Replaces [SPRINT12_3_FINAL_REPORT.md](SPRINT12_3_FINAL_REPORT.md) where they differ.
 
+**Later:** RC12 adds a correction for card limits in statements. Its Google features were tested locally, which found and fixed a fault that RC12 itself still has: [RC12_GOOGLE_LOCAL_TESTS.md](RC12_GOOGLE_LOCAL_TESTS.md). The tables below describe RC11.
+
 ## Decision: BLOCKED
 
 Not by a known fault in the app. Open are the owner's key backup, both registrations, the Google tests and verification, and the production key.

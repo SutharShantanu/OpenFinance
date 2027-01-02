@@ -27,7 +27,8 @@ Checked on `1.0.53-rc11` and its Google Play build. Decision and evidence: [SPRI
 | Backup of the existing signing key | Open, done by the owner |
 | Production signing key | BLOCKED. [Strategy](SIGNING_AND_MIGRATION_PLAN.md) conditionally approved, key not yet |
 | Play store entry | BLOCKED, [draft](PLAY_STORE_DRAFT.md) ready |
-| Google Drive and Gmail with a real account | BLOCKED, needs the owner's sign-in |
+| Google Drive and Gmail against imitated answers | PASS after one fix that RC12 doesn't have yet, [results](RC12_GOOGLE_LOCAL_TESTS.md) |
+| Google Drive and Gmail with a real account | DEFERRED, needs a dedicated test account |
 | Google verification for restricted permissions | BLOCKED, [requirements](GOOGLE_OAUTH_VERIFICATION.md) |
 | Android developer verification | BLOCKED, [checklist](DEVELOPER_VERIFICATION_CHECKLIST.md) ready, to be registered by the owner |
 
