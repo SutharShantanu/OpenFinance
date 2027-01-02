@@ -2,6 +2,8 @@
 
 *Read-only audit, 2027-01-02. Original app: commit `faefebe` (v1.0.52, 2026-12-28). Current app: `9ecb450` on `stitch_revamp`.*
 
+> **Update, 2027-01-03:** the archive was replaced by one with 224 folders. This report describes the earlier one with 204, all of which are still included. See [the review](STITCH_UPDATE_REVIEW.md).
+
 ## Baseline
 
 - **`faefebe`**, 2026-12-28, is where `stitch_revamp` leaves `master`, and the code of the released v1.0.52.

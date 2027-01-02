@@ -2,6 +2,8 @@
 
 *Read-only audit, 2027-01-02. Original app: commit `faefebe` (v1.0.52, 2026-12-28). Current app: `9ecb450` on `stitch_revamp`.*
 
+> **Update, 2027-01-03:** the archive was replaced by one with 224 folders. This report describes the earlier one with 204, all of which are still included. See [the review](STITCH_UPDATE_REVIEW.md).
+
 **Finishing the 204 Stitch screens did not cover the whole original app.** Of 115 original interfaces, 51 have no Stitch design and 29 are only partly drawn. 51 still have the older look, and 5 mix old and new.
 
 **No original screen is gone.** One function is reduced on Home, described below.

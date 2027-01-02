@@ -2,6 +2,8 @@
 
 *Read-only audit, 2027-01-02. Original app: commit `faefebe` (v1.0.52, 2026-12-28). Current app: `9ecb450` on `stitch_revamp`.*
 
+> **Update, 2027-01-03:** the archive was replaced by one with 224 folders. This report describes the earlier one with 204, all of which are still included. See [the review](STITCH_UPDATE_REVIEW.md).
+
 Two separate questions. **Design:** does the Stitch archive draw this screen? **App:** does the current app show it in the new design?
 
 ## Totals
