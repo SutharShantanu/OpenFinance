@@ -23,7 +23,6 @@ import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -54,7 +53,13 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import com.example.data.preferences.AiProviderType
 import com.example.data.preferences.UserPreferences
-import com.example.ui.theme.ExpressiveShapes
+import androidx.compose.ui.platform.testTag
+import com.example.ui.components.StitchFormSheet
+import com.example.ui.components.StitchSwitchRow
+import com.example.ui.screens.data.MainButton
+import com.example.ui.screens.data.PasswordField
+import com.example.ui.screens.data.passwordError
+import com.example.ui.screens.salary.Note
 
 @Composable
 private fun DialogErrorText(errorMsg: String?) {
@@ -343,81 +348,32 @@ fun ByokAiConfigSheet(
     }
 }
 
+/** Asks for a backup passphrase: a new one typed twice, or the one an existing backup was made with. */
 @Composable
-fun PassphraseDialog(
+internal fun PassphraseDialog(
     title: String,
     warningText: String,
     confirmLabel: String,
     requireConfirmation: Boolean = false,
-    minLength: Int = 6,
+    problem: String? = null,
+    busy: Boolean = false,
     onConfirm: (String) -> Unit,
     onDismiss: () -> Unit
 ) {
-    var passphrase by remember { mutableStateOf("") }
-    var confirmPassphrase by remember { mutableStateOf("") }
+    var first by remember { mutableStateOf("") }
+    var second by remember { mutableStateOf("") }
     var visible by remember { mutableStateOf(false) }
-    var errorMsg by remember { mutableStateOf<String?>(null) }
-
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        shape = ExpressiveShapes.CardLarge,
-        title = { Text(title) },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(warningText, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                OutlinedTextField(
-                    value = passphrase,
-                    onValueChange = { passphrase = it; errorMsg = null },
-                    label = { Text("Passphrase (min $minLength chars)") },
-                    visualTransformation = if (visible) VisualTransformation.None else PasswordVisualTransformation(),
-                    trailingIcon = {
-                        IconButton(onClick = { visible = !visible }) {
-                            Icon(
-                                if (visible) Icons.Filled.VisibilityOff else Icons.Filled.Visibility,
-                                contentDescription = if (visible) "Hide passphrase" else "Show passphrase"
-                            )
-                        }
-                    },
-                    isError = errorMsg != null,
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                if (requireConfirmation) {
-                    OutlinedTextField(
-                        value = confirmPassphrase,
-                        onValueChange = { confirmPassphrase = it; errorMsg = null },
-                        label = { Text("Confirm passphrase") },
-                        visualTransformation = if (visible) VisualTransformation.None else PasswordVisualTransformation(),
-                        isError = errorMsg != null,
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                }
-                DialogErrorText(errorMsg)
-            }
-        },
-        confirmButton = {
-            Button(
-                onClick = {
-                    if (passphrase.length < minLength) {
-                        errorMsg = "Passphrase must be at least $minLength characters."
-                        return@Button
-                    }
-                    if (requireConfirmation && passphrase != confirmPassphrase) {
-                        errorMsg = "Passphrases do not match."
-                        return@Button
-                    }
-                    onConfirm(passphrase)
-                },
-                shape = CircleShape,
-                modifier = Modifier.heightIn(min = 48.dp)
-            ) { Text(confirmLabel) }
-        },
-        dismissButton = {
-            TextButton(
-                onClick = onDismiss,
-                modifier = Modifier.minimumInteractiveComponentSize()
-            ) { Text("Cancel") }
+    var error by remember(problem) { mutableStateOf(problem) }
+    StitchFormSheet(title, onDismiss) {
+        Note(warningText)
+        PasswordField("Passphrase", first, { first = it; error = null }, visible, "passphrase_first")
+        if (requireConfirmation) PasswordField("Repeat passphrase", second, { second = it; error = null }, visible, "passphrase_second")
+        StitchSwitchRow("Show passphrase", visible) { visible = it }
+        error?.let { Note(it, Modifier.testTag("passphrase_error").semantics { liveRegion = LiveRegionMode.Assertive }, MaterialTheme.colorScheme.error) }
+        MainButton(confirmLabel, "passphrase_confirm", enabled = !busy && first.isNotEmpty()) {
+            // An old backup may have a shorter passphrase, so the length counts only for a new one.
+            error = if (requireConfirmation) passwordError(first, second) else null
+            if (error == null) onConfirm(first)
         }
-    )
+    }
 }

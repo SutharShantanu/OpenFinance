@@ -497,6 +497,13 @@ class GoogleServicesTest {
         ask()
         assertEquals("Drive restore failed: incorrect passphrase or corrupted backup.", message { vm.unlockAndRestoreDriveBackup("wrong one") })
         assertEquals(0, db.dao().getAccountsOnce().size)
+        assertNotNull("the form stays open for another try", vm.pendingDriveRestoreEnvelope.value)
+        assertEquals("That passphrase doesn't open this backup. Nothing was changed.", vm.driveUnlockProblem.value)
+        FakeGoogle.calls.clear()
+        assertTrue(message { vm.unlockAndRestoreDriveBackup(PASSPHRASE) }.startsWith("Decrypted and merged"))
+        assertEquals("without asking Google again", emptyList<String>(), FakeGoogle.calls)
+        assertNull(vm.pendingDriveRestoreEnvelope.value); assertNull(vm.driveUnlockProblem.value)
+        io { db.clearAllTables() }
         ask()
         assertTrue(message { vm.unlockAndRestoreDriveBackup(PASSPHRASE) }.startsWith("Decrypted and merged"))
         assertEquals("Savings", db.dao().getAccountsOnce().single().name)

@@ -501,9 +501,9 @@ fun SettingsScreen(
 
     if (showBackupExportPassphrase) {
         PassphraseDialog(
-            title = "Encrypt vault backup",
-            warningText = "Choose a strong passphrase. OpenFinance cannot recover lost passphrases.",
-            confirmLabel = "Export Encrypted",
+            title = "Encrypt legacy backup",
+            warningText = "Nobody can open the file without this passphrase, and OpenFinance can't recover it.",
+            confirmLabel = "Save encrypted backup",
             requireConfirmation = true,
             onConfirm = { passphrase ->
                 showBackupExportPassphrase = false

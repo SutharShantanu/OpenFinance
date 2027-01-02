@@ -370,12 +370,22 @@ class SettingsViewModel(
     fun unlockAndRestoreDriveBackup(passphrase: String) {
         if (isDecoy) { pendingDriveRestoreFlow.value = null; showStatusMessage("Not available in this profile."); return }
         val envelope = pendingDriveRestoreFlow.value ?: return
-        pendingDriveRestoreFlow.value = null
+        if (driveUnlocking.value) return
+        driveUnlocking.value = true
+        driveUnlockProblem.value = null
         viewModelScope.launch {
             try {
-                val plain = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                    com.example.platform.backup.DriveBackup.decryptPayload(envelope, passphrase)
+                val plain = runCatching {
+                    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { com.example.platform.backup.DriveBackup.decryptPayload(envelope, passphrase) }
+                }.getOrElse {
+                    if (it is kotlinx.coroutines.CancellationException) throw it
+                    // The form stays open: another try needs no new download.
+                    driveUnlockProblem.value = "That passphrase doesn't open this backup. Nothing was changed."
+                    showStatusMessage("Drive restore failed: incorrect passphrase or corrupted backup.")
+                    return@launch
                 }
+                if (pendingDriveRestoreFlow.value !== envelope) return@launch // closed meanwhile
+                pendingDriveRestoreFlow.value = null
                 val summary = repo.restoreFromJsonPayload(plain, replaceExisting = false)
                 if (prefsRepo.getDriveBackupPassphrase() == null) {
                     runCatching { prefsRepo.saveDriveBackupPassphrase(passphrase) }
@@ -383,14 +393,17 @@ class SettingsViewModel(
                 showStatusMessage("Decrypted and merged ${summary.addedOrUpdated} Drive record(s) into this phone.")
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
-            } catch (_: Exception) {
-                showStatusMessage("Drive restore failed: incorrect passphrase or corrupted backup.")
+            } catch (e: Exception) {
+                showStatusMessage("Drive restore failed: ${e.message}")
+            } finally {
+                driveUnlocking.value = false
             }
         }
     }
 
     fun dismissPendingDriveRestore() {
         pendingDriveRestoreFlow.value = null
+        driveUnlockProblem.value = null
     }
 
     fun setDriveBackupEnabled(on: Boolean) { viewModelScope.launch { prefsRepo.setDriveBackupEnabled(on) } }
@@ -750,6 +763,9 @@ class SettingsViewModel(
 
     private val messageFlow = MutableStateFlow<String?>(null)
     private val pendingDriveRestoreFlow = MutableStateFlow<String?>(null)
+    /** Why the last passphrase didn't open the Drive backup. */
+    val driveUnlockProblem = MutableStateFlow<String?>(null)
+    val driveUnlocking = MutableStateFlow(false)
     val pendingDriveRestoreEnvelope: StateFlow<String?> = pendingDriveRestoreFlow
 
     val uiState: StateFlow<SettingsUiState> = combine(

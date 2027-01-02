@@ -105,6 +105,8 @@ private fun DrivePage(viewModel: SettingsViewModel) {
     var pendingDrive by rememberSaveable { mutableStateOf<String?>(null) }
     var showDrivePassphrasePrompt by remember { mutableStateOf<Boolean?>(null) } // true=backup, false=update only
     val pendingDriveRestoreEnvelope by viewModel.pendingDriveRestoreEnvelope.collectAsStateWithLifecycle()
+    val unlockProblem by viewModel.driveUnlockProblem.collectAsStateWithLifecycle()
+    val unlocking by viewModel.driveUnlocking.collectAsStateWithLifecycle()
     val driveResult = rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { res ->
         val token = if (res.resultCode == android.app.Activity.RESULT_OK) runCatching {
             com.google.android.gms.auth.api.identity.Identity.getAuthorizationClient(context)
@@ -156,8 +158,8 @@ private fun DrivePage(viewModel: SettingsViewModel) {
     }
     showDrivePassphrasePrompt?.let { backupImmediately ->
         PassphraseDialog(
-            title = if (backupImmediately) "Encrypt Google Drive backup" else "Drive backup passphrase",
-            warningText = "Choose a strong passphrase to encrypt your Drive backups before upload. You will need it to restore on a new phone.",
+            title = if (backupImmediately) "Encrypt Drive backup" else "Backup passphrase",
+            warningText = "Encrypts your Drive backups before upload, and automatic backups on this phone. You need it to restore on a new phone. OpenFinance can't recover it.",
             confirmLabel = if (backupImmediately) "Back up now" else "Save passphrase",
             requireConfirmation = true,
             onConfirm = { passphrase ->
@@ -174,10 +176,11 @@ private fun DrivePage(viewModel: SettingsViewModel) {
     }
     if (pendingDriveRestoreEnvelope != null) {
         PassphraseDialog(
-            title = "Decrypt Google Drive backup",
-            warningText = "Enter the passphrase used when encrypting this Google Drive backup.",
-            confirmLabel = "Restore Data",
-            requireConfirmation = false,
+            title = "Unlock Drive backup",
+            warningText = "Enter the passphrase this Drive backup was made with. Its records are merged with the ones on this phone.",
+            confirmLabel = "Unlock and merge",
+            problem = unlockProblem,
+            busy = unlocking,
             onConfirm = { passphrase -> viewModel.unlockAndRestoreDriveBackup(passphrase) },
             onDismiss = { viewModel.dismissPendingDriveRestore() }
         )
