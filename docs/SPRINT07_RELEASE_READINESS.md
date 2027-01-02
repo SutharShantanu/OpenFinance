@@ -7,7 +7,7 @@
 
 ## Status on 2027-01-02: BLOCKED
 
-Current candidate: `1.0.53-rc13`, built and not yet run on a device. Device checks below are from `1.0.53-rc11` and its Google Play build. Decision and evidence: [SPRINT12_4_RELEASE_DECISION.md](SPRINT12_4_RELEASE_DECISION.md). It replaces older results below where they differ.
+Current candidate: `1.0.53-rc13`, checked on the [emulator](RC13_EMULATOR_REPORT.md). Checks below that it does not repeat are from `1.0.53-rc11` and its Google Play build. Decision and evidence: [SPRINT12_4_RELEASE_DECISION.md](SPRINT12_4_RELEASE_DECISION.md). It replaces older results below where they differ.
 
 | Gate | Status |
 |---|---|

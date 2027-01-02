@@ -24,7 +24,8 @@ Code `bba80bb`. Adds to RC11 a correction for card limits in statements and thre
 | Certificate | PASS, `27089c67…dcbeaf9`, as in v1.0.52 |
 | Keystore file | PASS, size, rights and time unchanged |
 | Play build without SMS access and updater | PASS |
-| RC13 installed and run on a device or emulator | **NOT TESTED** |
+| RC13 on the emulator | PASS, with gaps in the Google parts: [report](RC13_EMULATOR_REPORT.md) |
+| RC13 on a physical phone | **NOT TESTED** |
 | Live Gmail and Drive | DEFERRED |
 
 ## Decision: BLOCKED
